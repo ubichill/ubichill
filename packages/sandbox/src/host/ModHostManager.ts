@@ -366,17 +366,22 @@ export class ModHostManager<TPayloadMap extends Record<string, unknown> = Record
         }
     }
 
-    private _claimSurface(): HostSurfaceContext {
+    private _claimSurface(): { context: HostSurfaceContext; release(): void } {
         if (this._surfaceClaimed) {
             throw new UbiError(UbiErrorCode.RESOURCE_LIMIT_EXCEEDED, '描く面は 1 つの Component に 1 つまでです');
         }
         this._surfaceClaimed = true;
         return {
-            signal: this._lifetime.signal,
-            sendState: (state) => {
-                if (!this._lifetime.signal.aborted) {
-                    this.sendEvent({ type: HostEventType.EVT_SURFACE_STATE, payload: state });
-                }
+            context: {
+                signal: this._lifetime.signal,
+                sendState: (state) => {
+                    if (!this._lifetime.signal.aborted) {
+                        this.sendEvent({ type: HostEventType.EVT_SURFACE_STATE, payload: state });
+                    }
+                },
+            },
+            release: () => {
+                this._surfaceClaimed = false;
             },
         };
     }

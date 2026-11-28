@@ -109,6 +109,33 @@ describe('Ubi.surface.open', () => {
         expect((error as UbiError).code).toBe(UbiErrorCode.UNSUPPORTED_FEATURE);
     });
 
+    it('一時的な失敗（タイムアウト・Host の例外）のあとは、もう一度呼べば頼み直す', async () => {
+        const { canvas } = fakeCanvas(800, 600);
+        const rpc = vi
+            .fn()
+            .mockRejectedValueOnce(new UbiError(UbiErrorCode.RPC_TIMEOUT, 'timeout'))
+            .mockRejectedValueOnce(new Error('handler threw'))
+            .mockResolvedValue({ canvas, state: baseState });
+        const surfaces = createSurfaceModule({ rpc: rpc as unknown as RpcFn, supported: () => true, log: vi.fn() });
+        await expect(surfaces.open()).rejects.toMatchObject({ code: UbiErrorCode.RPC_TIMEOUT });
+        await expect(surfaces.open()).rejects.toThrow('handler threw');
+        const surface = await surfaces.open();
+        expect(surface.canvas).toBe(canvas);
+        expect(await surfaces.open()).toBe(surface);
+        expect(rpc).toHaveBeenCalledTimes(3);
+    });
+
+    it.each([UbiErrorCode.UNSUPPORTED_FEATURE, UbiErrorCode.CAPABILITY_DENIED, UbiErrorCode.CAPABILITY_NOT_DECLARED])(
+        '%s は何度呼んでも変わらないので、頼み直さない',
+        async (code) => {
+            const rpc = vi.fn().mockRejectedValue(new UbiError(code, 'no'));
+            const surfaces = createSurfaceModule({ rpc: rpc as unknown as RpcFn, supported: () => true, log: vi.fn() });
+            await expect(surfaces.open()).rejects.toMatchObject({ code });
+            await expect(surfaces.open()).rejects.toMatchObject({ code });
+            expect(rpc).toHaveBeenCalledTimes(1);
+        },
+    );
+
     it('応答より先に届いた状態を使う', async () => {
         const { surfaces } = setup();
         surfaces._handleState({ ...baseState, activity: 'paused', width: 100 });
@@ -234,6 +261,38 @@ describe('Ubi.surface のフレーム', () => {
         frames.run(32);
         expect(drawn).toHaveLength(3);
         expect(log).toHaveBeenCalledTimes(1);
+    });
+
+    it('縮める辺から書く（伸ばす辺を先に書くと、途中の大きさが画素数の上限を超える）', async () => {
+        const writes: string[] = [];
+        const size = { width: 4000, height: 2000 };
+        const canvas = {
+            get width() {
+                return size.width;
+            },
+            set width(value: number) {
+                writes.push(`w${value}`);
+                size.width = value;
+            },
+            get height() {
+                return size.height;
+            },
+            set height(value: number) {
+                writes.push(`h${value}`);
+                size.height = value;
+            },
+        } as unknown as OffscreenCanvas;
+        const state = { ...baseState, width: 4000, height: 2000 };
+        const surfaces = createSurfaceModule({
+            rpc: (async () => ({ canvas, state })) as unknown as RpcFn,
+            supported: () => true,
+            log: vi.fn(),
+        });
+        await surfaces.open();
+        surfaces._handleState({ ...state, width: 2000, height: 4000 });
+        surfaces._handleState({ ...state, width: 3000, height: 3000 });
+        // 4000×2000 → 2000×4000 は幅を、2000×4000 → 3000×3000 は高さを先に縮める
+        expect(writes).toEqual(['w2000', 'h4000', 'h3000', 'w3000']);
     });
 
     it('外すと呼ばない。描く関数が無い間の大きさはすぐ合わせる', async () => {

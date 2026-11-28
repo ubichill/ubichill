@@ -6,7 +6,7 @@
  * 層（ワールド・overlay・奥）を問わず、箱の DOM があれば動く。面はポインタを受けない（カーソルは Host の入力から読む）。
  */
 import type { HostSurfaceContext, HostSurfaceOpened } from '@ubichill/sandbox';
-import { UbiError, UbiErrorCode } from '@ubichill/shared';
+import { type SurfaceRect, UbiError, UbiErrorCode } from '@ubichill/shared';
 import { type MotionPreference, motionPreference } from './surfaceActivity';
 import { type SurfaceObservation, surfaceStateChanged, surfaceStateOf } from './surfaceModel';
 
@@ -21,13 +21,41 @@ function canTransfer(): boolean {
     );
 }
 
-function measure(canvas: HTMLCanvasElement): Pick<SurfaceObservation, 'cssWidth' | 'cssHeight' | 'rect'> {
+function rectOf(canvas: HTMLCanvasElement): SurfaceRect {
     const rect = canvas.getBoundingClientRect();
-    return {
-        cssWidth: canvas.clientWidth,
-        cssHeight: canvas.clientHeight,
-        rect: { x: rect.left, y: rect.top, width: rect.width, height: rect.height },
-    };
+    return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+}
+
+function measure(canvas: HTMLCanvasElement): Pick<SurfaceObservation, 'cssWidth' | 'cssHeight' | 'rect'> {
+    return { cssWidth: canvas.clientWidth, cssHeight: canvas.clientHeight, rect: rectOf(canvas) };
+}
+
+/**
+ * 動いている面の画面上の位置を、全部の面で 1 本の requestAnimationFrame で測る。先に全部の位置を読んでから知らせるので、
+ * レイアウトの計算は 1 フレームに 1 回で済む（面ごとに rAF を回して読むと、面の数だけ強制レイアウトが起きうる）。
+ * 位置はスクロール・視差・Entity の移動のどれでも変わり、そのすべてを知らせてくれる仕組みが無いので毎フレーム見る。
+ */
+const positions: { readonly tracked: Map<HTMLCanvasElement, (rect: SurfaceRect) => void>; frame: number } = {
+    tracked: new Map(),
+    frame: 0,
+};
+
+function measurePositions(): void {
+    positions.frame = 0;
+    const measured = [...positions.tracked].map(([canvas, notify]) => [notify, rectOf(canvas)] as const);
+    for (const [notify, rect] of measured) notify(rect);
+    if (positions.tracked.size > 0 && !positions.frame) positions.frame = requestAnimationFrame(measurePositions);
+}
+
+function trackPosition(canvas: HTMLCanvasElement, notify: ((rect: SurfaceRect) => void) | null): void {
+    if (notify) positions.tracked.set(canvas, notify);
+    else positions.tracked.delete(canvas);
+    if (positions.tracked.size === 0 && positions.frame) {
+        cancelAnimationFrame(positions.frame);
+        positions.frame = 0;
+    } else if (positions.tracked.size > 0 && !positions.frame) {
+        positions.frame = requestAnimationFrame(measurePositions);
+    }
 }
 
 /**
@@ -55,7 +83,7 @@ export function openModSurface(
     // mod の UI（ModUIMount）より奥に描く
     container.prepend(canvas);
 
-    const view: { observation: SurfaceObservation; frame: number } = {
+    const view: { observation: SurfaceObservation } = {
         observation: {
             ...measure(canvas),
             devicePixelRatio: window.devicePixelRatio,
@@ -64,14 +92,24 @@ export function openModSurface(
             intersecting: true,
             reducedMotion: motion.isReduced(),
         },
-        frame: 0,
     };
     const initial = surfaceStateOf(surfaceId, view.observation);
-    // 移した後は placeholder の大きさを変えられないので、最初の大きさはここで決める
-    canvas.width = initial.width;
-    canvas.height = initial.height;
-    const offscreen = canvas.transferControlToOffscreen();
+    const offscreen = (() => {
+        try {
+            // 移した後は placeholder の大きさを変えられないので、最初の大きさはここで決める
+            canvas.width = initial.width;
+            canvas.height = initial.height;
+            return canvas.transferControlToOffscreen();
+        } catch (error) {
+            canvas.remove();
+            throw new UbiError(UbiErrorCode.UNSUPPORTED_FEATURE, `描く面を渡せませんでした: ${String(error)}`);
+        }
+    })();
     const sent: { state: typeof initial } = { state: initial };
+
+    // 動いている間だけ位置を見る（カーソルを面の座標に直すのに使う。止まっている間はカーソルに反応しない）
+    const followPosition = (): void =>
+        trackPosition(canvas, sent.state.activity === 'running' ? (rect) => update({ rect }) : null);
 
     const update = (patch: Partial<SurfaceObservation>): void => {
         view.observation = { ...view.observation, ...patch };
@@ -79,23 +117,8 @@ export function openModSurface(
         if (surfaceStateChanged(sent.state, next)) {
             sent.state = next;
             context.sendState(next);
+            followPosition();
         }
-        trackPosition();
-    };
-
-    // 動いている間は画面上の位置を毎フレーム確かめる（スクロール・視差・Entity の移動のどれで動いても追える）。
-    // カーソルを面の座標に直すのに使う。止まっている間はカーソルに反応しないので見ない。
-    const trackPosition = (): void => {
-        if (sent.state.activity !== 'running') {
-            if (view.frame) cancelAnimationFrame(view.frame);
-            view.frame = 0;
-            return;
-        }
-        if (view.frame) return;
-        view.frame = requestAnimationFrame(() => {
-            view.frame = 0;
-            update({ rect: measure(canvas).rect });
-        });
     };
 
     const resizeObserver = new ResizeObserver(([entry]) => {
@@ -136,12 +159,12 @@ export function openModSurface(
             document.removeEventListener('visibilitychange', onVisibility);
             window.removeEventListener('resize', onWindowResize);
             unsubscribeMotion();
-            if (view.frame) cancelAnimationFrame(view.frame);
+            trackPosition(canvas, null);
             canvas.remove();
         },
         { once: true },
     );
-    trackPosition();
+    followPosition();
 
     return { canvas: offscreen, state: initial };
 }

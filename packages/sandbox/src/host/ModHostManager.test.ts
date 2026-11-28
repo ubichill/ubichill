@@ -192,6 +192,32 @@ describe('ModHostManager: 描く面', () => {
         ]);
     });
 
+    it('Host が開けなかった（例外）ときは権利を返し、次の open() で開ける', async () => {
+        const opened = { count: 0 };
+        const onSurfaceOpen = vi.fn(() => {
+            opened.count += 1;
+            if (opened.count === 1) throw new Error('まだ置く場所がない');
+            return { canvas: new FakeOffscreenCanvas() as OffscreenCanvas, state };
+        });
+        const worker = start({ capabilities: ['surface:draw'], handlers: { onSurfaceOpen } });
+        worker.send(open('r1'));
+        await flush();
+        worker.send(open('r2'));
+        await flush();
+        expect(onSurfaceOpen).toHaveBeenCalledTimes(2);
+        expect(rpcResponses(worker)).toEqual([
+            expect.objectContaining({ id: 'r1', success: false, errorCode: UbiErrorCode.RPC_HANDLER_ERROR }),
+            expect.objectContaining({ id: 'r2', success: true }),
+        ]);
+        // 開けた後の 3 回目は断る
+        worker.send(open('r3'));
+        await flush();
+        expect(rpcResponses(worker).at(-1)).toMatchObject({
+            id: 'r3',
+            errorCode: UbiErrorCode.RESOURCE_LIMIT_EXCEEDED,
+        });
+    });
+
     it('surface:draw を宣言していなければ開かせない', async () => {
         const onSurfaceOpen = vi.fn();
         const worker = start({ capabilities: ['ui:render'], handlers: { onSurfaceOpen } });

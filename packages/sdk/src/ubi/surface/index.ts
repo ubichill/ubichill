@@ -66,7 +66,8 @@ export type SurfaceModule = {
     /**
      * この Component の箱に描く面を開く。Host が `<canvas>` を置いて OffscreenCanvas を渡す。1 つの Component に 1 つで、
      * 2 回目からは同じ面を返す。権限 `surface:draw`。古い Host（`Ubi.runtime.supports('surface')` が false）・
-     * OffscreenCanvas の無いブラウザでは `UNSUPPORTED_FEATURE` の UbiError で失敗する。
+     * OffscreenCanvas の無いブラウザでは `UNSUPPORTED_FEATURE` の UbiError で失敗する（何度呼んでも同じ）。
+     * タイムアウトなど一時的な失敗のあとは、もう一度呼べば頼み直す。
      */
     open(): Promise<Surface>;
     /** @internal EVT_SURFACE_STATE */
@@ -76,6 +77,19 @@ export type SurfaceModule = {
     /** @internal EVT_LIFECYCLE_TICK（Worker に requestAnimationFrame が無いときのフレームの代わり） */
     _handleHostTick(now: number): void;
 };
+
+/**
+ * 何度頼んでも変わらない失敗（対応していない・権限が無い）。それ以外は、もう一度頼めば開けるかもしれない。
+ * 最上位に Set を置くと、npm 版の SDK を使う mod のバンドルに残る（#222）ので関数の中で比べる。
+ */
+function isPermanentFailure(error: unknown): boolean {
+    if (!(error instanceof UbiError)) return false;
+    return (
+        error.code === UbiErrorCode.UNSUPPORTED_FEATURE ||
+        error.code === UbiErrorCode.CAPABILITY_DENIED ||
+        error.code === UbiErrorCode.CAPABILITY_NOT_DECLARED
+    );
+}
 
 /** フレームの合図の出どころ。取り消す関数を返す。 */
 type FrameSource = (callback: (now: number) => void) => () => void;
@@ -133,9 +147,22 @@ export function createSurfaceModule(deps: SurfaceModuleDeps): SurfaceModule {
         const drawers = new Set<(frame: SurfaceFrame) => void>();
 
         // 大きさを変えると中身が消えるので、同じ値は書かない（書くだけで 2D の状態も消える）
+        // 縮める辺から書く。伸ばす辺を先に書くと、途中の大きさが画素数の上限を超えて封鎖に切り詰められる
         const applySize = (): void => {
-            if (canvas.width !== rt.state.width) canvas.width = rt.state.width;
-            if (canvas.height !== rt.state.height) canvas.height = rt.state.height;
+            const { width, height } = rt.state;
+            const setWidth = () => {
+                if (canvas.width !== width) canvas.width = width;
+            };
+            const setHeight = () => {
+                if (canvas.height !== height) canvas.height = height;
+            };
+            if (height < canvas.height) {
+                setHeight();
+                setWidth();
+            } else {
+                setWidth();
+                setHeight();
+            }
         };
 
         const wantsFrame = (): boolean =>
@@ -245,6 +272,11 @@ export function createSurfaceModule(deps: SurfaceModuleDeps): SurfaceModule {
                               throw new UbiError(UbiErrorCode.UNSUPPORTED_FEATURE, '描く面を受け取れませんでした');
                           }
                           return createSurface(result.canvas, result.state);
+                      })
+                      .catch((error: unknown) => {
+                          // 一時的な失敗（タイムアウト・Host の例外）なら、次の open() でもう一度頼めるようにする
+                          if (!isPermanentFailure(error)) opening.promise = null;
+                          throw error;
                       })
                 : Promise.reject(
                       new UbiError(

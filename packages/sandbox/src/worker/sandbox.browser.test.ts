@@ -13,7 +13,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isSandboxWorkerScriptPath, PROTOCOL_VERSION, SANDBOX_WORKER_CSP } from '@ubichill/shared';
+import { isSandboxWorkerScriptPath, PROTOCOL_VERSION, SANDBOX_WORKER_CSP, SURFACE_LIMITS } from '@ubichill/shared';
 import * as esbuild from 'esbuild';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -176,6 +176,12 @@ const attempt = async (name, fn) => {
 
     // 描く面: Host から OffscreenCanvas を受け取り、Worker のフレームで描く
     const surface = await Ubi.surface.open();
+    // 封鎖が大きさを上限に抑える（面の canvas も、Worker で作った canvas も）
+    const loose = new OffscreenCanvas(1, 1);
+    loose.width = 16384;
+    loose.height = 16384;
+    surface.canvas.width = 100000;
+    const canvasClamp = { loose: [loose.width, loose.height], surfaceWidth: surface.canvas.width };
     const ctx = surface.canvas.getContext('2d');
     const surfaceFrame = await new Promise((resolve) => {
         const off = surface.onFrame((frame) => {
@@ -201,6 +207,7 @@ const attempt = async (name, fn) => {
         gpu,
         surfaceIsOffscreen: surface.canvas instanceof OffscreenCanvas,
         surfaceFrame,
+        canvasClamp,
         workerAnimationFrame: typeof requestAnimationFrame === 'function',
     });
 })().catch((error) => Ubi.event.sendToHost('probes', { error: String(error && error.stack || error) }));
@@ -408,6 +415,15 @@ describe.skipIf(!chromePath)('Sandbox Worker（実ブラウザ）', () => {
         expect(probes.surfaceIsOffscreen).toBe(true);
         expect(probes.surfaceFrame).toEqual({ width: 64, height: 32, pixelRatio: 2 });
         expect(result.surfacePixel).toEqual([255, 0, 0, 255]);
+    });
+
+    it('mod が OffscreenCanvas を巨大にしても、封鎖が 1 辺と画素数の上限に抑える（面は SDK が Host の大きさに戻す）', () => {
+        const { loose, surfaceWidth } = (result.probes as { canvasClamp: { loose: number[]; surfaceWidth: number } })
+            .canvasClamp;
+        const [width = 0, height = 0] = loose;
+        expect(width).toBeLessThanOrEqual(SURFACE_LIMITS.maxDimension);
+        expect(width * height).toBeLessThanOrEqual(SURFACE_LIMITS.maxPixels);
+        expect(surfaceWidth).toBe(SURFACE_LIMITS.maxDimension);
     });
 
     it('実ブラウザで wasm / wasm:simd / asset / fetch:binary を使えると判定する', () => {

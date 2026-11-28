@@ -51,7 +51,7 @@ mod の権限は、使う SDK API から `ubichill build` が静的解析で検�
 | `scene:read` | シーンの読み取り | `Ubi.entity.get / query, Ubi.state 読み取り` | ワールド内のオブジェクト情報を読み取る | `SCENE_GET_ENTITY`<br>`SCENE_QUERY_ENTITIES` |
 | `ui:toast` | 通知の表示 | `Ubi.ui.showToast` | 画面に一時的な通知（トースト）を表示する | `UI_SHOW_TOAST` |
 | `ui:render` | UI の描画 | `Ubi.ui.render / export default` | 自身の UI をワールド内に描画する | `UI_RENDER` |
-| `surface:draw` | 描く面 | `Ubi.surface.*` | 自分の枠の中に、2D・WebGL で絵を描く | `SURFACE_OPEN` |
+| `surface:draw` | 描く面 | `Ubi.surface.*` | 自分の枠の中に、2D・WebGL で絵を描く。mod には、動きを減らす設定か・画面の倍率（2 まで）・タブが見えているかが分かる | `SURFACE_OPEN` |
 | `asset:read` | 同梱アセットの読み込み | `Ubi.asset.*` | mod に同梱された WASM・データファイルを読み込む | `ASSET_LOAD` |
 | `event:emit` | ワールド内イベント送信 | `Ubi.event.emit` | 同じワールド内の他コンポーネントへイベントを送る | `EVENT_EMIT` |
 

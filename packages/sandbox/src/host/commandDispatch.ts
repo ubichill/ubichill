@@ -128,8 +128,8 @@ export interface CommandContext<TPayloadMap extends Record<string, unknown> = Re
     abortRequest(id: string): void;
     /** mod に同梱したアセットを integrity 照合のうえ読む。 */
     loadAsset(path: string, signal: AbortSignal): Promise<ArrayBuffer>;
-    /** 描く面を開く権利を取る（1 つの Worker に 1 つ。2 回目は UbiError）。 */
-    claimSurface(): HostSurfaceContext;
+    /** 描く面を開く権利を取る（1 つの Worker に 1 つ。2 回目は UbiError）。開けなかったら release で返す。 */
+    claimSurface(): { context: HostSurfaceContext; release(): void };
 }
 
 /** promise と signal の abort のうち先に来た方で決着させる（ハンドラが signal を見なくても待ち続けない）。 */
@@ -278,7 +278,14 @@ export async function dispatchCommand<TPayloadMap extends Record<string, unknown
             if (!handlers.onSurfaceOpen) {
                 throw new UbiError(UbiErrorCode.UNSUPPORTED_FEATURE, 'この Host は描く面に対応していません');
             }
-            return handlers.onSurfaceOpen(ctx.claimSurface());
+            const claim = ctx.claimSurface();
+            try {
+                return handlers.onSurfaceOpen(claim.context);
+            } catch (error) {
+                // 開けなかった（置く場所がまだ無い等）なら、次の open() で頼み直せるよう権利を返す
+                claim.release();
+                throw error;
+            }
         }
         case CommandType.MEDIA_LOAD: {
             const options =
