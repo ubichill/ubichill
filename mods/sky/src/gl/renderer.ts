@@ -56,6 +56,13 @@ const HORIZON = 0.88;
 const PARALLAX_TIME_MS = 900;
 const LINE_FADE_MS = 350;
 const SPRITE_FLOATS = 12;
+/**
+ * 毎フレーム描く数の上限。ぼやけた光（10）・板の角（板 × 4）・星座の星と線・流れ星。板は 4K の画面でも 100 枚に届かない。
+ * 超えた分は描かない（バッファを毎フレーム確保し直さない）。
+ */
+const SPRITE_CAPACITY = 1024;
+const SEGMENT_CAPACITY = 1024;
+const GLASS_CAPACITY = 256;
 const SEGMENT_FLOATS = 14;
 const POLY_FLOATS = 7;
 
@@ -138,9 +145,12 @@ function buildScene(cssWidth: number, cssHeight: number, settings: SkySettings, 
 const sceneKey = (cssWidth: number, cssHeight: number, settings: SkySettings): string =>
     `${Math.round(cssWidth)}x${Math.round(cssHeight)}:${settings.density}`;
 
+/**
+ * GPU の資源（プログラム・バッファ・テクスチャ）は消さない。1 つの面に 1 つだけ作り、Worker の終了か
+ * コンテキストの喪失でまとめて消える。喪失から戻ったら、使う側が作り直す。
+ */
 export interface SkyRenderer {
     render(frame: SkyFrame): void;
-    dispose(): void;
 }
 
 export function createSkyRenderer(gl: WebGL2RenderingContext, seed: number): SkyRenderer {
@@ -185,37 +195,45 @@ export function createSkyRenderer(gl: WebGL2RenderingContext, seed: number): Sky
     gl.bindBuffer(gl.ARRAY_BUFFER, segmentCornerBuffer);
     gl.bufferData(gl.ARRAY_BUFFER, SEGMENT_CORNERS, gl.STATIC_DRAW);
 
-    const instanced = (corners: WebGLBuffer, attributes: Parameters<typeof bindInterleaved>[2]) => {
+    /** 毎フレーム書くバッファは、上限の大きさで 1 回だけ確保し、以後は bufferSubData で書く。 */
+    const reserve = (data: WebGLBuffer, floats: number): void => {
+        gl.bindBuffer(gl.ARRAY_BUFFER, data);
+        gl.bufferData(gl.ARRAY_BUFFER, floats * 4, gl.DYNAMIC_DRAW);
+    };
+    const instanced = (corners: WebGLBuffer, attributes: Parameters<typeof bindInterleaved>[2], capacity = 0) => {
         const vao = vertexArray();
         const data = buffer();
+        if (capacity > 0) reserve(data, capacity);
         gl.bindVertexArray(vao);
         bindInterleaved(gl, corners, [[0, 2]], 0);
         bindInterleaved(gl, data, attributes, 1);
         gl.bindVertexArray(null);
         return { vao, data };
     };
-    const plain = () => {
+    const plain = (capacity = 0) => {
         const vao = vertexArray();
         const data = buffer();
+        if (capacity > 0) reserve(data, capacity);
         gl.bindVertexArray(vao);
         bindInterleaved(gl, data, POLY_ATTRIBUTES, 0);
         gl.bindVertexArray(null);
         return { vao, data };
     };
 
-    const starsDraw = instanced(quadBuffer, SPRITE_ATTRIBUTES);
-    const spritesDraw = instanced(quadBuffer, SPRITE_ATTRIBUTES);
-    const segmentsDraw = instanced(segmentCornerBuffer, SEGMENT_ATTRIBUTES);
-    const hillsDraw = plain();
-    const glassDraw = plain();
-    const emptyVao = vertexArray();
+    const sprites = createWriter(SPRITE_CAPACITY * SPRITE_FLOATS);
+    const segments = createWriter(SEGMENT_CAPACITY * SEGMENT_FLOATS);
+    const glass = createWriter(GLASS_CAPACITY * 6 * POLY_FLOATS);
 
-    const sprites = createWriter(1024 * SPRITE_FLOATS);
-    const segments = createWriter(1024 * SEGMENT_FLOATS);
-    const glass = createWriter(64 * 6 * POLY_FLOATS);
+    const starsDraw = instanced(quadBuffer, SPRITE_ATTRIBUTES);
+    const spritesDraw = instanced(quadBuffer, SPRITE_ATTRIBUTES, sprites.data.length);
+    const segmentsDraw = instanced(segmentCornerBuffer, SEGMENT_ATTRIBUTES, segments.data.length);
+    const hillsDraw = plain();
+    const glassDraw = plain(glass.data.length);
+    const emptyVao = vertexArray();
 
     const skyTexture = gl.createTexture();
     const skyFramebuffer = gl.createFramebuffer();
+    if (!skyTexture || !skyFramebuffer) throw new Error('空のテクスチャを作れませんでした');
     const maxTexture = Math.min(4096, gl.getParameter(gl.MAX_TEXTURE_SIZE) as number);
 
     const state: {
@@ -455,7 +473,7 @@ export function createSkyRenderer(gl: WebGL2RenderingContext, seed: number): Sky
 
     const upload = (target: WebGLBuffer, writer: FloatWriter): void => {
         gl.bindBuffer(gl.ARRAY_BUFFER, target);
-        gl.bufferData(gl.ARRAY_BUFFER, writer.data.subarray(0, writer.length), gl.DYNAMIC_DRAW);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, writer.data, 0, writer.length);
     };
 
     return {
@@ -547,11 +565,6 @@ export function createSkyRenderer(gl: WebGL2RenderingContext, seed: number): Sky
                 }
             }
             gl.bindVertexArray(null);
-        },
-        dispose() {
-            for (const program of [bake, background, sprite, segment, poly]) gl.deleteProgram(program.program);
-            gl.deleteTexture(skyTexture);
-            gl.deleteFramebuffer(skyFramebuffer);
         },
     };
 }

@@ -34,7 +34,17 @@ Ubichill が提供するのは**用途を限定しない実行・通信・デー
 WebGL の `getExtension`・`getSupportedExtensions`・`getParameter` も封鎖で差し替え、端末（GPU・ドライバ）を見分けられる
 拡張（`WEBGL_debug_renderer_info`・`WEBGL_debug_shaders`）を無いことにし、`UNMASKED_VENDOR_WEBGL`・`UNMASKED_RENDERER_WEBGL` は
 数値で直接引いても null、`VENDOR`・`RENDERER` はどのブラウザでも Chrome と同じ一般的な値を返す。差し替えられなければ mod を実行しない。
-描いた絵を読み戻して違いを見る方法（canvas fingerprinting）は塞いでいない（描く機能そのものなので）。外へ出すには通信か共有する状態が要る。
+OffscreenCanvas の `width`・`height` の setter も差し替え、1 辺と画素数を描く面の上限（`SURFACE_LIMITS`。1 辺 8192・
+画素数 3840×2160）に抑える（面の canvas はページに合成されるので、巨大にするとタブが落ちうる）。Worker の中の OffscreenCanvas
+すべてに効く。作るとき（`new OffscreenCanvas(w, h)`）の大きさは抑えない（ページには合成されない）。
+
+塞いでいない指紋（端末を見分ける手がかり）。描く機能そのものに含まれ、塞ぐと描けなくなるもの:
+
+- GPU の系統は名前以外からも推定できる: `getSupportedExtensions()` の一覧、`MAX_*` の上限（`MAX_TEXTURE_SIZE` など）、
+  `getShaderPrecisionFormat()`、`EXT_disjoint_timer_query` での描画時間の計測。
+- 描いた絵を読み戻して違いを見る方法（canvas fingerprinting）。
+
+どれも外へ出すには通信（`net:fetch`）か共有する状態（`scene:update` など）が要る。
 
 > 以前は `self` の上書きと文字列検査だけだったため、`Object.getPrototypeOf(self).fetch.call(self, '/api/v1/…')`
 > で本体の API に cookie 付きで届いた。文字列検査は WASM のグルーコード（Emscripten・wasm-bindgen が含む
@@ -216,12 +226,14 @@ mod が Component の箱に Canvas（2D・WebGL・WebGL2）で描くための面
 | Host が `<canvas>` を置き、`transferControlToOffscreen()` した OffscreenCanvas を RPC（`SURFACE_OPEN`）の応答で Worker に移す。manifest には書かない | 置くかどうか・いつ置くかは mod が決め、Host は頼まれたときだけ作る。権限のゲートを通る。manifest・lock の形を変えずに済む |
 | 1 つの Component に 1 つ | 今の使い道（背景・枠の中の絵）で足りる。状態に `surfaceId` を持たせてあり、増やすときは足すだけ |
 | 大きさ・止める合図・画面上の位置は Host が決め、変わったときだけ `EVT_SURFACE_STATE` で送る | GPU を食い続ける mod を Host が止められるようにする。描く処理は Worker で回し、毎フレームは何も送らない |
+| mod は上限の中でなら canvas の大きさを変えられる（半分の解像度で描くなど）。上限を超える値は Worker の封鎖が上限に抑える | 大きさを Host だけが決めても、mod は OffscreenCanvas の `width`・`height` を書き換えられる。上限を守らせるのは封鎖（`SURFACE_LIMITS` を Host と共有）。比（devicePixelRatio は 2 まで）は Worker からは箱の大きさが分からないので、Host が決める既定の大きさでだけ守る |
 | 止めるかどうかは Host の 1 か所（`@ubichill/react` の `decideSurfaceActivity`・`motionPreference`）で決める | mod ごとに止め方が違うと止まらないものが残る。「動きを減らす」の利用者の設定は `motionPreference.connect(...)` でつなぐ |
 | 動きを減らす設定では止めずに 1 枚描かせる（`still`） | 背景が真っ黒にならないように。見えていないとき（`paused`）は 1 枚も描かせない |
 | カーソルは Host の入力（`EVT_INPUT` のビューポートの座標）を SDK が面の座標に直す | 面はポインタを受けない（ワールドの後ろに置くと DOM のイベントが来ない）。新しい入力の仕組みを作らない |
-| 権限 `surface:draw` は safe | 描くのは自分の箱の中だけで外へ出ない（`ui:render` と同じ）。OffscreenCanvas は面が無くても Worker で作れるので、端末を見分けられる情報はこの権限で増えない |
+| 権限 `surface:draw` は safe | 描くのは自分の箱の中だけで外へ出ない（`ui:render` と同じ）。OffscreenCanvas は面が無くても Worker で作れるので、GPU から分かる情報はこの権限で増えない。増えるのは、動きを減らす設定か（`still`）・画面の倍率（2 まで）・タブが見えているか（CAPABILITIES.md にも書く） |
 
 止める合図に従わず `setTimeout` で描き続ける mod は止められない（Host にできるのは Worker を止めることだけ）。
+一時的に開けなかった（タイムアウト・Host の例外）ときは、`open()` をもう一度呼べば頼み直す。対応していない・権限が無いときは同じ失敗を返す。
 
 ---
 

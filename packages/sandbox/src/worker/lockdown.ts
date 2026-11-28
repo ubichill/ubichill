@@ -62,6 +62,16 @@ const concealedExtensions = new Set(CONCEALED_WEBGL_EXTENSIONS.map((name) => nam
 /** 差し替えた WebGL のメソッド。封鎖が効いているかをここで確かめる。 */
 const gpuGuards = new WeakSet<object>();
 
+const CANVAS_SIZE_KEYS = ['width', 'height'] as const;
+/** 差し替えた OffscreenCanvas の width / height の setter。 */
+const canvasGuards = new WeakSet<object>();
+
+/** OffscreenCanvas の大きさの上限（描く面の上限と同じ値を渡す）。 */
+export interface CanvasLimits {
+    readonly maxDimension: number;
+    readonly maxPixels: number;
+}
+
 export const CODEGEN_FORBIDDEN_MESSAGE =
     '[Sandbox] 文字列からのコード生成は禁止されています。動的なコードは WASM 上の VM で実行してください。';
 
@@ -82,6 +92,8 @@ export interface LockdownOptions {
     /** 封鎖後の `self.postMessage`（mod が直接呼んだときの警告など）。 */
     postMessageStub: (...args: unknown[]) => void;
     functionPrototypes: FunctionPrototypes;
+    /** mod が OffscreenCanvas の大きさを書き換えても、ここまでに抑える。 */
+    canvasLimits: CanvasLimits;
 }
 
 function prototypeChain(target: object): object[] {
@@ -153,6 +165,66 @@ function webGlPrototypes(scope: object): object[] {
     });
 }
 
+/**
+ * WebGL1・WebGL2 のチェーンで `key` を自前で持つ段。古い WebKit のように共通の親（WebGLRenderingContextBase）に
+ * メソッドを持つ realm でも、同じ段を 2 回差し替えない（凍結した段の再定義は TypeError になり、封鎖ごと落ちる）。
+ */
+function webGlLevels(scope: object, key: string): object[] {
+    return [...new Set(webGlPrototypes(scope).flatMap((prototype) => prototypeChain(prototype)))].filter((level) =>
+        hasOwn(level, key),
+    );
+}
+
+function offscreenCanvasPrototype(scope: object): object | null {
+    const ctor = (scope as Record<string, unknown>).OffscreenCanvas;
+    const prototype = typeof ctor === 'function' ? (ctor as { prototype?: unknown }).prototype : undefined;
+    return typeof prototype === 'object' && prototype !== null ? prototype : null;
+}
+
+/** 元の getter（もう一方の辺を読むのに使う）。 */
+function originalGetter(prototype: object, key: string): ((this: unknown) => unknown) | undefined {
+    const level = prototypeChain(prototype).find((l) => hasOwn(l, key));
+    return level
+        ? (Object.getOwnPropertyDescriptor(level, key)?.get as ((this: unknown) => unknown) | undefined)
+        : undefined;
+}
+
+/**
+ * OffscreenCanvas の width / height の setter を、1 辺と画素数の上限に抑える。描く面の canvas はページに合成されるので、
+ * mod が `canvas.width = 16384` と書くと巨大な描画バッファができてタブが落ちうる。上限は Host が面に決める値と同じ。
+ * 縮めるのはいつでもでき、伸ばすときだけ「もう一方の辺 × この辺」が画素数の上限に収まるよう切り詰める。
+ */
+function guardCanvasSize(scope: object, limits: CanvasLimits): void {
+    const prototype = offscreenCanvasPrototype(scope);
+    if (!prototype) return;
+    for (const key of CANVAS_SIZE_KEYS) {
+        const otherGet = originalGetter(prototype, key === 'width' ? 'height' : 'width');
+        for (const level of prototypeChain(prototype).filter((l) => hasOwn(l, key))) {
+            const descriptor = Object.getOwnPropertyDescriptor(level, key);
+            const set = descriptor?.set as ((this: unknown, value: unknown) => void) | undefined;
+            if (!descriptor || !set || canvasGuards.has(set)) continue;
+            const guarded = function setCanvasSize(this: unknown, value: unknown): void {
+                const requested = Number(value);
+                // 数でない・負の値は元の setter に任せる（EnforceRange で TypeError になる）
+                if (!Number.isFinite(requested) || requested < 0) {
+                    set.call(this, requested);
+                    return;
+                }
+                const other = Number(otherGet?.call(this)) || 1;
+                const max = Math.max(1, Math.min(limits.maxDimension, Math.floor(limits.maxPixels / other)));
+                set.call(this, Math.min(requested, max));
+            };
+            canvasGuards.add(guarded);
+            Object.defineProperty(level, key, {
+                get: descriptor.get,
+                set: guarded,
+                enumerable: descriptor.enumerable,
+                configurable: false,
+            });
+        }
+    }
+}
+
 /** チェーン上で `key` を自前で持つ段すべてに `valueFor(level)` を定義する。 */
 function replaceAlongChain(scope: object, key: string, valueFor: (level: object) => unknown): void {
     for (const level of prototypeChain(scope)) {
@@ -179,14 +251,18 @@ export function lockdownGlobalScope(scope: object, options: LockdownOptions): vo
         replaceAlongChain(scope, key, () => guarded);
     }
 
-    for (const prototype of webGlPrototypes(scope)) {
-        for (const key of WEBGL_GUARDED_METHODS) {
-            replaceAlongChain(prototype, key, (level) => {
-                const original = Object.getOwnPropertyDescriptor(level, key)?.value;
-                return typeof original === 'function' ? guardWebGlMethod(key, original as Method) : undefined;
-            });
+    for (const key of WEBGL_GUARDED_METHODS) {
+        for (const level of webGlLevels(scope, key)) {
+            const original = Object.getOwnPropertyDescriptor(level, key)?.value;
+            if (gpuGuards.has(original)) continue;
+            freezeProperty(
+                level,
+                key,
+                typeof original === 'function' ? guardWebGlMethod(key, original as Method) : undefined,
+            );
         }
     }
+    guardCanvasSize(scope, options.canvasLimits);
 
     const [functionPrototype] = options.functionPrototypes;
     replaceAlongChain(scope, 'eval', () => codegenStub('eval', undefined));
@@ -215,14 +291,19 @@ export function findLockdownLeaks(scope: object, functionPrototypes: FunctionPro
     const leakedCodegen = (['eval', 'Function'] as const).filter((key) =>
         chain.some((level) => hasOwn(level, key) && !isCodegenStub(Object.getOwnPropertyDescriptor(level, key)?.value)),
     );
-    const leakedGpu = webGlPrototypes(scope).flatMap((prototype) =>
-        WEBGL_GUARDED_METHODS.filter((key) =>
-            prototypeChain(prototype).some(
-                (level) => hasOwn(level, key) && !gpuGuards.has(Object.getOwnPropertyDescriptor(level, key)?.value),
-            ),
-        ).map((key) => `webgl:${key}`),
-    );
-    return [...leakedGlobals, ...leakedConstructors, ...leakedCodegen, ...leakedGpu];
+    const leakedGpu = WEBGL_GUARDED_METHODS.filter((key) =>
+        webGlLevels(scope, key).some((level) => !gpuGuards.has(Object.getOwnPropertyDescriptor(level, key)?.value)),
+    ).map((key) => `webgl:${key}`);
+    const canvasPrototype = offscreenCanvasPrototype(scope);
+    const leakedCanvas = canvasPrototype
+        ? CANVAS_SIZE_KEYS.filter((key) =>
+              prototypeChain(canvasPrototype).some(
+                  (level) =>
+                      hasOwn(level, key) && !canvasGuards.has(Object.getOwnPropertyDescriptor(level, key)?.set ?? {}),
+              ),
+          ).map((key) => `canvas:${key}`)
+        : [];
+    return [...leakedGlobals, ...leakedConstructors, ...leakedCodegen, ...leakedGpu, ...leakedCanvas];
 }
 
 function isCodegenStub(fn: unknown): boolean {

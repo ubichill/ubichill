@@ -7,6 +7,7 @@ import {
     type ModGuestCommand,
     type ModHostEvent,
     PROTOCOL_VERSION,
+    SURFACE_LIMITS,
 } from '@ubichill/shared';
 import { currentFunctionPrototypes, findLockdownLeaks, lockdownGlobalScope } from './lockdown';
 
@@ -22,6 +23,7 @@ const lockdownError = ((): string | null => {
                 console.warn('[Sandbox] postMessage の直接呼び出しは禁止されています。Ubi API を使用してください。');
             },
             functionPrototypes,
+            canvasLimits: SURFACE_LIMITS,
         });
         Object.freeze(Object.prototype);
         Object.freeze(Array.prototype);

@@ -1,9 +1,9 @@
 /**
  * Host が観測した面の様子から、Worker に送る状態を作る（純粋）。送るのは変わったときだけ。
  */
-import type { SurfaceRect, SurfaceState } from '@ubichill/shared';
+import { SURFACE_LIMITS, type SurfaceLimits, type SurfaceRect, type SurfaceState } from '@ubichill/shared';
 import { decideSurfaceActivity } from './surfaceActivity';
-import { computeSurfaceSize, SURFACE_LIMITS, type SurfaceLimits } from './surfaceSize';
+import { computeSurfaceSize } from './surfaceSize';
 
 /** DOM から観測したもの。 */
 export interface SurfaceObservation {

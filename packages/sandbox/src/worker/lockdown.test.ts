@@ -60,6 +60,23 @@ function createWorkerRealm() {
             };
             scope.WebGLRenderingContext = makeWebGl('gl1');
             scope.WebGL2RenderingContext = makeWebGl('gl2');
+            // 大きさを持つ偽の OffscreenCanvas（数でない値は本物と同じく TypeError）
+            function OffscreenCanvas(width, height) {
+                this._w = width;
+                this._h = height;
+            }
+            const size = (field) => ({
+                get() { return this[field]; },
+                set(value) {
+                    const n = Number(value);
+                    if (!Number.isFinite(n) || n < 0) throw new TypeError('EnforceRange');
+                    this[field] = Math.trunc(n);
+                },
+                enumerable: true,
+                configurable: true,
+            });
+            Object.defineProperties(OffscreenCanvas.prototype, { width: size('_w'), height: size('_h') });
+            scope.OffscreenCanvas = OffscreenCanvas;
             const functionPrototypes = [
                 Object.getPrototypeOf(function () {}),
                 Object.getPrototypeOf(async function () {}),
@@ -81,8 +98,14 @@ function createWorkerRealm() {
     return { ...realm, run };
 }
 
+const CANVAS_LIMITS = { maxDimension: 8192, maxPixels: 3840 * 2160 };
+
 function lockdown(realm: ReturnType<typeof createWorkerRealm>, postMessageStub = vi.fn()) {
-    lockdownGlobalScope(realm.scope, { postMessageStub, functionPrototypes: realm.functionPrototypes });
+    lockdownGlobalScope(realm.scope, {
+        postMessageStub,
+        functionPrototypes: realm.functionPrototypes,
+        canvasLimits: CANVAS_LIMITS,
+    });
     return postMessageStub;
 }
 
@@ -236,12 +259,94 @@ describe('lockdownGlobalScope: WebGL から端末を見分けさせない', () =
         expect(gl?.getExtension?.('WEBGL_debug_renderer_info')).toBeNull();
     });
 
+    it('WebGL1・WebGL2 が共通の親にメソッドを持つ realm（古い WebKit）でも、封鎖は落ちずに親を 1 回だけ差し替える', () => {
+        const realm = createWorkerRealm();
+        const gl1 = realm.scope.WebGLRenderingContext as { prototype: Record<string, unknown> };
+        const gl2 = realm.scope.WebGL2RenderingContext as { prototype: Record<string, unknown> };
+        // 親（WebGLRenderingContextBase）にメソッドを移し、両方のプロトタイプの親にする
+        const base = { ...gl1.prototype };
+        for (const key of Object.keys(base)) {
+            delete gl1.prototype[key];
+            delete gl2.prototype[key];
+        }
+        Object.setPrototypeOf(gl1.prototype, base);
+        Object.setPrototypeOf(gl2.prototype, base);
+
+        expect(() => lockdown(realm)).not.toThrow();
+        expect(findLockdownLeaks(realm.scope, realm.functionPrototypes)).toEqual([]);
+        for (const gl of contexts(realm)) {
+            expect(gl.getParameter?.(0x9246)).toBeNull();
+            expect(gl.getExtension?.('WEBGL_debug_renderer_info')).toBeNull();
+        }
+    });
+
     it('WebGL の無い Worker でも封鎖は通る', () => {
         const realm = createWorkerRealm();
         delete realm.scope.WebGLRenderingContext;
         delete realm.scope.WebGL2RenderingContext;
         lockdown(realm);
         expect(findLockdownLeaks(realm.scope, realm.functionPrototypes)).toEqual([]);
+    });
+});
+
+describe('lockdownGlobalScope: OffscreenCanvas の大きさの上限', () => {
+    type FakeCanvas = { width: number; height: number };
+    const canvas = (realm: ReturnType<typeof createWorkerRealm>, width: number, height: number): FakeCanvas => {
+        const OffscreenCanvas = realm.scope.OffscreenCanvas as new (w: number, h: number) => FakeCanvas;
+        return new OffscreenCanvas(width, height);
+    };
+
+    it('1 辺の上限を超える値は上限にする', () => {
+        const realm = createWorkerRealm();
+        lockdown(realm);
+        const c = canvas(realm, 64, 1);
+        c.width = 16384;
+        expect(c.width).toBe(CANVAS_LIMITS.maxDimension);
+    });
+
+    it('両辺を大きくしても、画素数は上限に収まる（後から伸ばした辺を切り詰める）', () => {
+        const realm = createWorkerRealm();
+        lockdown(realm);
+        const c = canvas(realm, 64, 32);
+        c.width = 16384;
+        c.height = 16384;
+        expect(c.width * c.height).toBeLessThanOrEqual(CANVAS_LIMITS.maxPixels);
+        expect(c.width).toBeLessThanOrEqual(CANVAS_LIMITS.maxDimension);
+    });
+
+    it('上限の中の値・縮める値・文字列の数はそのまま通す', () => {
+        const realm = createWorkerRealm();
+        lockdown(realm);
+        const c = canvas(realm, 1, 1);
+        c.width = 3840;
+        c.height = 2160;
+        expect([c.width, c.height]).toEqual([3840, 2160]);
+        (c as { width: unknown }).width = '640';
+        c.height = 0;
+        expect([c.width, c.height]).toEqual([640, 0]);
+    });
+
+    it('数でない・負の値は元のとおり TypeError（黙って上限にしない）', () => {
+        const realm = createWorkerRealm();
+        lockdown(realm);
+        const c = canvas(realm, 1, 1);
+        // 偽の setter は別の realm の TypeError を投げるので、メッセージで見る
+        expect(() => {
+            c.width = Number.NaN;
+        }).toThrow('EnforceRange');
+        expect(() => {
+            c.height = -1;
+        }).toThrow('EnforceRange');
+    });
+
+    it('差し替えた setter は書き戻せない', () => {
+        const realm = createWorkerRealm();
+        lockdown(realm);
+        const prototype = (realm.scope.OffscreenCanvas as { prototype: object }).prototype;
+        expect(Reflect.defineProperty(prototype, 'width', { set: () => {} })).toBe(false);
+        const c = canvas(realm, 1, 1);
+        c.width = 100_000;
+        expect(c.width).toBe(CANVAS_LIMITS.maxDimension);
     });
 });
 
@@ -259,6 +364,8 @@ describe('findLockdownLeaks', () => {
                 'eval',
                 'webgl:getExtension',
                 'webgl:getParameter',
+                'canvas:width',
+                'canvas:height',
             ]),
         );
 

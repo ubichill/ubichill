@@ -62,7 +62,9 @@ export const CAPABILITY_CATALOG = {
         risk: 'safe',
         commands: [CommandType.SURFACE_OPEN],
         label: '描く面',
-        description: '自分の枠の中に、2D・WebGL で絵を描く',
+        // 止める合図と大きさから mod に分かること（指紋になりうる）も書く
+        description:
+            '自分の枠の中に、2D・WebGL で絵を描く。mod には、動きを減らす設定か・画面の倍率（2 まで）・タブが見えているかが分かる',
     },
     'asset:read': {
         // 自分の配布物（lock で固定した manifest の integrity と一致するもの）だけを読む。外部には出ない。

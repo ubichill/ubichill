@@ -1,5 +1,6 @@
+import { SURFACE_LIMITS } from '@ubichill/shared';
 import { describe, expect, it } from 'vitest';
-import { computeSurfaceSize, SURFACE_LIMITS } from './surfaceSize';
+import { computeSurfaceSize } from './surfaceSize';
 
 describe('computeSurfaceSize', () => {
     it('箱の大きさ × devicePixelRatio', () => {

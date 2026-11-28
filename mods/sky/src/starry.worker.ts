@@ -77,15 +77,30 @@ function drawFallback(ctx: OffscreenCanvasRenderingContext2D, frame: SurfaceFram
 }
 
 function startWebGl(surface: Surface, gl: WebGL2RenderingContext, seed: number): void {
-    const renderer: { current: SkyRenderer | null } = { current: createSkyRenderer(gl, seed) };
+    const renderer: { current: SkyRenderer | null; reported: boolean } = { current: null, reported: false };
+    // 作る途中でコンテキストを失うと、シェーダーなどが作れずに例外になる。そのときは戻った知らせで作り直す
+    const build = (): SkyRenderer | null => {
+        if (gl.isContextLost()) return null;
+        try {
+            return createSkyRenderer(gl, seed);
+        } catch (error) {
+            if (!gl.isContextLost() && !renderer.reported) {
+                renderer.reported = true;
+                Ubi.log(`星空の描画を準備できませんでした: ${String(error)}`, 'error');
+            }
+            return null;
+        }
+    };
+    // 作るより先に聞いておく（作っている間に失って戻っても取りこぼさない）
     surface.canvas.addEventListener('webglcontextlost', (event) => {
         event.preventDefault();
         renderer.current = null;
     });
     surface.canvas.addEventListener('webglcontextrestored', () => {
-        renderer.current = createSkyRenderer(gl, seed);
+        renderer.current = build();
         surface.requestFrame();
     });
+    renderer.current = build();
     surface.onFrame((frame) => {
         renderer.current?.render({
             ...frame,

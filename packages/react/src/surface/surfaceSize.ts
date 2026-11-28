@@ -1,21 +1,7 @@
 /**
- * 描く面の描画バッファの大きさ（純粋）。Host が決め、mod は変えられない。
+ * 描く面の描画バッファの大きさ（純粋）。Host が決める。上限（SURFACE_LIMITS）は Worker の封鎖とも共有する。
  */
-
-export const SURFACE_LIMITS = {
-    /** devicePixelRatio の上限。3 倍の端末でも 2 倍で描く（見た目の差は小さく、GPU の仕事は 2.25 倍違う）。 */
-    maxPixelRatio: 2,
-    /** 画素数の上限（4K 相当）。画面いっぱいの面を高解像度の画面で開いても、ここまで落とす。 */
-    maxPixels: 3840 * 2160,
-    /** 1 辺の上限（WebGL の MAX_TEXTURE_SIZE が 8192 未満の端末は少ない）。 */
-    maxDimension: 8192,
-} as const;
-
-export type SurfaceLimits = {
-    readonly maxPixelRatio: number;
-    readonly maxPixels: number;
-    readonly maxDimension: number;
-};
+import { SURFACE_LIMITS, type SurfaceLimits } from '@ubichill/shared';
 
 export interface SurfaceSizeInput {
     /** 箱の CSS の大きさ（px）。 */
