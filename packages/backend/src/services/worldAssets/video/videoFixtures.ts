@@ -75,7 +75,7 @@ export function tkhd(options: { width: number; height: number; version?: 0 | 1; 
 export const mdhd = (created = 0x55555555) =>
     fullBox('mdhd', 0, u32(created), u32(created + 1), u32(1000), u32(5000), u16(0x55c4), u16(0));
 
-export const hdlr = (handler: string, name = 'Handler') =>
+export const hdlr = (handler: string, name = 'SecretCam Handler') =>
     fullBox('hdlr', 0, u32(0), handler, new Array(12).fill(0), name, [0]);
 
 /** 標本の表。chunks は各 chunk の場所、runs は stsc の（最初の chunk, chunk ごとの標本の数）、sizes は標本の大きさ */
@@ -109,7 +109,8 @@ export function trak(options: {
     height?: number;
     tkhdVersion?: 0 | 1;
     rotate?: boolean;
-    table?: Parameters<typeof stbl>[0];
+    /** 標本の表（既定は空の表）。null なら表の無い stbl */
+    table?: Parameters<typeof stbl>[0] | null;
     extra?: Uint8Array[];
 }): Uint8Array {
     return box(
@@ -128,7 +129,7 @@ export function trak(options: {
                 'minf',
                 options.handler === 'vide' ? fullBox('vmhd', 0, new Array(8).fill(0)) : fullBox('nmhd', 0),
                 box('dinf', fullBox('dref', 0, u32(1), fullBox('url ', 0))),
-                options.table ? stbl(options.table) : box('stbl'),
+                options.table === null ? box('stbl') : stbl(options.table ?? { chunks: [], runs: [], sizes: [] }),
             ),
         ),
         ...(options.extra ?? []),
@@ -139,15 +140,26 @@ export const XMP_UUID = [
     0xbe, 0x7a, 0xcf, 0xcb, 0x97, 0xa9, 0x42, 0xe8, 0x9c, 0x71, 0x99, 0x94, 0x91, 0xe3, 0xaf, 0xac,
 ];
 
+/** mdat の中身（並びの順）。映像・音声の標本のほかに、GPS の track の標本と、どこからも指されない埋め込みの画像がある */
+export const SAMPLE_MDAT = {
+    video1: { at: 0, text: 'VIDEOFRAME' },
+    gps1: { at: 10, text: 'GPS-1' },
+    gps2: { at: 15, text: 'GPS-0002' },
+    audio: { at: 23, text: 'AUDIO' },
+    exif: { at: 28, text: 'EXIF-THUMB' },
+    video2: { at: 38, text: 'VIDEO2' },
+} as const;
+
 /**
- * 位置情報などを含む MP4。mdat の中は、映像の標本（VIDEOFRAME）と GPS の track の標本（GPS-1・GPS-0002）。
- * moov の後ろに置き、場所は組み立ててから求める。
+ * 位置情報などを含む MP4（映像・音声・GPS の track と、moov・トップレベルの位置情報・機種・XMP・消し残し）。
+ * mdat の中は {@link SAMPLE_MDAT}。moov の後ろに置き、場所は組み立ててから求める。
  */
 export function sampleMp4(options: { fragmented?: boolean; wideOffsets?: boolean; extraTop?: Uint8Array[] } = {}) {
     const free = box('free', 'old-secret');
     const xmp = box('uuid', XMP_UUID, '<x:xmpmeta>secret-author</x:xmpmeta>');
     const head = ftyp('isom', ['isom', 'iso2', 'avc1', 'mp41']);
-    const moovOf = (mdatData: number) =>
+    const m = SAMPLE_MDAT;
+    const moovOf = (d: number) =>
         box(
             'moov',
             mvhd(),
@@ -155,43 +167,48 @@ export function sampleMp4(options: { fragmented?: boolean; wideOffsets?: boolean
                 handler: 'vide',
                 width: 1920,
                 height: 1080,
-                table: { chunks: [mdatData], runs: [[1, 1]], sizes: [10] },
-                extra: [box('udta', box('©xyz', '+35.6895+139.6917/'))],
+                table: {
+                    chunks: [d + m.video1.at, d + m.video2.at],
+                    runs: [[1, 1]],
+                    sizes: [m.video1.text.length, m.video2.text.length],
+                    wide: options.wideOffsets,
+                },
+                extra: [box('udta', box('\u00a9xyz', '+35.6895+139.6917/'))],
+            }),
+            trak({
+                handler: 'soun',
+                table: { chunks: [d + m.audio.at], runs: [[1, 1]], sizes: [m.audio.text.length] },
             }),
             trak({
                 handler: 'meta',
                 table: {
-                    chunks: [mdatData + 10, mdatData + 15],
+                    chunks: [d + m.gps1.at, d + m.gps2.at],
                     runs: [
                         [1, 1],
                         [2, 1],
                     ],
-                    sizes: [5, 8],
-                    wide: options.wideOffsets,
+                    sizes: [m.gps1.text.length, m.gps2.text.length],
                 },
             }),
             ...(options.fragmented ? [box('mvex', fullBox('trex', 0, new Array(20).fill(0)))] : []),
-            box('udta', box('©xyz', '+35.6895+139.6917/'), box('©mak', 'SecretPhone')),
+            box('udta', box('\u00a9xyz', '+35.6895+139.6917/'), box('\u00a9mak', 'SecretPhone')),
             box(
                 'meta',
                 fullBox('hdlr', 0, u32(0), 'mdta', new Array(13).fill(0)),
                 box('keys', 'com.apple.quicktime.location.ISO6709'),
             ),
         );
+    const extraTop = options.extraTop ?? [];
     const before =
-        head.length +
-        moovOf(0).length +
-        free.length +
-        xmp.length +
-        (options.extraTop ?? []).reduce((s, b) => s + b.length, 0);
+        head.length + moovOf(0).length + free.length + xmp.length + extraTop.reduce((n, b) => n + b.length, 0);
     const mdatData = before + 8;
     const bytes = concat(
         head,
         moovOf(mdatData),
         free,
         xmp,
-        ...(options.extraTop ?? []),
-        box('mdat', 'VIDEOFRAME', 'GPS-1', 'GPS-0002'),
+        ...extraTop,
+        box('mdat', ...Object.values(m).map((part) => part.text)),
     );
     return { bytes, mdatData };
 }
@@ -244,11 +261,15 @@ export const EBML_ID = {
     writingApp: 0x5741,
     title: 0x7ba9,
     dateUtc: 0x4461,
+    segmentFilename: 0x7384,
+    prevFilename: 0x3c83ab,
+    nextFilename: 0x3e83bb,
     crc32: 0xbf,
     tracks: 0x1654ae6b,
     trackEntry: 0xae,
     trackNumber: 0xd7,
     trackType: 0x83,
+    trackName: 0x536e,
     video: 0xe0,
     pixelWidth: 0xb0,
     pixelHeight: 0xba,
@@ -264,6 +285,11 @@ export const EBML_ID = {
     attachments: 0x1941a469,
     attachedFile: 0x61a7,
     fileData: 0x465c,
+    chapters: 0x1043a770,
+    editionEntry: 0x45b9,
+    chapterAtom: 0xb6,
+    chapterDisplay: 0x80,
+    chapString: 0x85,
     void: 0xec,
 } as const;
 
@@ -272,21 +298,28 @@ const E = EBML_ID;
 export const ebmlHeader = (docType = 'webm') =>
     el(E.ebml, el(0x4286, uint(1)), el(E.docType, docType), el(0x4287, uint(4)));
 
-export const tracks = (video: { width: number; height: number } | null) =>
+/** 音声と映像のトラック（どちらも名前付き）。extra は足すトラック（字幕など） */
+export const tracks = (video: { width: number; height: number } | null, extra: Uint8Array[] = []) =>
     el(
         E.tracks,
-        el(E.trackEntry, el(E.trackNumber, uint(1)), el(E.trackType, uint(2))),
+        el(E.trackEntry, el(E.trackNumber, uint(1)), el(E.trackType, uint(2)), el(E.trackName, 'Secret Mic')),
         ...(video
             ? [
                   el(
                       E.trackEntry,
                       el(E.trackNumber, uint(2)),
                       el(E.trackType, uint(1)),
+                      el(E.trackName, 'Secret Cam'),
                       el(E.video, el(E.pixelWidth, uint(video.width)), el(E.pixelHeight, uint(video.height))),
                   ),
               ]
             : []),
+        ...extra,
     );
+
+/** 字幕（0x11）・メタデータ（0x21）などのトラック */
+export const otherTrack = (type: number) =>
+    el(E.trackEntry, el(E.trackNumber, uint(9)), el(E.trackType, uint(type)), el(E.trackName, 'GPS'));
 
 export const tags = (secret: string, sizeLength = 0) => {
     const tag = el(E.tag, el(E.simpleTag, el(E.tagName, 'LOCATION'), el(E.tagString, secret)));
@@ -295,13 +328,19 @@ export const tags = (secret: string, sizeLength = 0) => {
 
 /** MediaRecorder のような、大きさの分からない Segment・Cluster の WebM。Tags・Attachments は Cluster の後ろ */
 export function sampleWebm(
-    options: { title?: string; unknownSizes?: boolean; video?: { width: number; height: number } | null } = {},
+    options: {
+        title?: string;
+        unknownSizes?: boolean;
+        video?: { width: number; height: number } | null;
+        extraTracks?: Uint8Array[];
+    } = {},
 ) {
     const children = [
         el(
             E.seekHead,
             el(E.seek, el(E.seekId, uint(E.info)), el(E.seekPosition, uint(100))),
             el(E.seek, el(E.seekId, uint(E.tags)), el(E.seekPosition, uint(2000))),
+            el(E.seek, el(E.seekId, uint(E.chapters)), el(E.seekPosition, uint(3000))),
         ),
         el(
             E.info,
@@ -310,9 +349,10 @@ export function sampleWebm(
             el(E.writingApp, 'KeptWriter'),
             el(E.title, options.title ?? 'my secret trip'),
             el(E.dateUtc, u64(123456789)),
+            el(E.segmentFilename, 'secret-file.webm'),
             el(E.crc32, [1, 2, 3, 4]),
         ),
-        tracks(options.video === undefined ? { width: 640, height: 360 } : options.video),
+        tracks(options.video === undefined ? { width: 640, height: 360 } : options.video, options.extraTracks),
         options.unknownSizes === false
             ? el(E.cluster, el(E.timecode, uint(0)), el(E.simpleBlock, 'FRAMEDATA'))
             : elUnknown(E.cluster, el(E.timecode, uint(0)), el(E.simpleBlock, 'FRAMEDATA')),
@@ -321,6 +361,7 @@ export function sampleWebm(
             : elUnknown(E.cluster, el(E.timecode, uint(40)), el(E.simpleBlock, 'FRAME2')),
         tags('+35.6895+139.6917'),
         el(E.attachments, el(E.attachedFile, el(E.fileData, 'secretjpeg'))),
+        el(E.chapters, el(E.editionEntry, el(E.chapterAtom, el(E.chapterDisplay, el(E.chapString, 'secret chapter'))))),
     ];
     const segment = options.unknownSizes === false ? el(E.segment, ...children) : elUnknown(E.segment, ...children);
     return concat(ebmlHeader(), segment);

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { JobGateFullError } from '../../utils/jobGate';
+import { createJobGate, type JobGate, JobGateFullError } from '../../utils/jobGate';
 import type { ProcessImageResult } from '../profiles/images/processImage';
 import { processVideo } from './video/processVideo';
 import { box, concat, contains, ftyp, sampleMp4, sampleWebm, trak } from './video/videoFixtures';
@@ -12,6 +12,7 @@ function setup(
     options: {
         processImage?: WorldAssetDeps['processImage'];
         processVideo?: WorldAssetDeps['processVideo'];
+        videoGate?: Pick<JobGate, 'run'>;
         quota?: { bytes: number };
     } = {},
 ) {
@@ -41,9 +42,15 @@ function setup(
             read: async (hash, offset, length) =>
                 [...rows.values()].find((r) => r.hash === hash)?.bytes.slice(offset, offset + length),
             remove: async (ownerId, hash) => rows.delete(key(ownerId, hash)),
+            usageOf: async (ownerId) => ({
+                bytes: [...rows.values()]
+                    .filter((row) => row.ownerId === ownerId)
+                    .reduce((sum, row) => sum + row.bytes.byteLength, 0),
+            }),
         },
         processImage,
-        processVideo: options.processVideo ?? ((input) => processVideo(input, { maxBytes: 50 * MB })),
+        processVideo: options.processVideo ?? ((input, sniff) => processVideo(input, sniff, { maxBytes: 50 * MB })),
+        videoGate: options.videoGate ?? createJobGate({ concurrency: 1, maxWaiting: 4 }),
         // 管理者がいつ変えても、次のアップロードから効く
         quotaBytes: async () => quota.bytes,
         publicBaseUrl: 'https://ubi.example',
@@ -103,7 +110,7 @@ describe('createWorldAssets', () => {
     });
 
     it('動画として受け付けられないものは理由を返す（MOV・壊れた MP4・大きすぎる動画）', async () => {
-        const { service } = setup({ processVideo: (input) => processVideo(input, { maxBytes: 4096 }) });
+        const { service } = setup({ processVideo: (input, sniff) => processVideo(input, sniff, { maxBytes: 4096 }) });
         const moov = box('moov', trak({ handler: 'vide', width: 8, height: 8 }));
         expect(await service.upload('alice', concat(ftyp('qt  ', ['qt  ']), moov))).toMatchObject({
             ok: false,
@@ -140,6 +147,59 @@ describe('createWorldAssets', () => {
             code: 'too-many-frames',
             error: 'コマは 300 までです',
         });
+    });
+
+    it('動画は 1 本ずつ検査して DB に書く（DB に書き終えるまで次の動画は検査しない）。待ちが溢れたら 503、画像はその間も通る', async () => {
+        const events: string[] = [];
+        const stored = { release: () => {} };
+        const blocked = new Promise<void>((resolve) => {
+            stored.release = resolve;
+        });
+        const gate = createJobGate({ concurrency: 1, maxWaiting: 1 });
+        const { service } = setup({
+            processVideo: (input, sniff) => {
+                events.push(`scan:${input.length}`);
+                return processVideo(input, sniff, { maxBytes: 50 * MB });
+            },
+            // 1 本目は DB に書いた後で止めておく
+            videoGate: {
+                run: (job) =>
+                    gate.run(async () => {
+                        const result = await job();
+                        events.push('stored');
+                        await blocked;
+                        return result;
+                    }),
+            },
+        });
+        const first = sampleMp4().bytes;
+        const second = sampleWebm();
+        const uploads = [service.upload('alice', first), service.upload('alice', second)];
+        await new Promise((r) => setTimeout(r, 10));
+        expect(await service.upload('alice', sampleWebm({ title: 'third' }))).toMatchObject({
+            ok: false,
+            status: 503,
+            code: 'busy',
+        });
+        expect(await service.upload('alice', new Uint8Array([1]))).toMatchObject({ ok: true });
+        expect(events).toEqual([`scan:${first.length}`, 'stored']);
+        stored.release();
+        expect((await Promise.all(uploads)).map((outcome) => outcome.ok)).toEqual([true, true]);
+        expect(events).toEqual([`scan:${first.length}`, 'stored', `scan:${second.length}`, 'stored']);
+    });
+
+    it('本文を読む前の容量の確かめ: 動画は送ると言っている大きさで数え、入らなければ 409。画像は数えない', async () => {
+        const quota = { bytes: 10 * MB };
+        const { service } = setup({ processImage: async () => processed(HASH, 4 * MB), quota });
+        expect((await service.upload('alice', new Uint8Array([1]))).ok).toBe(true);
+        expect(await service.admit('alice', { bytes: 6 * MB, video: true })).toEqual({ ok: true, value: null });
+        expect(await service.admit('alice', { bytes: 6 * MB + 1, video: true })).toMatchObject({
+            ok: false,
+            status: 409,
+            code: 'quota-exceeded',
+        });
+        expect(await service.admit('alice', { bytes: 50 * MB, video: false })).toEqual({ ok: true, value: null });
+        expect(await service.admit('bob', { bytes: 10 * MB, video: true })).toEqual({ ok: true, value: null });
     });
 
     it('混んでいれば 503', async () => {

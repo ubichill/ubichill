@@ -54,6 +54,7 @@ export function DrivePickerDialog({
                     next: page.next,
                 };
             });
+            setError('');
             setMore((state) => moreLoadAfter(state, 'success'));
         } catch (e) {
             setError(e instanceof Error ? e.message : '読み込めませんでした');

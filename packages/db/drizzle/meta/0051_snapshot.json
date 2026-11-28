@@ -1,5 +1,5 @@
 {
-  "id": "3f0509b2-c4db-43f1-825a-a0916f57776c",
+  "id": "c229ca08-e0a2-441b-ad06-4efbbb21acf8",
   "prevId": "4778af45-06e6-45f7-b779-15b61b04f6e6",
   "version": "7",
   "dialect": "postgresql",
@@ -4829,7 +4829,8 @@
           "name": "content_type",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": true,
+          "default": "'image/webp'"
         },
         "animated": {
           "name": "animated",

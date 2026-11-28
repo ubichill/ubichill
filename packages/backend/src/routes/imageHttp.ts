@@ -26,6 +26,8 @@ export const readMediaBody = (maxBytes: number): RequestHandler =>
 export const imageBodyErrors =
     (maxBytes: number, tooLarge = `画像は ${maxBytes / MB} MB までです`): ErrorRequestHandler =>
     (err: unknown, _req, res, next) => {
+        // 本文を受け取る時間を越えて先に応答した（uploadSlots の 408）後に、切った本文の読み込みが失敗で終わったとき
+        if (res.headersSent) return;
         const type = typeof err === 'object' && err !== null && 'type' in err ? err.type : undefined;
         if (type === 'entity.too.large') {
             res.status(413).json({ error: tooLarge, code: 'too-large' });

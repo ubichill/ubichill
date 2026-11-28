@@ -20,7 +20,7 @@ export interface AssetsRouterDeps {
     uploadSlots: RequestHandler;
     /** 消す（アップロードとは別に数える） */
     deleteLimiter: RequestHandler;
-    assets: Pick<WorldAssetService, 'upload' | 'remove' | 'head' | 'read'>;
+    assets: Pick<WorldAssetService, 'upload' | 'admit' | 'remove' | 'head' | 'read'>;
 }
 
 /** 1 回に DB から読む大きさ（動画全体をメモリに載せない） */
@@ -35,13 +35,30 @@ export const ASSET_READ_CHUNK_BYTES = 1024 * 1024;
 export function createAssetsRouter(deps: AssetsRouterDeps): Router {
     const router = Router();
 
+    /**
+     * 本文を読む前に、送ると言っている大きさで容量に入らない動画を断る（50 MB を受け取ってから断らない）。
+     * 画像の上限を越える大きさは動画しかない。Content-Type はここでだけ目安に使う（偽っても、本人が先に断られるだけ）
+     */
+    const admit: RequestHandler = async (req, res, next) => {
+        if (!req.user) return void res.status(401).json({ error: 'Unauthorized' });
+        const declared = Number(req.get('content-length') ?? Number.NaN);
+        const video = (req.get('content-type') ?? '').startsWith('video/') || declared > WORLD_ASSET_MAX_BYTES;
+        if (!Number.isFinite(declared) || !video) return next();
+        const outcome = await deps.assets.admit(req.user.id, { bytes: declared, video });
+        if (outcome.ok) return next();
+        res.status(outcome.status).set('Cache-Control', 'no-store').json({ error: outcome.error, code: outcome.code });
+    };
+
     router.post(
         '/',
         deps.requireAuth,
         deps.uploadLimiter,
+        admit,
         deps.uploadSlots,
         readMediaBody(WORLD_ASSET_VIDEO_MAX_BYTES),
         async (req, res) => {
+            // 本文を受け取る時間を越えて、もう 408 を返した
+            if (res.headersSent) return;
             if (!req.user) return res.status(401).json({ error: 'Unauthorized' });
             if (!Buffer.isBuffer(req.body)) {
                 return res.status(415).json({ error: '画像か動画を送ってください', code: 'unsupported' });
@@ -75,9 +92,14 @@ export function createAssetsRouter(deps: AssetsRouterDeps): Router {
         // ほかのサーバーのエディタがサムネイルを撮るとき（画像を読み直して描く）にも読めるようにする。
         // このサーバーのフロントには cors() が付けた許可（cookie 付き）をそのまま返す
         if (!res.getHeader('Access-Control-Allow-Origin')) res.set('Access-Control-Allow-Origin', '*');
-        setMediaHeaders(res, head.hash, head.contentType);
         res.set('Accept-Ranges', 'bytes');
-        if (req.fresh) return res.status(304).end();
+        // 長く cache させる頭は、中身を読めると分かってから付ける（DB の失敗・消えた素材の応答を cache させない）
+        const media = () => setMediaHeaders(res, head.hash, head.contentType);
+        res.set('ETag', `"${head.hash}"`);
+        if (req.fresh) {
+            media();
+            return res.status(304).end();
+        }
 
         const size = head.byteSize;
         // If-Range が今の ETag でなければ（日付の形も）範囲を無視して全部を返す
@@ -93,22 +115,32 @@ export function createAssetsRouter(deps: AssetsRouterDeps): Router {
         const { start, end } = range.kind === 'partial' ? range : { start: 0, end: size - 1 };
         const length = end + 1 - start;
         if (req.method === 'HEAD' || length <= 0) {
+            media();
             if (range.kind === 'partial') res.status(206).set('Content-Range', `bytes ${start}-${end}/${size}`);
             return res.set('Content-Length', String(Math.max(0, length))).end();
         }
 
         const readAt = (offset: number) =>
             deps.assets.read(head.hash, offset, Math.min(ASSET_READ_CHUNK_BYTES, end + 1 - offset));
-        // 最初の分を読めてから頭を送る（大きさを引いた後に消されていれば 404 にできる）
-        const first = await readAt(start);
-        if (!first?.byteLength) {
-            res.removeHeader('ETag');
-            return sendImageNotFound(res);
+        // 最初の分を読めてから頭を送る（大きさを引いた後に消されていれば 404、DB が読めなければ 503 にできる）
+        const first = await readAt(start).then(
+            (bytes) => ({ bytes: bytes?.byteLength ? bytes : null }),
+            () => null,
+        );
+        if (!first?.bytes) res.removeHeader('ETag');
+        if (!first) {
+            return res
+                .status(503)
+                .set({ 'Cache-Control': 'no-store', 'Retry-After': '5' })
+                .json({ error: '素材を読めませんでした。少し待ってから試してください' });
         }
+        if (!first.bytes) return sendImageNotFound(res);
+        const firstBytes = first.bytes;
+        media();
         if (range.kind === 'partial') res.status(206).set('Content-Range', `bytes ${start}-${end}/${size}`);
         res.set('Content-Length', String(length));
         const rest = async function* () {
-            yield first;
+            yield firstBytes;
             for (const offset of chunkOffsets(start, end, ASSET_READ_CHUNK_BYTES).slice(1)) {
                 const part = await readAt(offset);
                 // 送っている途中で消された。Content-Length はもう送ったので、切って途中までだと分からせる

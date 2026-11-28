@@ -8,12 +8,13 @@ import {
     el,
     elUnknown,
     indexOf,
+    otherTrack,
     sampleWebm,
     tags,
     tracks,
     uint,
 } from './videoFixtures';
-import { isEbml, scanWebm, voidHeader } from './webm';
+import { isEbml, scanWebm, voidHeader, WEBM_LIMITS } from './webm';
 
 function scrubbed(bytes: Uint8Array) {
     const scan = scanWebm(bytes);
@@ -35,7 +36,29 @@ function headerAt(bytes: Uint8Array, at: number): { id: number; end: number } {
     return { id, end: at + idLength + sizeLength + size };
 }
 
-const SECRETS = ['+35.6895', 'LOCATION', 'my secret trip', 'secretjpeg'];
+const SECRETS = [
+    '+35.6895',
+    'LOCATION',
+    'my secret trip',
+    'secretjpeg',
+    'secret-file.webm',
+    'Secret Mic',
+    'Secret Cam',
+    'secret chapter',
+];
+
+const EMPTY_TAGS = [0x12, 0x54, 0xc3, 0x67, 0x80];
+
+/** 映像のトラックと、Segment の直下に count 個の空の Tags（引数を展開せずに並べる） */
+const manyTags = (count: number) =>
+    concat(
+        ebmlHeader(),
+        el(
+            E.segment,
+            tracks({ width: 4, height: 4 }),
+            new Uint8Array(count * EMPTY_TAGS.length).map((_, n) => EMPTY_TAGS[n % EMPTY_TAGS.length] ?? 0),
+        ),
+    );
 
 describe('scanWebm', () => {
     it('大きさの分からない Segment・Cluster の後ろの Tags・Attachments を同じ長さの Void にし、映像の大きさを読む', () => {
@@ -52,32 +75,127 @@ describe('scanWebm', () => {
         expect(contains(out, 'KeptMuxer')).toBe(true);
         expect(contains(out, 'KeptWriter')).toBe(true);
 
-        // Tags があった場所は、同じ終わりの Void
+        // Tags があった場所は Void。後ろに続く Attachments・Chapters とまとめて、Segment の終わりまでの 1 つになる
         const tagsAt = indexOf(bytes, '+35.6895') - 30;
         const tagsStart = [...bytes.keys()].findLast(
             (at) => at <= tagsAt + 30 && headerAt(bytes, at).id === E.tags && bytes[at] === 0x12,
         );
         if (tagsStart === undefined) throw new Error('Tags が見つからない');
-        expect(headerAt(out, tagsStart)).toEqual({ id: E.void, end: headerAt(bytes, tagsStart).end });
+        expect(headerAt(bytes, tagsStart).end).toBeLessThan(bytes.length);
+        expect(headerAt(out, tagsStart)).toEqual({ id: E.void, end: bytes.length });
     });
 
-    it('Info の Title・DateUTC と CRC-32、SeekHead の Tags を指す Seek を Void にする。Info を指す Seek は残す', () => {
+    it('Info の Title・DateUTC・SegmentFilename と CRC-32、SeekHead の Tags・Chapters を指す Seek を Void にする。Info を指す Seek は残す', () => {
         const bytes = sampleWebm();
         const { out } = scrubbed(bytes);
         const date = indexOf(bytes, 'my secret trip') + 'my secret trip'.length;
         // DateUTC（0x4461）・CRC-32（0xBF）の頭が Void（0xEC）になる
         expect(bytes[date]).toBe(0x44);
         expect(out[date]).toBe(0xec);
-        const crc = date + 2 + 1 + 8;
-        expect(bytes[crc]).toBe(0xbf);
+        const crc = Buffer.from(bytes).indexOf(Buffer.from([0xbf, 0x84, 1, 2, 3, 4]));
+        expect(crc).toBeGreaterThan(date);
         expect(out[crc]).toBe(0xec);
 
-        const tagsSeekId = Buffer.from(uint(E.tags));
         const infoSeekId = Buffer.from(uint(E.info));
-        // Tags の ID は SeekHead の中と Tags の頭にあり、どちらも消える
-        expect(Buffer.from(bytes).indexOf(tagsSeekId)).not.toBe(Buffer.from(bytes).lastIndexOf(tagsSeekId));
-        expect(Buffer.from(out).includes(tagsSeekId)).toBe(false);
+        // Tags・Chapters の ID は SeekHead の中と要素の頭にあり、どちらも消える
+        for (const removed of [E.tags, E.chapters]) {
+            const id = Buffer.from(uint(removed));
+            expect(Buffer.from(bytes).indexOf(id)).not.toBe(Buffer.from(bytes).lastIndexOf(id));
+            expect(Buffer.from(out).includes(id)).toBe(false);
+        }
         expect(Buffer.from(out).includes(infoSeekId)).toBe(true);
+    });
+
+    it('トラックの名前を消し、TrackEntry・Tracks の CRC-32 も Void にする', () => {
+        const entry = el(
+            E.trackEntry,
+            el(E.crc32, [9, 9, 9, 9]),
+            el(E.trackType, uint(1)),
+            el(E.trackName, 'Front Camera of Alice'),
+            el(E.video, el(E.pixelWidth, uint(8)), el(E.pixelHeight, uint(8))),
+        );
+        const bytes = concat(ebmlHeader(), el(E.segment, el(E.tracks, el(E.crc32, [7, 7, 7, 7]), entry)));
+        const { out } = scrubbed(bytes);
+        expect(contains(out, 'Alice')).toBe(false);
+        expect(Buffer.from(out).includes(Buffer.from([0xbf, 0x84, 9, 9, 9, 9]))).toBe(false);
+        expect(Buffer.from(out).includes(Buffer.from([0xbf, 0x84, 7, 7, 7, 7]))).toBe(false);
+    });
+
+    it.each([
+        ['字幕', 0x11],
+        ['メタデータ', 0x21],
+        ['ロゴ', 0x10],
+    ])('映像・音声でないトラック（%s）があれば断る（Block の中の位置情報は消せない）', (_label, type) => {
+        expect(scanWebm(sampleWebm({ extraTracks: [otherTrack(type)] }))).toMatchObject({
+            ok: false,
+            code: 'unsupported',
+        });
+    });
+
+    it('TrackType の無いトラックも断る', () => {
+        const bytes = sampleWebm({ extraTracks: [el(E.trackEntry, el(E.trackNumber, uint(3)))] });
+        expect(scanWebm(bytes)).toMatchObject({ ok: false, code: 'unsupported' });
+    });
+
+    it('幅・高さは 16384 まで（ちょうどは通す）。整数が 8 バイトを越えるものは読めないとする', () => {
+        expect(scanWebm(sampleWebm({ video: { width: WEBM_LIMITS.edge, height: 2 } }))).toMatchObject({ ok: true });
+        expect(scanWebm(sampleWebm({ video: { width: WEBM_LIMITS.edge + 1, height: 2 } }))).toMatchObject({
+            ok: false,
+            code: 'unsupported',
+        });
+        // 2^31 を越える幅（DB の integer に入らない）
+        expect(scanWebm(sampleWebm({ video: { width: 2 ** 32, height: 2 } }))).toMatchObject({
+            ok: false,
+            code: 'unsupported',
+        });
+        const nineBytes = el(
+            E.trackEntry,
+            el(E.trackType, uint(1)),
+            el(E.video, el(E.pixelWidth, [0, 0, 0, 0, 0, 0, 0, 0, 8]), el(E.pixelHeight, uint(8))),
+        );
+        expect(scanWebm(concat(ebmlHeader(), el(E.segment, el(E.tracks, nineBytes))))).toMatchObject({
+            ok: false,
+            code: 'undecodable',
+        });
+    });
+
+    describe('細工したファイルで時間とメモリを使わせない', () => {
+        it('Segment の直下は 10000 個まで（ちょうどは通し、越えたら読めないとする）', () => {
+            expect(scanWebm(manyTags(WEBM_LIMITS.children - 1))).toMatchObject({ ok: true });
+            expect(scanWebm(manyTags(WEBM_LIMITS.children))).toMatchObject({ ok: false, code: 'undecodable' });
+        });
+
+        it('空の Tags を 10 万個並べても（500 KB）、落ちずに読めないとする', () => {
+            expect(() => scanWebm(manyTags(100_000))).not.toThrow();
+            expect(scanWebm(manyTags(100_000))).toMatchObject({ ok: false, code: 'undecodable' });
+        });
+
+        it('隣り合う消す要素は 1 つの Void にまとめる（書き換えの数が要素の数で増えない）', () => {
+            const few = scanWebm(manyTags(2));
+            const many = scanWebm(manyTags(5000));
+            if (!few.ok || !many.ok) throw new Error('読めなかった');
+            expect(many.edits).toHaveLength(few.edits.length);
+        });
+
+        it('大きさの分からない Cluster の中の要素も数え、合計が上限を越えたら読めないとする', () => {
+            const blocks = (count: number) =>
+                concat(
+                    ebmlHeader(),
+                    elUnknown(
+                        E.segment,
+                        tracks({ width: 4, height: 4 }),
+                        // 中身の無い SimpleBlock（2 バイト）を並べる
+                        elUnknown(
+                            E.cluster,
+                            new Uint8Array(count * 2).map((_, n) => (n % 2 === 0 ? 0xa3 : 0x80)),
+                        ),
+                    ),
+                );
+            expect(scanWebm(blocks(1000))).toMatchObject({ ok: true });
+            const started = Date.now();
+            expect(scanWebm(blocks(WEBM_LIMITS.elements))).toMatchObject({ ok: false, code: 'undecodable' });
+            expect(Date.now() - started).toBeLessThan(3000);
+        });
     });
 
     it('書き換えた結果をもう一度確かめても変わらない', () => {
