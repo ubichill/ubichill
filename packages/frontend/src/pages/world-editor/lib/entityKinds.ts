@@ -1,6 +1,7 @@
 import {
     CORE_COMPONENT_TYPES,
     IMAGE_FITS,
+    IMAGE_MOTIONS,
     MEDIA_FITS,
     PORTAL_LABEL_MAX_LENGTH,
     SWITCH_LABEL_MAX_LENGTH,
@@ -232,6 +233,14 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
                 help: 'contain は全体を見せる、cover は枠を埋める（端が切れる）、fill は枠に合わせて伸ばす。',
             },
             alt: { type: 'string', default: '', label: '説明', help: '読み上げや、読み込めないときに出す。' },
+            motion: {
+                type: 'enum',
+                options: [...IMAGE_MOTIONS],
+                optionLabels: { none: 'なし', sway: 'ゆれる', float: 'ふわふわ', breathe: '呼吸', flicker: 'ゆらめき' },
+                default: 'none',
+                label: '動き',
+                help: '木や草はゆれる、灯りや火はゆらめき。設定の「動きを減らす」を選んだ人には止まって見える。',
+            },
         },
         viewKind: 'jsx',
     },

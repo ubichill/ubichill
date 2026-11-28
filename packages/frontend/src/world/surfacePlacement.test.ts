@@ -21,8 +21,13 @@ describe('surfacePlacement', () => {
         expect(style).not.toHaveProperty('top');
     });
 
-    it('fill は画面全体を覆い、x/y/w/h を使わない', () => {
+    it('fill・backdrop は画面全体を覆い、x/y/w/h を使わない', () => {
         expect(surfacePlacement({ transform, overlay: 'fill' })).toEqual({ position: 'absolute', inset: 0, zIndex: 3 });
+        expect(surfacePlacement({ transform, overlay: 'backdrop' })).toEqual({
+            position: 'absolute',
+            inset: 0,
+            zIndex: 3,
+        });
     });
 
     it('大きさが 0 なら幅・高さを指定しない（中身の大きさに任せる）、z が 0 なら zIndex を付けない', () => {

@@ -5,8 +5,9 @@ import type React from 'react';
 export function surfacePlacement(entity: Pick<ComponentInstance, 'transform' | 'overlay'>): React.CSSProperties {
     const { x, y, z, w, h, scale, rotation } = entity.transform;
     const overlayMode = resolveOverlayMode(entity.overlay);
-    // fill は画面全体、角の指定はその角からの距離、無ければワールド座標
-    if (overlayMode === 'fill') return { position: 'absolute', inset: 0, zIndex: z || undefined };
+    // fill・backdrop は画面全体、角の指定はその角からの距離、無ければワールド座標
+    if (overlayMode === 'fill' || overlayMode === 'backdrop')
+        return { position: 'absolute', inset: 0, zIndex: z || undefined };
     return {
         position: 'absolute',
         ...(overlayMode?.endsWith('right') ? { right: x } : { left: x }),

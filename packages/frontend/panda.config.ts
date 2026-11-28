@@ -33,6 +33,28 @@ export default defineConfig({
                     '0%': { strokeDashoffset: '0' },
                     '100%': { strokeDashoffset: '100' },
                 },
+                // core:image の動き（world/imageMotion.ts）。alternate で往復させる
+                ubiSway: {
+                    '0%': { transform: 'rotate(-1.4deg)' },
+                    '100%': { transform: 'rotate(1.4deg)' },
+                },
+                ubiFloat: {
+                    '0%': { transform: 'translateY(0)' },
+                    '100%': { transform: 'translateY(-7px)' },
+                },
+                ubiBreathe: {
+                    '0%': { transform: 'scale(1)' },
+                    '100%': { transform: 'scale(1.025)' },
+                },
+                ubiFlicker: {
+                    '0%': { opacity: '1', filter: 'brightness(1)' },
+                    '18%': { opacity: '0.9', filter: 'brightness(0.94)' },
+                    '33%': { opacity: '0.97', filter: 'brightness(1.04)' },
+                    '52%': { opacity: '0.86', filter: 'brightness(0.92)' },
+                    '71%': { opacity: '1', filter: 'brightness(1.06)' },
+                    '86%': { opacity: '0.93', filter: 'brightness(0.97)' },
+                    '100%': { opacity: '1', filter: 'brightness(1)' },
+                },
             },
             tokens: {
                 shadows: {

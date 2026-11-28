@@ -231,9 +231,62 @@ export function WorldInfoForm({ definition, onChange, onShootThumbnail }: WorldI
                         </select>
                     )}
                 </Field>
+                <Field label="背景の動画">
+                    <input
+                        type="url"
+                        name="world-bgVideo"
+                        aria-label="背景の動画の URL"
+                        placeholder="https://…（MP4・WebM。音なしでくり返す）"
+                        value={env.backgroundVideo ?? ''}
+                        onChange={(e) =>
+                            onUpdateSpec({
+                                environment: { ...env, backgroundVideo: e.target.value.trim() || undefined },
+                            })
+                        }
+                        className={inputStyle}
+                    />
+                </Field>
+                {(env.backgroundImage || env.backgroundVideo) && (
+                    <Field label="背景の動き">
+                        <select
+                            name="world-bgParallax"
+                            aria-label="スクロールしたときの背景の動き"
+                            value={String(backgroundParallaxPreset(env.backgroundParallax))}
+                            onChange={(e) => {
+                                const value = Number(e.target.value);
+                                onUpdateSpec({
+                                    environment: { ...env, backgroundParallax: value === 1 ? undefined : value },
+                                });
+                            }}
+                            className={inputStyle}
+                        >
+                            {BACKGROUND_PARALLAX_PRESETS.map((preset) => (
+                                <option key={preset.value} value={preset.value}>
+                                    {preset.label}
+                                </option>
+                            ))}
+                        </select>
+                    </Field>
+                )}
             </div>
         </div>
     );
+}
+
+/** 背景の視差の見本。数を打たせず、遠さで選ぶ。 */
+const BACKGROUND_PARALLAX_PRESETS = [
+    { value: 1, label: 'ワールドといっしょに動く' },
+    { value: 0.5, label: '少し遠く（ゆっくり動く）' },
+    { value: 0.2, label: '遠く（ほとんど動かない）' },
+    { value: 0, label: '画面に固定' },
+] as const;
+
+/** 保存された値に一番近い見本（手で書いた中途半端な値も選択肢のどれかに見せる）。 */
+function backgroundParallaxPreset(value: number | undefined): number {
+    const target = value ?? 1;
+    return BACKGROUND_PARALLAX_PRESETS.reduce((best, preset) =>
+        Math.abs(preset.value - target) < Math.abs(best.value - target) ? preset : best,
+    ).value;
 }
 
 const inputStyle = css({

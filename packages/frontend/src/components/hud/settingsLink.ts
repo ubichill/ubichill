@@ -3,7 +3,16 @@
  * ホームの部屋に入るまで開く欄を持ち越し（sessionStorage。タブごと）、入ったらランチパッドをその欄で開く。
  */
 
-export const SETTINGS_SECTIONS = ['home', 'privacy', 'fediverse', 'publishing', 'storage', 'account', 'mods'] as const;
+export const SETTINGS_SECTIONS = [
+    'home',
+    'display',
+    'privacy',
+    'fediverse',
+    'publishing',
+    'storage',
+    'account',
+    'mods',
+] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 export interface SettingsLink {

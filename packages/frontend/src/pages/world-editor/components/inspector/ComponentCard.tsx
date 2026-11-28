@@ -5,6 +5,7 @@ import {
     type InitialEntity,
     OVERLAY_MODES,
     type OverlayMode,
+    PARALLAX_RANGE,
     resolveOverlayMode,
 } from '@ubichill/shared';
 import { useEffect, useMemo, useState } from 'react';
@@ -16,7 +17,7 @@ import { CloseIcon } from '../hierarchy/hierarchyIcons';
 import { ColliderDataFields } from './ColliderDataFields';
 import { DataFormFields } from './DataFormFields';
 import { EditorNotices } from './EditorNotices';
-import { Chevron, LogicOnlyBadge, MiniTab, NumField, RenderKindBadge, Section } from './primitives';
+import { Chevron, LogicOnlyBadge, MiniTab, NumberInput, NumField, RenderKindBadge, Section } from './primitives';
 import { inputStyle, mergeDataFields, textareaStyle } from './shared';
 
 interface ComponentCardProps {
@@ -47,6 +48,7 @@ const OVERLAY_MODE_LABELS: Record<(typeof OVERLAY_MODES)[number], string> = {
     'bottom-left': '左下を基準',
     'bottom-right': '右下を基準',
     fill: '画面全体（配置はmod側が決める）',
+    backdrop: '奥の層（ワールドの後ろの画面全体。背景を描く mod）',
 };
 
 /**
@@ -199,6 +201,15 @@ function ComponentTransformEditor({
         }));
     };
     const overlayMode = resolveOverlayMode(component.overlay);
+    const setParallax = (value: number) => {
+        const next = Math.min(PARALLAX_RANGE.max, Math.max(PARALLAX_RANGE.min, value));
+        onChange((prev) => ({
+            ...prev,
+            components: prev.components.map((c, i) =>
+                i === componentIndex ? { ...c, parallax: next === 1 ? undefined : next } : c,
+            ),
+        }));
+    };
 
     return (
         <Section label="位置 / サイズ">
@@ -243,6 +254,20 @@ function ComponentTransformEditor({
                             </option>
                         ))}
                     </select>
+                </label>
+            )}
+            {overlayMode === null && (
+                // biome-ignore lint/a11y/noLabelWithoutControl: NumberInput が input を内包している
+                <label className={css({ display: 'flex', flexDirection: 'column', gap: '1' })}>
+                    <span className={css({ fontSize: '11px', color: 'textMuted' })}>
+                        視差（1 はワールドと同じ・0 に近いほど奥・1 より大きいと手前。見た目だけで当たり判定は動かない）
+                    </span>
+                    <NumberInput
+                        value={component.parallax ?? 1}
+                        step={0.1}
+                        onChange={setParallax}
+                        className={inputStyle}
+                    />
                 </label>
             )}
             <label

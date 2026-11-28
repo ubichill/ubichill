@@ -28,9 +28,10 @@ import { fetchWorld } from '@/lib/worlds/instancesApi';
 import { createPortalLookup } from '@/lib/worlds/portalDestination';
 import { css } from '@/styled-system/css';
 import { buildWorldLock, EntityRenderer, ModRegistryProvider, useModRegistry } from '@/world';
-import { backgroundImageStyle } from '@/world/backgroundImage';
 import { EditorPreviewProvider } from '@/world/editorPreview';
 import { PortalLookupProvider } from '@/world/portalNavigation';
+import { useScrollVariables, WorldBackdrop } from '@/world/WorldBackdrop';
+import { splitByLayer } from '@/world/worldLayers';
 
 const FALLBACK_ENTITY: ComponentInstance = {
     id: '',
@@ -99,8 +100,17 @@ export function EditorPreview({
             worldSize: env?.worldSize ?? { width: 2000, height: 1500 },
             backgroundImage: env?.backgroundImage,
             backgroundImageFit: env?.backgroundImageFit,
+            backgroundVideo: env?.backgroundVideo,
+            backgroundParallax: env?.backgroundParallax,
         }),
-        [env?.backgroundColor, env?.worldSize, env?.backgroundImage, env?.backgroundImageFit],
+        [
+            env?.backgroundColor,
+            env?.worldSize,
+            env?.backgroundImage,
+            env?.backgroundImageFit,
+            env?.backgroundVideo,
+            env?.backgroundParallax,
+        ],
     );
 
     const entities = useMemo(() => {
@@ -124,6 +134,7 @@ export function EditorPreview({
                     // 実行時 (flattenGameObject) と同じく画面固定フラグを引き継ぐ。
                     // 落とすと EditorOverlayStage が一致せず、編集画面だけスクロールしてしまう。
                     overlay: c.overlay,
+                    ...(c.parallax !== undefined ? { parallax: c.parallax } : {}),
                     data: (c.data as Record<string, unknown> | undefined) ?? {},
                     transform: componentTransformOf(transform, c.transform),
                 });
@@ -138,6 +149,9 @@ export function EditorPreview({
         });
         return map;
     }, [definition.spec.initialEntities, hiddenIndices]);
+    const layers = useMemo(() => splitByLayer(entities), [entities]);
+    const stageRef = useRef<HTMLDivElement>(null);
+    const scrollRef = useRef<HTMLDivElement>(null);
 
     const activeMods = useMemo(() => {
         const set = new Set<string>();
@@ -270,27 +284,42 @@ export function EditorPreview({
                                     source={HOST_MOD_SOURCE}
                                     blockedAuthors={blockedAuthorsOf(blockState)}
                                 >
-                                    {/* ワールド座標系のスクロール領域。overlay: true の Entity はここに置かない
-                            （実行時の InstanceRenderer と同様、スクロールの影響を受けない別レイヤーにする）。 */}
-                                    <div
-                                        onMouseDown={(e) => {
-                                            if (e.target === e.currentTarget) onBackgroundMouseDown?.();
-                                        }}
-                                        data-ubi-mod-surface
-                                        className={css({ position: 'absolute', inset: 0, overflow: 'auto' })}
-                                    >
-                                        <PreviewStage
-                                            entities={entities}
+                                    <PreviewScrollVariables
+                                        scrollRef={scrollRef}
+                                        stageRef={stageRef}
+                                        active={!!previewLock}
+                                    />
+                                    <div ref={stageRef} className={css({ display: 'contents' })}>
+                                        <WorldBackdrop
                                             environment={environment}
-                                            overlay={overlay}
-                                            gridStep={gridStep}
-                                            showBounds={!roomLook}
-                                            onBackgroundMouseDown={onBackgroundMouseDown}
+                                            entityIds={layers.backdropEntityIds}
+                                            position="absolute"
+                                            still={!roomLook}
                                         />
-                                    </div>
-                                    {/* overlay: true の Entity 専用レイヤー。上のスクロール領域の外側に置くことで
+                                        {/* ワールド座標系のスクロール領域。overlay: true の Entity はここに置かない
+                            （実行時の InstanceRenderer と同様、スクロールの影響を受けない別レイヤーにする）。 */}
+                                        <div
+                                            ref={scrollRef}
+                                            onMouseDown={(e) => {
+                                                if (e.target === e.currentTarget) onBackgroundMouseDown?.();
+                                            }}
+                                            data-ubi-mod-surface
+                                            className={css({ position: 'absolute', inset: 0, overflow: 'auto' })}
+                                        >
+                                            <PreviewStage
+                                                entities={entities}
+                                                worldEntityIds={layers.worldEntityIds}
+                                                environment={environment}
+                                                overlay={overlay}
+                                                gridStep={gridStep}
+                                                showBounds={!roomLook}
+                                                onBackgroundMouseDown={onBackgroundMouseDown}
+                                            />
+                                        </div>
+                                        {/* overlay: true の Entity 専用レイヤー。上のスクロール領域の外側に置くことで
                             実行画面 (InstanceRenderer の ENTITY_OVERLAY レイヤー) と配置が一致する。 */}
-                                    <EditorOverlayStage entities={entities} hidden={roomLook} />
+                                        <EditorOverlayStage entityIds={layers.overlayEntityIds} hidden={roomLook} />
+                                    </div>
                                 </ModRegistryProvider>
                             )}
                         </PortalLookupProvider>
@@ -305,15 +334,8 @@ export function EditorPreview({
  * overlay: true の Entity だけを、ワールドスクロール領域の外側（画面固定）に描画する。
  * 実行時の InstanceRenderer.tsx における ENTITY_OVERLAY レイヤーのプレビュー相当。
  */
-function EditorOverlayStage({ entities, hidden }: { entities: Map<string, ComponentInstance>; hidden: boolean }) {
-    const overlayEntityIds = useMemo(
-        () =>
-            Array.from(entities.entries())
-                .filter(([, e]) => e.overlay)
-                .map(([id]) => id),
-        [entities],
-    );
-    if (overlayEntityIds.length === 0) return null;
+function EditorOverlayStage({ entityIds, hidden }: { entityIds: readonly string[]; hidden: boolean }) {
+    if (entityIds.length === 0) return null;
     return (
         <div
             data-ubi-mod-surface
@@ -326,7 +348,7 @@ function EditorOverlayStage({ entities, hidden }: { entities: Map<string, Compon
                 visibility: hidden ? 'hidden' : undefined,
             }}
         >
-            {overlayEntityIds.map((id) => (
+            {entityIds.map((id) => (
                 <EntityRenderer key={id} entityId={id} />
             ))}
         </div>
@@ -339,6 +361,7 @@ function EditorOverlayStage({ entities, hidden }: { entities: Map<string, Compon
  */
 function PreviewStage({
     entities,
+    worldEntityIds,
     environment,
     overlay,
     gridStep,
@@ -346,6 +369,7 @@ function PreviewStage({
     onBackgroundMouseDown,
 }: {
     entities: Map<string, ComponentInstance>;
+    worldEntityIds: readonly string[];
     environment: WorldEnvironmentData;
     overlay?: React.ReactNode;
     gridStep?: number;
@@ -355,13 +379,10 @@ function PreviewStage({
     const { modMap } = useModRegistry();
     const { activeMods } = useWorld();
 
-    // overlay: true の Entity は EditorOverlayStage (スクロール領域外) が描画するのでここでは除外する。
+    // overlay の Entity は EditorOverlayStage（スクロール領域外）・奥の層が描画するのでここでは除外する。
     const renderEntities = useMemo(
-        () =>
-            Array.from(entities.entries())
-                .filter(([, e]) => !e.overlay)
-                .map(([id]) => <EntityRenderer key={id} entityId={id} />),
-        [entities],
+        () => worldEntityIds.map((id) => <EntityRenderer key={id} entityId={id} />),
+        [worldEntityIds],
     );
 
     const singletonWorkerMods = useMemo(
@@ -388,7 +409,6 @@ function PreviewStage({
                 height,
                 minWidth: '100%',
                 minHeight: '100%',
-                ...backgroundImageStyle(environment),
             }}
         >
             {/* ワールド範囲の境界 + (snap ON 時のみ) グリッド線 */}
@@ -437,4 +457,18 @@ function PreviewStage({
             {overlay}
         </div>
     );
+}
+
+/** スクロールの量を CSS 変数に書く（視差を確かめる「部屋の見た目」で使う）。フックを条件付きで呼ばないための部品。 */
+function PreviewScrollVariables({
+    scrollRef,
+    stageRef,
+    active,
+}: {
+    scrollRef: React.RefObject<HTMLDivElement | null>;
+    stageRef: React.RefObject<HTMLDivElement | null>;
+    active: boolean;
+}) {
+    useScrollVariables(scrollRef, stageRef, active);
+    return null;
 }

@@ -183,11 +183,17 @@ const BackgroundImageUrl = z
     .max(2048)
     .refine((value) => z.url({ protocol: /^https?$/ }).safeParse(value).success, 'http(s) の URL を入れてください');
 
+/** Entity の視差（`parallax`）に入れられる範囲。 */
+export const PARALLAX_RANGE = { min: 0, max: 3 } as const;
+
 export const WorldEnvironmentSchema = z.object({
     backgroundColor: HexColor.default('#F0F8FF'),
     // 既定値を持たせない（足す前のワールドの解釈を変えない）。無ければ背景は色だけ
     backgroundImage: BackgroundImageUrl.optional(),
     backgroundImageFit: z.enum(BACKGROUND_IMAGE_FITS).optional(),
+    backgroundVideo: BackgroundImageUrl.optional(),
+    /** 背景がスクロールで動く速さ。1（省略時）はワールドといっしょ、0 は画面に固定 */
+    backgroundParallax: z.number().min(0).max(1).optional(),
     worldSize: z
         .object({
             width: z.number().positive().default(2000),
@@ -250,6 +256,8 @@ export const EntityComponentSchema = z
          * 追加後はここで Entity ごとに上書きできる。
          */
         overlay: z.union([z.boolean(), z.enum(OVERLAY_MODES)]).optional(),
+        /** スクロールで動く速さ（見た目だけ）。1 がワールドと同じ・0 が画面に固定・1 より大きいと手前。{@link PARALLAX_RANGE} */
+        parallax: z.number().min(PARALLAX_RANGE.min).max(PARALLAX_RANGE.max).optional(),
     })
     .superRefine((component, ctx) => {
         // この版が知らない本体の部品・項目は、断らずに残して使わない（新しい ubichill のワールドも開ける）。

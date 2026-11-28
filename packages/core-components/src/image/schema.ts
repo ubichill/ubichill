@@ -3,6 +3,12 @@ import { z } from 'zod';
 /** 画像を枠にどう収めるか。contain は全体を見せ、cover は枠を埋めて端を切り、fill は縦横を枠に合わせて伸ばす。 */
 export const IMAGE_FITS = ['contain', 'cover', 'fill'] as const;
 
+/**
+ * 置いた画像の動き（決まった見本から選ぶだけ）。sway はゆれる（根元を軸に左右）、float はふわふわ（上下）、
+ * breathe は呼吸（わずかに大きく）、flicker はゆらめき（灯り・火の明るさ）。
+ */
+export const IMAGE_MOTIONS = ['none', 'sway', 'float', 'breathe', 'flicker'] as const;
+
 export const IMAGE_SRC_MAX_LENGTH = 2048;
 export const IMAGE_ALT_MAX_LENGTH = 200;
 
@@ -23,5 +29,6 @@ export const ImageDataSchema = z
         fit: z.enum(IMAGE_FITS).default('contain'),
         /** 画像の説明（読み上げ・読み込めないときに出す） */
         alt: z.string().max(IMAGE_ALT_MAX_LENGTH).default(''),
+        motion: z.enum(IMAGE_MOTIONS).default('none'),
     })
     .strict();

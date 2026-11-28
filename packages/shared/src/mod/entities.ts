@@ -94,8 +94,14 @@ export type OverlayAnchor = (typeof OVERLAY_ANCHORS)[number];
  */
 export const OVERLAY_FILL = 'fill';
 
-/** `overlay` に指定できる文字列（角 4 種 + 画面全体）。 */
-export const OVERLAY_MODES = [...OVERLAY_ANCHORS, OVERLAY_FILL] as const;
+/**
+ * ワールドの後ろ（奥の層）で画面全体を覆う指定。背景を描く mod に使う。transform の x/y/w/h は無視され（z のみ有効）、
+ * ポインタは受けない（ワールドが上にある）。カーソルに反応するときは Host の入力を読む。
+ */
+export const OVERLAY_BACKDROP = 'backdrop';
+
+/** `overlay` に指定できる文字列（角 4 種 + 画面全体 + 奥の層）。 */
+export const OVERLAY_MODES = [...OVERLAY_ANCHORS, OVERLAY_FILL, OVERLAY_BACKDROP] as const;
 
 /** `overlay` に指定できる値。`true` は `'top-left'` と同義。 */
 export type OverlayMode = boolean | (typeof OVERLAY_MODES)[number];
@@ -103,10 +109,13 @@ export type OverlayMode = boolean | (typeof OVERLAY_MODES)[number];
 /**
  * `overlay` 値を描画モードへ正規化する。
  *  - `'fill'`            … 画面全体を覆う HUD レイヤー
+ *  - `'backdrop'`        … ワールドの後ろで画面全体を覆う奥の層
  *  - `OverlayAnchor`     … その角を基準に transform.x/y を距離として配置
  *  - `null`              … 画面固定しない（通常のワールド座標）
  */
-export function resolveOverlayMode(overlay: OverlayMode | undefined): OverlayAnchor | typeof OVERLAY_FILL | null {
+export function resolveOverlayMode(
+    overlay: OverlayMode | undefined,
+): OverlayAnchor | typeof OVERLAY_FILL | typeof OVERLAY_BACKDROP | null {
     if (!overlay) return null;
     return overlay === true ? 'top-left' : overlay;
 }
@@ -139,6 +148,11 @@ export interface ComponentInstance<T = unknown> {
      * `'fill'` は画面全体を覆うレイヤー。`true` は `'top-left'` と同義。
      */
     overlay?: OverlayMode;
+    /**
+     * スクロールしたときの動く速さ（見た目だけ。当たり判定は transform のまま）。1 がワールドと同じ（省略時）、
+     * 0 は画面に固定、1 より大きいと手前で速く流れる。overlay の Entity には効かない。
+     */
+    parallax?: number;
     transform: EntityTransform;
     data: T;
 }
@@ -213,6 +227,12 @@ export interface WorldEnvironmentData {
     backgroundImage?: string;
     /** cover はワールドの広さいっぱいに広げ、tile は元の大きさで並べる */
     backgroundImageFit?: 'cover' | 'tile';
+    /** 背景の動画（http(s) の URL。音なし・くり返し）。画像より手前に描く */
+    backgroundVideo?: string;
+    /**
+     * 背景（画像・動画）がスクロールで動く速さ。1 はワールドといっしょに動き（省略時。足す前の見た目）、0 は画面に固定。
+     */
+    backgroundParallax?: number;
 }
 
 /**

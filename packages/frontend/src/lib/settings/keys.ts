@@ -15,6 +15,8 @@ export const SETTINGS_KEYS = {
     mediaOutput: 'ubichill:media-output',
     /** 絵文字を選ぶ画面の「最近使ったもの」（新しい順）。 */
     recentEmojis: 'ubichill:recent-emojis',
+    /** 「動きを減らす」（system・reduce・full）。 */
+    motion: 'ubichill:motion',
 } as const;
 
 export type SettingsKey = (typeof SETTINGS_KEYS)[keyof typeof SETTINGS_KEYS];

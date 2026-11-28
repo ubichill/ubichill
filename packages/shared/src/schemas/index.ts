@@ -72,6 +72,7 @@ export {
     InitialEntitySchema,
     KebabCaseId,
     LIMITS,
+    PARALLAX_RANGE,
     type ResolvedWorld,
     ResolvedWorldSchema,
     requiredLockModIds,
