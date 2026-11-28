@@ -1,7 +1,7 @@
 import { type IMAGE_MOTIONS, ImageDataSchema, readCoreData } from '@ubichill/core-components';
 import type { ComponentInstance } from '@ubichill/shared';
 import type React from 'react';
-import { useReducedMotion } from '@/lib/motion/reducedMotion';
+import { useReducedMotion } from '@/lib/settings/motionSetting';
 import { css, cva } from '@/styled-system/css';
 import { useEditorPreview } from './editorPreview';
 import { motionPhase } from './parallax';

@@ -16,9 +16,24 @@ spec:
     - name: pen
       source:
         version: 2.4.0
+    - name: sky
+      source:
+        version: 1.0.0
   requires:
-    protocol: 7
+    protocol: 8
   initialEntities:
+    # 奥の層の星空。カーソルで奥行きが動く。丘は手前に絵で置くので、星空の地平線は描かない
+    - id: sky
+      tags: []
+      children: []
+      # backdrop は画面いっぱいに描くので位置・大きさは使わない（エディタで選ぶときの目安）
+      transform: { x: 0, y: 0, z: 0, w: 1600, h: 900, scale: 1, rotation: 0 }
+      components:
+        - type: sky:starry
+          overlay: backdrop
+          data:
+            palette: auto
+            horizon: false
     # 部屋に入ったとき画面の真ん中に来る場所（机と丘が下に見える）
     - id: spawn
       tags: []

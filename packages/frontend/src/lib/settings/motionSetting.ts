@@ -2,8 +2,10 @@
  * 「動きを減らす」。ワールドの動き（置いた絵の動き・背景の動画・視差・mod の描く面）を 1 か所で止める。
  * 既定は OS の `prefers-reduced-motion` に従い、設定で上書きできる（端末ごと。localStorage）。
  */
+import { motionPreference } from '@ubichill/react';
 import { useSyncExternalStore } from 'react';
-import { readSetting, SETTINGS_KEYS, writeSetting } from '@/lib/settings';
+import { SETTINGS_KEYS } from './keys';
+import { readSetting, writeSetting } from './store';
 
 export const MOTION_SETTINGS = ['system', 'reduce', 'full'] as const;
 export type MotionSetting = (typeof MOTION_SETTINGS)[number];
@@ -70,6 +72,10 @@ export const isMotionReduced = (): boolean => motionStore.get().reduced;
 
 /** 止める・動かすが変わったら呼ぶ。戻り値で購読をやめる。 */
 export const subscribeMotion = (listener: () => void): (() => void) => motionStore.subscribe(listener);
+
+/** mod の描く面（`@ubichill/react`）も、この設定で止める。起動時に 1 回呼ぶ。 */
+export const connectMotionToSurfaces = (): (() => void) =>
+    motionPreference.connect({ isReduced: isMotionReduced, subscribe: subscribeMotion });
 
 /** 動きを止めるか。設定か OS の希望が変われば描き直す。 */
 export function useReducedMotion(): boolean {

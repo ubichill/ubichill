@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createMotionStore, type MotionSetting, resolveReducedMotion } from './reducedMotion';
+import { createMotionStore, type MotionSetting, resolveReducedMotion } from './motionSetting';
 
 function fakeMedia(initial: boolean) {
     const handlers = new Set<() => void>();

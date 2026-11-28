@@ -10,7 +10,7 @@ import {
 } from '@ubichill/shared';
 import type React from 'react';
 import { useEffect, useRef } from 'react';
-import { useReducedMotion } from '@/lib/motion/reducedMotion';
+import { useReducedMotion } from '@/lib/settings/motionSetting';
 import { css } from '@/styled-system/css';
 import { Z_INDEX } from '@/styles/layers';
 import { CoreImageSurface } from './CoreImageSurface';

@@ -1,5 +1,5 @@
 import { ChoiceGroup } from '@/components/ui/ChoiceGroup';
-import { type MotionSetting, useMotionSetting } from '@/lib/motion/reducedMotion';
+import { type MotionSetting, useMotionSetting } from '@/lib/settings/motionSetting';
 import { settingsGroup, settingsHeading } from './settingsStyles';
 
 const MOTION_CHOICES = [

@@ -15,6 +15,7 @@ import { createRoot } from 'react-dom/client';
 import { PermissionRoot } from '@/components/permissions/PermissionRoot';
 import { AppCrashFallback } from '@/components/ui/AppCrashFallback';
 import { ConfirmProvider } from '@/components/ui/ConfirmProvider';
+import { connectMotionToSurfaces } from '@/lib/settings/motionSetting';
 import { createGuestResolver } from '@/world';
 import '@/styles/globals.css';
 import { WorldApp } from './WorldApp';
@@ -28,6 +29,8 @@ const requestServiceToken: RequestServiceToken = async () => {
 
 const rootEl = document.getElementById('root');
 if (!rootEl) throw new Error('Root element not found');
+
+connectMotionToSurfaces();
 
 createRoot(rootEl).render(
     <StrictMode>

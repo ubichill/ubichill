@@ -1,6 +1,21 @@
 {
   "lockVersion": 1,
   "mods": {
+    "sky": {
+      "id": "sky",
+      "version": "1.0.0",
+      "manifestIntegrity": "sha256-Kduf5UHooo+F41pnIc7qDaug972sPPp4um0VF9LfGNk=",
+      "components": {
+        "sky:starry": {
+          "workerUrl": "./starry/index.5cbe1777.js",
+          "integrity": "sha256-XL4Xd+YItAxpcFtnHghArQBVGjvHKc0XZNkFTw8eZLc=",
+          "capabilities": [
+            "scene:read",
+            "surface:draw"
+          ]
+        }
+      }
+    },
     "pen": {
       "id": "pen",
       "version": "2.4.0",

@@ -1,7 +1,7 @@
 import type { WorldEnvironmentData } from '@ubichill/shared';
 import type React from 'react';
 import { type RefObject, useEffect, useRef } from 'react';
-import { useReducedMotion } from '@/lib/motion/reducedMotion';
+import { useReducedMotion } from '@/lib/settings/motionSetting';
 import { css } from '@/styled-system/css';
 import { backgroundImageStyle } from './backgroundImage';
 import { EntityRenderer } from './EntityRenderer';
