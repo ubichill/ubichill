@@ -55,6 +55,8 @@ function setup(rows: Row[] = []) {
 const row = (n: number, overrides: Partial<Row> = {}): Row => ({
     ownerId: 'alice',
     hash: hash(n),
+    contentType: 'image/webp',
+    animated: false,
     width: 64,
     height: 64,
     byteSize: 1000,
@@ -91,6 +93,21 @@ describe('createStorage', () => {
                 next: null,
             },
         });
+    });
+
+    it('動く画像・動画は種類を分けて、形式ごとの URL で返す', async () => {
+        const { storage } = setup([
+            row(1, { animated: true }),
+            row(2, { contentType: 'video/mp4' }),
+            row(3, { contentType: 'video/webm', width: 1920, height: 1080 }),
+        ]);
+        const items = (await storage.overview('alice')).files.items;
+        expect(items.map((file) => [file.kind, file.url.split('.').at(-1)])).toEqual([
+            ['world-video', 'webm'],
+            ['world-video', 'mp4'],
+            ['world-animated-image', 'webp'],
+        ]);
+        expect(items[0]).toMatchObject({ width: 1920, height: 1080 });
     });
 
     it('多ければページに分け、続きの位置で最後まで重ならず抜けずに読める（同じ時刻の画像も）', async () => {
@@ -137,6 +154,27 @@ describe('createStorage', () => {
             }),
         ).toEqual({ ok: true, value: { removed: [{ kind: 'world-image', id: hash(1) }] } });
         expect(owned.rows.map((r) => r.hash)).toEqual([hash(2), hash(3)]);
+    });
+
+    it('まとめて消す: 動画・動く画像も消せ、送られた種類で返す（画面が一覧から外す鍵）', async () => {
+        const { storage, owned } = setup([row(1, { contentType: 'video/mp4' }), row(2, { animated: true }), row(3)]);
+        expect(
+            await storage.removeFiles('alice', {
+                files: [
+                    { kind: 'world-video', id: hash(1) },
+                    { kind: 'world-animated-image', id: hash(2) },
+                ],
+            }),
+        ).toEqual({
+            ok: true,
+            value: {
+                removed: [
+                    { kind: 'world-video', id: hash(1) },
+                    { kind: 'world-animated-image', id: hash(2) },
+                ],
+            },
+        });
+        expect(owned.rows.map((r) => r.hash)).toEqual([hash(3)]);
     });
 
     it('まとめて消す: 空・101 個・知らない種類・余計な項目は 400 で何も消さない', async () => {

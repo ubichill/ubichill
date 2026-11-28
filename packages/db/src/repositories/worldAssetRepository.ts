@@ -1,4 +1,4 @@
-import { WORLD_ASSET_REFERENCE_PATTERN } from '@ubichill/shared';
+import { WORLD_ASSET_REFERENCE_PATTERN, type WorldAssetContentType } from '@ubichill/shared';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../index';
 import { userSettings, worldAssets, worldDrafts, worlds, worldVersions } from '../schema';
@@ -7,16 +7,27 @@ import { lockWorldAssetReferences } from './worldAssetReferenceLock';
 export interface WorldAssetBlob {
     hash: string;
     bytes: Uint8Array;
+    contentType: WorldAssetContentType;
+    animated: boolean;
     width: number;
     height: number;
 }
 
 export interface WorldAssetRecord {
     hash: string;
+    contentType: WorldAssetContentType;
+    animated: boolean;
     width: number;
     height: number;
     byteSize: number;
     createdAt: Date;
+}
+
+/** 配るのに要る情報（中身は読まない） */
+export interface WorldAssetHead {
+    hash: string;
+    contentType: WorldAssetContentType;
+    byteSize: number;
 }
 
 /** 一覧の続きの位置（created_at のマイクロ秒と、同じ時刻の中のハッシュ） */
@@ -25,7 +36,7 @@ export interface WorldAssetCursor {
     hash: string;
 }
 
-/** 自分のワールドのうち、画像を使っているもの */
+/** 自分のワールドのうち、素材を使っているもの */
 export interface WorldAssetUse {
     worldId: string;
     worldName: string;
@@ -44,27 +55,29 @@ export interface RemovedWorldAsset {
 
 const metadata = {
     hash: worldAssets.hash,
+    contentType: worldAssets.contentType,
+    animated: worldAssets.animated,
     width: worldAssets.width,
     height: worldAssets.height,
     byteSize: worldAssets.byteSize,
     createdAt: worldAssets.createdAt,
 };
 
-/** ワールドの作者が上げた画像。 */
+/** ワールドの作者が上げた素材（画像・動く画像・動画）。 */
 export const worldAssetRepository = {
     /**
-     * 上限の内なら足す。同じ人が同じ画像を上げ直したときは数えず、created_at だけ今にする
-     * （使われていない画像の掃除の猶予を数え直す。上げ直してまだ保存していない画像を消さない）。
+     * 上限の内なら足す。同じ人が同じ素材を上げ直したときは数えず、created_at だけ今にする
+     * （使われていない素材の掃除の猶予を数え直す。上げ直してまだ保存していない素材を消さない）。
      * 同じ人の同時のアップロードで上限（合計のバイト数）を越えないよう、持ち主ごとに順番に数える。
      */
-    async add(ownerId: string, image: WorldAssetBlob, quotaBytes: number): Promise<AddWorldAssetOutcome> {
+    async add(ownerId: string, asset: WorldAssetBlob, quotaBytes: number): Promise<AddWorldAssetOutcome> {
         return db.transaction(async (tx) => {
             await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`world-assets:${ownerId}`}, 0))`);
             // 掃除が同じ行を消している途中なら、消し終わるのを待って 0 行になり、下で足し直す
             const [existing] = await tx
                 .update(worldAssets)
                 .set({ createdAt: sql`now()` })
-                .where(and(eq(worldAssets.ownerId, ownerId), eq(worldAssets.hash, image.hash)))
+                .where(and(eq(worldAssets.ownerId, ownerId), eq(worldAssets.hash, asset.hash)))
                 .returning({ hash: worldAssets.hash });
             if (existing) return { status: 'exists' };
             const [usage] = await tx
@@ -72,32 +85,42 @@ export const worldAssetRepository = {
                 .from(worldAssets)
                 .where(eq(worldAssets.ownerId, ownerId));
             const usedBytes = Number(usage?.bytes ?? 0);
-            if (usedBytes + image.bytes.byteLength > quotaBytes) return { status: 'over-quota', usedBytes };
+            if (usedBytes + asset.bytes.byteLength > quotaBytes) return { status: 'over-quota', usedBytes };
             await tx.insert(worldAssets).values({
                 ownerId,
-                hash: image.hash,
-                bytes: Buffer.from(image.bytes.buffer, image.bytes.byteOffset, image.bytes.byteLength),
-                byteSize: image.bytes.byteLength,
-                width: image.width,
-                height: image.height,
+                hash: asset.hash,
+                bytes: Buffer.from(asset.bytes.buffer, asset.bytes.byteOffset, asset.bytes.byteLength),
+                byteSize: asset.bytes.byteLength,
+                contentType: asset.contentType,
+                animated: asset.animated,
+                width: asset.width,
+                height: asset.height,
             });
             return { status: 'added' };
         });
     },
 
-    /** 配信する中身（だれが上げたものでも、同じハッシュなら同じ中身）。 */
-    async findByHash(hash: string): Promise<WorldAssetBlob | undefined> {
+    /** 配る素材の形式と大きさ（だれが上げたものでも、同じハッシュなら同じ中身）。 */
+    async head(hash: string): Promise<WorldAssetHead | undefined> {
         const [row] = await db
-            .select({
-                hash: worldAssets.hash,
-                bytes: worldAssets.bytes,
-                width: worldAssets.width,
-                height: worldAssets.height,
-            })
+            .select({ hash: worldAssets.hash, contentType: worldAssets.contentType, byteSize: worldAssets.byteSize })
             .from(worldAssets)
             .where(eq(worldAssets.hash, hash))
             .limit(1);
-        return row ? { ...row, bytes: new Uint8Array(row.bytes) } : undefined;
+        return row;
+    },
+
+    /**
+     * 中身の offset バイト目から length バイト（終わりを越える分は返さない）。無ければ undefined。
+     * bytes は圧縮しない保存なので、Postgres は要る範囲の TOAST だけを読む。
+     */
+    async read(hash: string, offset: number, length: number): Promise<Uint8Array | undefined> {
+        const [row] = await db
+            .select({ part: sql<Buffer>`substring(${worldAssets.bytes} from ${offset + 1}::int for ${length}::int)` })
+            .from(worldAssets)
+            .where(eq(worldAssets.hash, hash))
+            .limit(1);
+        return row ? new Uint8Array(row.part.buffer, row.part.byteOffset, row.part.byteLength) : undefined;
     },
 
     async find(ownerId: string, hash: string): Promise<WorldAssetRecord | undefined> {
@@ -109,9 +132,9 @@ export const worldAssetRepository = {
     },
 
     /**
-     * 持ち主の画像の 1 ページ（新しい順。同じ時刻はハッシュの逆順）と、それを使っている持ち主のワールド（下書き・版のどれかの
+     * 持ち主の素材の 1 ページ（新しい順。同じ時刻はハッシュの逆順）と、それを使っている持ち主のワールド（下書き・版のどれかの
      * 定義に出てくるもの）。next は次のページの始まり（無ければ null）。created_at はマイクロ秒まで持つので、続きの位置も
-     * マイクロ秒で渡す（ミリ秒の Date にすると、同じミリ秒の画像を飛ばす）。
+     * マイクロ秒で渡す（ミリ秒の Date にすると、同じミリ秒の素材を飛ばす）。
      * 使っているかの見方は掃除（{@link removeUnreferenced}）と同じ。ほかの人のワールドは見ない。
      */
     async listPageByOwner(
@@ -173,7 +196,7 @@ export const worldAssetRepository = {
         return { bytes: Number(row?.bytes ?? 0), count: row?.count ?? 0 };
     },
 
-    /** サーバー全体で置いている画像の合計（バイト）。 */
+    /** サーバー全体で置いている素材の合計（バイト）。 */
     async totalBytes(): Promise<number> {
         const [row] = await db
             .select({ bytes: sql<string>`coalesce(sum(${worldAssets.byteSize}), 0)::bigint` })
@@ -182,9 +205,10 @@ export const worldAssetRepository = {
     },
 
     /**
-     * created_at が cutoff より前で、このサーバーのどのワールドの定義（下書き・版）にも出てこない画像を limit 枚まで消し、
-     * 消したものを返す。自動で消すのを止めた人（user_settings.world_asset_auto_cleanup）の画像は消さない。だれのワールドから指されていても残す（複製したワールドはほかの人の画像を指す）。
-     * 定義は 1 回だけ読んでハッシュを抜き出す（画像ごとに全部の定義を探すと、画像の数 × 定義の大きさになる）。
+     * created_at が cutoff より前で、このサーバーのどのワールドの定義（下書き・版）にも出てこない素材を limit 個まで消し、
+     * 消したものを返す。自動で消すのを止めた人（user_settings.world_asset_auto_cleanup）の素材は消さない。だれのワールドから指されていても残す（複製したワールドはほかの人の素材を指す）。
+     * 定義は 1 回だけ読んでハッシュを抜き出す（素材ごとに全部の定義を探すと、素材の数 × 定義の大きさになる）。
+     * 拡張子は見ない（ハッシュが定義に出てくれば、どの形式の URL でも使われているとみなす）。
      * 掃除と同時の上げ直し（created_at を今にする）が先に終われば、DELETE が行を読み直して消さない。
      * 定義の保存とは {@link lockWorldAssetReferences} で順番にする（1 回の間、保存を待たせる）。
      * DELETE のスナップショットをロックの後に取るため READ COMMITTED に固定する（REPEATABLE READ だと最初の文で決まり、競合が戻る）。
@@ -224,7 +248,7 @@ export const worldAssetRepository = {
         );
     },
 
-    /** 消せたら true。ほかの人が同じ画像を上げていれば、その人の分は残る（URL は使い続けられる）。 */
+    /** 消せたら true。ほかの人が同じ素材を上げていれば、その人の分は残る（URL は使い続けられる）。 */
     async remove(ownerId: string, hash: string): Promise<boolean> {
         const rows = await db
             .delete(worldAssets)
@@ -233,7 +257,7 @@ export const worldAssetRepository = {
         return rows.length > 0;
     },
 
-    /** 持ち主の画像をまとめて消し、消せたハッシュを返す（無いもの・ほかの人のものは飛ばす）。 */
+    /** 持ち主の素材をまとめて消し、消せたハッシュを返す（無いもの・ほかの人のものは飛ばす）。 */
     async removeMany(ownerId: string, hashes: readonly string[]): Promise<string[]> {
         if (hashes.length === 0) return [];
         const rows = await db

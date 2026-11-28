@@ -1,4 +1,5 @@
-import { customType, index, integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
+import type { WorldAssetContentType } from '@ubichill/shared';
+import { boolean, customType, index, integer, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
 import { users } from './users';
 
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({
@@ -6,8 +7,10 @@ const bytea = customType<{ data: Buffer; driverData: Buffer }>({
 });
 
 /**
- * ワールドの作者が上げた画像（サーバーで作り直した WebP。core:image・背景に使う）。プロフィール画像と同じく中身を DB に置く。
- * URL は中身のハッシュで決まり、だれが上げても同じ画像は同じ URL になる。持ち主ごとに合計の大きさの上限を掛ける。
+ * ワールドの作者が上げた素材（サーバーで作り直した WebP の画像・動く画像と、メタデータを消した MP4・WebM の動画。core:image・背景に使う）。
+ * プロフィール画像と同じく中身を DB に置く。URL は中身のハッシュで決まり、だれが上げても同じ素材は同じ URL になる。
+ * 持ち主ごとに合計の大きさの上限を掛ける（画像と動画で分けない）。
+ * bytes は圧縮しない保存（STORAGE EXTERNAL。マイグレーション 0051）にして、動画の Range で要る範囲だけを読む。
  */
 export const worldAssets = pgTable(
     'world_assets',
@@ -19,6 +22,9 @@ export const worldAssets = pgTable(
         hash: text('hash').notNull(),
         bytes: bytea('bytes').notNull(),
         byteSize: integer('byte_size').notNull(),
+        contentType: text('content_type').$type<WorldAssetContentType>().notNull(),
+        /** コマが 2 つ以上ある画像 */
+        animated: boolean('animated').notNull().default(false),
         width: integer('width').notNull(),
         height: integer('height').notNull(),
         createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),

@@ -1,4 +1,4 @@
-/** 設定の「ストレージ」（`/api/v1/users/me` の下）。1 個ずつ消す `DELETE /api/v1/assets/:hash.webp` も同じ数で制限する。 */
+/** 設定の「ストレージ」（`/api/v1/users/me` の下）。1 個ずつ消す `DELETE /api/v1/assets/:hash.<webp|mp4|webm>` も同じ数で制限する。 */
 import type { StorageOverview } from '@ubichill/shared';
 import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth';

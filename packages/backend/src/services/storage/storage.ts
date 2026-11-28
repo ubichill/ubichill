@@ -1,6 +1,6 @@
 /**
- * 設定の「ストレージ」: 自分が上げたファイルの一覧（ページごと）・使っている量・容量・まとめて消す・
- * 使われていない画像を自動で消すか。
+ * 設定の「ストレージ」（エディタの「ドライブから選ぶ」も同じ一覧）: 自分が上げたファイル（ワールドの素材の画像・動く画像・動画）の
+ * 一覧（ページごと）・使っている量・容量・まとめて消す・使われていないファイルを自動で消すか。
  */
 import {
     STORED_FILE_PAGE_SIZE,
@@ -12,11 +12,15 @@ import {
     type StoredFilePage,
     type StoredFileRef,
     type StoredFileUse,
+    type WorldAssetContentType,
+    worldAssetFileKind,
     worldAssetPath,
 } from '@ubichill/shared';
 
 interface OwnedWorldAsset {
     hash: string;
+    contentType: WorldAssetContentType;
+    animated: boolean;
     width: number;
     height: number;
     byteSize: number;
@@ -61,10 +65,10 @@ export function decodeStorageCursor(value: unknown): Cursor | null {
 }
 
 export function createStorage(deps: StorageDeps) {
-    const worldImage = (row: OwnedWorldAsset): StoredFile => ({
-        kind: 'world-image',
+    const worldAsset = (row: OwnedWorldAsset): StoredFile => ({
+        kind: worldAssetFileKind(row),
         id: row.hash,
-        url: `${deps.publicBaseUrl}${worldAssetPath(row.hash)}`,
+        url: `${deps.publicBaseUrl}${worldAssetPath(row.hash, row.contentType)}`,
         bytes: row.byteSize,
         width: row.width,
         height: row.height,
@@ -74,7 +78,7 @@ export function createStorage(deps: StorageDeps) {
 
     const page = async (userId: string, after?: Cursor): Promise<StoredFilePage> => {
         const { rows, next } = await deps.worldAssets.listPageByOwner(userId, { limit: STORED_FILE_PAGE_SIZE, after });
-        return { items: rows.map(worldImage), next: next && encodeStorageCursor(next) };
+        return { items: rows.map(worldAsset), next: next && encodeStorageCursor(next) };
     };
 
     return {
@@ -100,9 +104,13 @@ export function createStorage(deps: StorageDeps) {
             if (!parsed.success) {
                 return { ok: false, status: 400, error: parsed.error.issues[0]?.message ?? '入力が正しくありません' };
             }
-            const hashes = [...new Set(parsed.data.files.map((file) => file.id))];
-            const removed = await deps.worldAssets.removeMany(userId, hashes);
-            return { ok: true, value: { removed: removed.map((id) => ({ kind: 'world-image', id })) } };
+            // 素材の種類はどれも同じ置き場所（id はハッシュ）。返す kind は送られたもの（一覧から外す鍵にする）
+            const kindOf = new Map(parsed.data.files.map((file) => [file.id, file.kind]));
+            const removed = await deps.worldAssets.removeMany(userId, [...kindOf.keys()]);
+            return {
+                ok: true,
+                value: { removed: removed.map((id) => ({ kind: kindOf.get(id) ?? 'world-image', id })) },
+            };
         },
 
         async updateSettings(userId: string, input: unknown): Promise<Outcome<StorageSettings>> {
