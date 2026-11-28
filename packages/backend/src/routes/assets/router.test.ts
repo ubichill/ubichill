@@ -1,6 +1,11 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { WORLD_ASSET_VIDEO_MAX_BYTES, type WorldAsset, type WorldAssetContentType } from '@ubichill/shared';
+import {
+    WORLD_ASSET_MAX_BYTES,
+    WORLD_ASSET_VIDEO_MAX_BYTES,
+    type WorldAsset,
+    type WorldAssetContentType,
+} from '@ubichill/shared';
 import express, { type RequestHandler } from 'express';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorldAssetOutcome } from '../../services/worldAssets/worldAssets';
@@ -11,6 +16,7 @@ const VIDEO = 'v'.repeat(43);
 const BIG = 'g'.repeat(43);
 const GONE = 'x'.repeat(43);
 const HALF = 'h'.repeat(43);
+const BROKEN_DB = 'd'.repeat(43);
 
 /** `x-user` でログインの扱い */
 const requireAuth: RequestHandler = (req, res, next) => {
@@ -30,6 +36,8 @@ const stored = new Map<string, { contentType: WorldAssetContentType; bytes: Uint
     [GONE, { contentType: 'video/webm', bytes: pattern(10) }],
     // 最初の分を送った後に消された
     [HALF, { contentType: 'video/webm', bytes: pattern(2 * ASSET_READ_CHUNK_BYTES) }],
+    // 大きさは引けたが、中身を読むと DB が失敗する
+    [BROKEN_DB, { contentType: 'video/mp4', bytes: pattern(10) }],
 ]);
 
 const assets = {
@@ -52,15 +60,23 @@ const assets = {
                 : { ok: false as const, status: 400 as const, code: 'empty' as const, error: '画像が空です' },
     ),
     remove: vi.fn(async (): Promise<WorldAssetOutcome<null>> => ({ ok: true, value: null })),
+    // full の容量はいっぱい
+    admit: vi.fn(
+        async (ownerId: string, _declared: { bytes: number; video: boolean }): Promise<WorldAssetOutcome<null>> =>
+            ownerId === 'full'
+                ? { ok: false, status: 409, code: 'quota-exceeded', error: '容量に入りません' }
+                : { ok: true, value: null },
+    ),
     head: vi.fn(async (hash: string) => {
         const asset = stored.get(hash);
         return asset && { hash, contentType: asset.contentType, byteSize: asset.bytes.byteLength };
     }),
-    read: vi.fn(async (hash: string, offset: number, length: number) =>
-        hash === GONE || (hash === HALF && offset > 0)
+    read: vi.fn(async (hash: string, offset: number, length: number) => {
+        if (hash === BROKEN_DB) throw new Error('connection terminated');
+        return hash === GONE || (hash === HALF && offset > 0)
             ? undefined
-            : stored.get(hash)?.bytes.slice(offset, offset + length),
-    ),
+            : stored.get(hash)?.bytes.slice(offset, offset + length);
+    }),
 };
 
 const app = express();
@@ -112,6 +128,36 @@ describe('assets router', () => {
             body: '{}',
         });
         expect(json.status).toBe(415);
+    });
+
+    it('容量に入らない動画は、本文を読む前に 409（画像の上限を越える大きさか、動画の種類のときだけ確かめる）', async () => {
+        assets.upload.mockClear();
+        assets.admit.mockClear();
+        const over = await fetch(url('/'), {
+            method: 'POST',
+            headers: { 'content-type': 'video/mp4', 'x-user': 'full' },
+            body: new Uint8Array(1000),
+        });
+        expect(over.status).toBe(409);
+        expect(over.headers.get('cache-control')).toBe('no-store');
+        expect(await over.json()).toEqual({ error: '容量に入りません', code: 'quota-exceeded' });
+        expect(assets.upload).not.toHaveBeenCalled();
+        expect(assets.admit).toHaveBeenCalledWith('full', { bytes: 1000, video: true });
+
+        assets.admit.mockClear();
+        await fetch(url('/'), {
+            method: 'POST',
+            headers: { 'content-type': 'image/png', 'x-user': 'alice' },
+            body: new Uint8Array(100),
+        });
+        expect(assets.admit).not.toHaveBeenCalled();
+        // 種類を偽っても、画像の上限を越える大きさなら動画として確かめる
+        await fetch(url('/'), {
+            method: 'POST',
+            headers: { 'content-type': 'image/png', 'x-user': 'alice' },
+            body: new Uint8Array(WORLD_ASSET_MAX_BYTES + 1),
+        });
+        expect(assets.admit).toHaveBeenCalledWith('alice', { bytes: WORLD_ASSET_MAX_BYTES + 1, video: true });
     });
 
     it('上限を越える本文は 413（動画と画像の上限を伝える）。ちょうどは受け取る', async () => {
@@ -240,6 +286,19 @@ describe('assets router', () => {
             const half = await fetch(url(`/${HALF}.webm`));
             expect(half.status).toBe(200);
             await expect(half.arrayBuffer()).rejects.toThrow();
+        });
+
+        it('中身を読むときに DB が失敗したら 503 にし、長く cache させる頭を付けない', async () => {
+            for (const headers of [{}, { range: 'bytes=0-3' }]) {
+                const res = await fetch(url(`/${BROKEN_DB}.mp4`), { headers });
+                expect(res.status).toBe(503);
+                expect(res.headers.get('cache-control')).toBe('no-store');
+                expect(res.headers.get('etag')).not.toBe(`"${BROKEN_DB}"`);
+                expect(res.headers.get('content-range')).toBeNull();
+                expect(res.headers.get('content-type')).toContain('application/json');
+            }
+            // 次に読めれば、ふつうに配る（失敗を cache させていない）
+            expect((await fetch(url(`/${VIDEO}.mp4`))).headers.get('cache-control')).toContain('immutable');
         });
 
         it('同じ ETag なら 304、HEAD は中身を読まずに大きさだけ返す', async () => {
