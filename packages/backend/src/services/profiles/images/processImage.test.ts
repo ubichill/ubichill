@@ -4,7 +4,7 @@ import { PROFILE_IMAGE_MAX_PIXELS, PROFILE_IMAGE_SIZES } from '@ubichill/shared'
 import sharp from 'sharp';
 import { describe, expect, it, vi } from 'vitest';
 import type { ImageCodec } from './imageCodec';
-import { imageHashOf, processProfileImage } from './processImage';
+import { imageHashOf, processImage, processProfileImage } from './processImage';
 import { createSharpCodec } from './sharpCodec';
 
 const codec = createSharpCodec({ maxPixels: PROFILE_IMAGE_MAX_PIXELS, timeoutSeconds: 10 });
@@ -144,8 +144,8 @@ describe('processProfileImage（sharp で作り直す）', () => {
 
 describe('processProfileImage（判定の手順）', () => {
     const fakeCodec = (overrides: Partial<ImageCodec> = {}): ImageCodec => ({
-        probe: vi.fn(async () => ({ format: 'png', width: 10, height: 10 })),
-        render: vi.fn(async () => ({ bytes: new Uint8Array([1, 2, 3]), width: 512, height: 512 })),
+        probe: vi.fn(async () => ({ format: 'png', width: 10, height: 10, frames: 1 })),
+        render: vi.fn(async () => ({ bytes: new Uint8Array([1, 2, 3]), width: 512, height: 512, frames: 1 })),
         ...overrides,
     });
 
@@ -167,11 +167,11 @@ describe('processProfileImage（判定の手順）', () => {
 
     it('受け付けない形式・画素数の多すぎる画像は、作り直す前に断る', async () => {
         for (const format of ['svg', 'tiff', 'pdf', 'raw', 'magick']) {
-            const fake = fakeCodec({ probe: async () => ({ format, width: 10, height: 10 }) });
+            const fake = fakeCodec({ probe: async () => ({ format, width: 10, height: 10, frames: 1 }) });
             expect(await processProfileImage(new Uint8Array(4), 'avatar', fake)).toMatchObject({ code: 'unsupported' });
             expect(fake.render).not.toHaveBeenCalled();
         }
-        const huge = fakeCodec({ probe: async () => ({ format: 'jpeg', width: 10_001, height: 10_000 }) });
+        const huge = fakeCodec({ probe: async () => ({ format: 'jpeg', width: 10_001, height: 10_000, frames: 1 }) });
         expect(
             await processProfileImage(new Uint8Array(4), 'avatar', huge, { maxBytes: 10, maxPixels: 100_000_000 }),
         ).toMatchObject({ code: 'too-many-pixels' });
@@ -286,5 +286,144 @@ describe('processProfileImage（判定の手順）', () => {
         const fake = fakeCodec();
         await processProfileImage(new Uint8Array(4), 'banner', fake);
         expect(fake.render).toHaveBeenCalledWith(expect.any(Uint8Array), PROFILE_IMAGE_SIZES.banner);
+    });
+});
+
+describe('processImage（動く画像のコマを保つ）', () => {
+    const ANIMATION = { maxFrames: 300, maxPixels: 60_000_000 };
+    const LIMITS = { maxBytes: 10 * 1024 * 1024, maxPixels: 40_000_000, animation: ANIMATION };
+    const worldCodec = createSharpCodec({ maxPixels: 40_000_000, maxAnimationPixels: 60_000_000, timeoutSeconds: 20 });
+    const animatedOf = async (colors: string[], format: 'gif' | 'webp', width = 300, height = 200) => {
+        const frames = await Promise.all(colors.map((color) => solid(color, width, height)));
+        const joined = sharp(frames, { join: { animated: true } });
+        const delay = colors.map((_, n) => 100 * (n + 1));
+        return format === 'gif'
+            ? joined.gif({ delay, loop: 3 }).toBuffer()
+            : joined.webp({ delay, loop: 3 }).toBuffer();
+    };
+    /** n コマ目の真ん中の色 */
+    const frameColor = async (webp: Uint8Array, n: number) => {
+        const meta = await sharp(webp).metadata();
+        const { data, info } = await sharp(webp, { pages: -1 })
+            .removeAlpha()
+            .raw()
+            .toBuffer({ resolveWithObject: true });
+        const pageHeight = meta.height ?? 0;
+        const i = ((n * pageHeight + Math.floor(pageHeight / 2)) * info.width + Math.floor(info.width / 2)) * 3;
+        return { r: data[i], g: data[i + 1], b: data[i + 2] };
+    };
+
+    it.each(['gif', 'webp'] as const)(
+        '動く %s をコマごとに縮めた動く WebP にし、コマの長さと繰り返しの数を保つ',
+        async (format) => {
+            const input = await animatedOf(['#ff0000', '#00ff00', '#0000ff'], format);
+            const result = await processImage(input, { width: 150, height: 150, fit: 'inside' }, worldCodec, LIMITS);
+            if (!result.ok) throw new Error(result.message);
+            // width・height は 1 コマの大きさ（全部のコマを縦に並べた高さではない）
+            expect(result.image).toMatchObject({ contentType: 'image/webp', width: 150, height: 100, animated: true });
+            const meta = await sharp(result.image.bytes).metadata();
+            expect(meta).toMatchObject({ format: 'webp', pages: 3, width: 150, height: 100, loop: 3 });
+            expect(meta.delay).toEqual([100, 200, 300]);
+            expect((await frameColor(result.image.bytes, 0)).r).toBeGreaterThan(200);
+            expect((await frameColor(result.image.bytes, 1)).g).toBeGreaterThan(200);
+            expect((await frameColor(result.image.bytes, 2)).b).toBeGreaterThan(200);
+        },
+    );
+
+    it('色の少ない動く GIF（ドット絵）は可逆にして、どのコマの画素もそのまま残す', async () => {
+        const input = await animatedOf(['#d95763', '#222034'], 'gif', 48, 32);
+        const result = await processImage(input, { width: 2048, height: 2048, fit: 'inside' }, worldCodec, LIMITS);
+        if (!result.ok) throw new Error(result.message);
+        const raw = async (bytes: Uint8Array | Buffer) =>
+            (await sharp(bytes, { pages: -1 }).removeAlpha().raw().toBuffer()).toString('base64');
+        expect(await raw(result.image.bytes)).toBe(await raw(input));
+    });
+
+    it('コマが 1 つの画像・PNG で書く指定は、止まった画像として作り直す', async () => {
+        const still = await processImage(
+            await solid('#123456'),
+            { width: 64, height: 64, fit: 'inside' },
+            worldCodec,
+            LIMITS,
+        );
+        expect(still).toMatchObject({ ok: true, image: { animated: false } });
+        const png = await processImage(
+            await animatedOf(['#ff0000', '#0000ff'], 'gif'),
+            { width: 64, height: 64, fit: 'inside', format: 'png' },
+            worldCodec,
+            LIMITS,
+        );
+        expect(png).toMatchObject({ ok: true, image: { contentType: 'image/png', animated: false } });
+    });
+
+    it('ヘッダの確認をすり抜けても、全部のコマの画素数の上限で展開を止める', async () => {
+        const strict = createSharpCodec({
+            maxPixels: 40_000_000,
+            maxAnimationPixels: 300 * 200 * 2,
+            timeoutSeconds: 10,
+        });
+        await expect(
+            strict.render(await animatedOf(['#ff0000', '#00ff00', '#0000ff'], 'gif'), {
+                width: 100,
+                height: 100,
+                fit: 'inside',
+                animated: true,
+            }),
+        ).rejects.toThrow();
+    });
+
+    describe('判定の手順', () => {
+        const animatedProbe = (frames: number, width = 100, height = 100) =>
+            fakeAnimatedCodec({ format: 'gif', width, height, frames });
+        function fakeAnimatedCodec(probe: { format: string; width: number; height: number; frames: number }) {
+            return {
+                probe: vi.fn(async () => probe),
+                render: vi.fn(async (_input: Uint8Array, target: { animated?: boolean }) => ({
+                    bytes: new Uint8Array([1]),
+                    width: 10,
+                    height: 10,
+                    frames: target.animated ? probe.frames : 1,
+                })),
+            };
+        }
+        const target = { width: 2048, height: 2048, fit: 'inside' as const };
+        const limits = { maxBytes: 100, maxPixels: 1_000, animation: { maxFrames: 300, maxPixels: 3_000_000 } };
+
+        it('コマ数は上限ちょうどまで通し、越えたら作り直す前に断る', async () => {
+            const atLimit = animatedProbe(300);
+            expect(await processImage(new Uint8Array(4), target, atLimit, limits)).toMatchObject({
+                ok: true,
+                image: { animated: true },
+            });
+            expect(atLimit.render).toHaveBeenCalledWith(expect.any(Uint8Array), { ...target, animated: true });
+            const over = animatedProbe(301);
+            expect(await processImage(new Uint8Array(4), target, over, limits)).toMatchObject({
+                ok: false,
+                code: 'too-many-frames',
+            });
+            expect(over.render).not.toHaveBeenCalled();
+        });
+
+        it('全部のコマの画素数で数える（1 コマが小さくてもコマが多ければ断る。ちょうどは通す）', async () => {
+            expect(await processImage(new Uint8Array(4), target, animatedProbe(300, 100, 100), limits)).toMatchObject({
+                ok: true,
+            });
+            const over = animatedProbe(300, 101, 100);
+            expect(await processImage(new Uint8Array(4), target, over, limits)).toMatchObject({
+                ok: false,
+                code: 'too-many-pixels',
+            });
+            expect(over.render).not.toHaveBeenCalled();
+        });
+
+        it('animation を渡さなければ（プロフィール画像）、コマ数は見ずに最初のコマだけで作り直す', async () => {
+            const codec = animatedProbe(5000, 10, 10);
+            const { animation: _, ...still } = limits;
+            expect(await processImage(new Uint8Array(4), target, codec, still)).toMatchObject({
+                ok: true,
+                image: { animated: false },
+            });
+            expect(codec.render).toHaveBeenCalledWith(expect.any(Uint8Array), target);
+        });
     });
 });
