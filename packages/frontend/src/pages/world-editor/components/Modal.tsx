@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useDialogLayer } from '@/components/ui/dialogLayer';
 import { css } from '@/styled-system/css';
 import { CloseIcon } from './hierarchy/hierarchyIcons';
 
@@ -16,17 +16,11 @@ interface ModalProps {
 }
 
 /**
- * 共通モーダル。ESC キーでのみ閉じる（背景クリックでは閉じない）。
+ * 共通モーダル。ESC キーでのみ閉じる（背景クリックでは閉じない）。重なっていれば一番手前だけが閉じる
+ * （コントロールパネルの上の「ドライブから選ぶ」を Esc で閉じても、コントロールパネルは残る）。
  */
 export function Modal({ open, onClose, title, children, width = '640px', height, footer }: ModalProps) {
-    useEffect(() => {
-        if (!open) return;
-        const onKey = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') onClose();
-        };
-        window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
-    }, [open, onClose]);
+    useDialogLayer(onClose, open);
 
     if (!open) return null;
 
