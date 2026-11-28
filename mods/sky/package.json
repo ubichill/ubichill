@@ -1,0 +1,20 @@
+{
+    "name": "@ubichill/mod-sky",
+    "version": "1.0.0",
+    "private": true,
+    "main": "src/index.ts",
+    "types": "src/index.ts",
+    "exports": {
+        ".": "./src/index.ts"
+    },
+    "ubichill": {
+        "thumbnail": "previews/thumbnail.svg",
+        "description": "カーソルに合わせて奥行きのある星空が動く背景です。ガラスの板が漂い、カーソルの近くの星が星座の線でつながり、ときどき流れ星が流れます。夜と夕暮れの色を選べます。"
+    },
+    "peerDependencies": {
+        "ubichill": "*"
+    },
+    "scripts": {
+        "lint": "biome check src/"
+    }
+}
