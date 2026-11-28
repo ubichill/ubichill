@@ -10,153 +10,177 @@ spec:
     worldSize:
       width: 2000
       height: 1500
-    backgroundColor: "#F0F8FF"
+    # 星空（奥の層の mod）を読み込むまでの色。空のいちばん上の色にそろえる
+    backgroundColor: "#050b1f"
   dependencies:
     - name: pen
       source:
-        version: 2.3.1
+        version: 2.4.0
   requires:
     protocol: 7
   initialEntities:
-    # 画面固定のペン置き場。overlay を付けると transform が画面座標(左上からの距離)になり、
-    # ワールドをどこまでスクロールしても・スマホの狭い画面でも必ず手元に残る。
-    # 親のトレイと子のペンすべてに同じ overlay を指定して、座標系を揃える必要がある
-    # (子 Entity の座標は親からの相対で、flatten 時に親原点と合成されるため)。
+    # 部屋に入ったとき画面の真ん中に来る場所（机と丘が下に見える）
+    - id: spawn
+      tags: []
+      children: []
+      transform: { x: 990, y: 1040, z: 0, w: 20, h: 20, scale: 1, rotation: 0 }
+      components:
+        - type: core:spawn
+          data: {}
+    # 遠い山。奥なのでゆっくり動く（スポーンの位置で丘の上に見えるよう、視差のずれのぶん上に置く）
+    - id: mountains
+      tags: []
+      children: []
+      transform: { x: -200, y: 780, z: 5, w: 2400, h: 420, scale: 1, rotation: 0 }
+      components:
+        - type: core:image
+          parallax: 0.7
+          data:
+            src: https://ubichill.com/world-assets/home/mountains.svg
+            fit: fill
+            alt: ""
+    - id: hill
+      tags: []
+      children: []
+      transform: { x: 0, y: 1080, z: 10, w: 2000, h: 520, scale: 1, rotation: 0 }
+      components:
+        - type: core:image
+          data:
+            src: https://ubichill.com/world-assets/home/hill.svg
+            fit: fill
+            alt: ""
+    - id: pines
+      tags: []
+      children: []
+      transform: { x: 140, y: 700, z: 20, w: 520, h: 640, scale: 1, rotation: 0 }
+      components:
+        - type: core:image
+          data:
+            src: https://ubichill.com/world-assets/home/pines.svg
+            fit: contain
+            alt: ""
+    - id: grass-left
+      tags: []
+      children: []
+      transform: { x: 640, y: 1250, z: 22, w: 220, h: 110, scale: 1, rotation: 0 }
+      components:
+        - type: core:image
+          data:
+            src: https://ubichill.com/world-assets/home/grass.svg
+            fit: contain
+            alt: ""
+            motion: sway
+    - id: grass-right
+      tags: []
+      children: []
+      transform: { x: 1560, y: 1260, z: 22, w: 220, h: 110, scale: 1, rotation: 0 }
+      components:
+        - type: core:image
+          data:
+            src: https://ubichill.com/world-assets/home/grass.svg
+            fit: contain
+            alt: ""
+            motion: sway
+    # 案内は看板 1 か所だけ
+    - id: signpost
+      tags: []
+      children:
+        - id: signpost-text
+          tags: []
+          children: []
+          transform: { x: 24, y: 30, z: 1, w: 272, h: 110, scale: 1, rotation: 0 }
+          components:
+            - type: core:text
+              data:
+                text: "Esc でランチパッド\n机のペンで空に描けます"
+                size: 19
+                color: "#f3dcb8"
+                align: center
+      transform: { x: 640, y: 1110, z: 26, w: 320, h: 260, scale: 1, rotation: 0 }
+      components:
+        - type: core:image
+          data:
+            src: https://ubichill.com/world-assets/home/signpost.svg
+            fit: contain
+            alt: ""
+    - id: table
+      tags: []
+      children: []
+      transform: { x: 1000, y: 1180, z: 30, w: 420, h: 200, scale: 1, rotation: 0 }
+      components:
+        - type: core:image
+          data:
+            src: https://ubichill.com/world-assets/home/table.svg
+            fit: contain
+            alt: ""
+    - id: lantern
+      tags: []
+      children: []
+      transform: { x: 1290, y: 1022, z: 32, w: 200, h: 240, scale: 1, rotation: 0 }
+      components:
+        - type: core:image
+          data:
+            src: https://ubichill.com/world-assets/home/lantern.svg
+            fit: contain
+            alt: ""
+            motion: flicker
+    # ペン置き場は画面に固定せず、机の上の家具として置く。
+    # 重要: pen:tray:release は scope:'world' で全ペンへ配信され、タップされたトレイの x/y が
+    # そのままペンの transform になる。同じワールドのペンとトレイは座標の基準（overlay の有無）までそろえる。
     - id: pentray
       tags: []
       children:
         - id: pen
           tags: []
           children: []
-          transform:
-            h: 48
-            w: 55
-            x: 9
-            y: 7
-            z: 6
-            scale: 1
-            rotation: 0
+          transform: { x: 9, y: 7, z: 6, w: 55, h: 48, scale: 1, rotation: 0 }
           components:
-            - data:
-                color: "#93bcf0"
+            - type: pen:pen
+              data:
+                color: "#f3efe4"
                 strokeWidth: 4
-              type: pen:pen
-              overlay: top-left
         - id: pen2
           tags: []
           children: []
-          transform:
-            h: 57
-            w: 57
-            x: 76
-            y: 6
-            z: 6
-            scale: 1
-            rotation: 0
+          transform: { x: 76, y: 7, z: 6, w: 55, h: 48, scale: 1, rotation: 0 }
           components:
-            - data:
-                color: "#1a1a1a"
+            - type: pen:pen
+              data:
+                color: "#ffd68a"
                 strokeWidth: 4
-              type: pen:pen
-              overlay: top-left
+        - id: pen3
+          tags: []
+          children: []
+          transform: { x: 143, y: 7, z: 6, w: 55, h: 48, scale: 1, rotation: 0 }
+          components:
+            - type: pen:pen
+              data:
+                color: "#9cc3f5"
+                strokeWidth: 4
         # 消しゴム。中身はペンと同じ pen:pen で、eraser を付けると描く代わりに線を消す。
         - id: eraser
           tags: []
           children: []
-          transform:
-            h: 48
-            w: 55
-            x: 143
-            y: 7
-            z: 6
-            scale: 1
-            rotation: 0
+          transform: { x: 210, y: 7, z: 6, w: 55, h: 48, scale: 1, rotation: 0 }
           components:
-            - data:
+            - type: pen:pen
+              data:
                 color: "#1a1a1a"
                 strokeWidth: 4
                 eraser: true
-              type: pen:pen
-              overlay: top-left
-      transform:
-        h: 67
-        w: 266
-        x: 16
-        y: 16
-        z: 4
-        scale: 1
-        rotation: 0
+      transform: { x: 1030, y: 1158, z: 34, w: 276, h: 67, scale: 1, rotation: 0 }
       components:
-        - data: {}
-          type: pen:tray
-          overlay: top-left
+        - type: pen:tray
+          data:
+            look: blend
     - id: pen-canvas
       tags: []
       children: []
-      transform:
-        x: 530
-        y: 49
-        z: 60
-        scale: 1
-        rotation: 0
+      transform: { x: 530, y: 49, z: 60, scale: 1, rotation: 0 }
       components:
-        - data: {}
-          type: pen:canvas
-    # 2 つ目のペン置き場。1 つ目の下に並べて置く。
-    # 重要: pen:tray:release は scope:'world' で全ペンへ配信され、タップされたトレイの x/y が
-    # そのままペンの transform になる。アンカー(overlay の値)はペン側の設定が使われるため、
-    # ワールド座標と画面座標を混ぜたり、別々の角を基準にしたりすると、系をまたいだ瞬間に
-    # ペンが全く違う場所へ飛ぶ。同じワールドのペンとトレイは overlay の値まで揃える。
-    - id: pentray2
-      tags: []
-      children:
-        - id: pen-copy
-          tags: []
-          children: []
-          transform:
-            h: 48
-            w: 55
-            x: 9
-            y: 14
-            z: 6
-            scale: 1
-            rotation: 0
-          components:
-            - data:
-                color: "#93bcf0"
-                strokeWidth: 4
-              type: pen:pen
-              overlay: top-left
-        - id: pen-copy-2
-          tags: []
-          children: []
-          transform:
-            h: 48
-            w: 55
-            x: 64
-            y: 14
-            z: 6
-            scale: 1
-            rotation: 0
-          components:
-            - data:
-                color: "#44474b"
-                strokeWidth: 4
-              type: pen:pen
-              overlay: top-left
-      transform:
-        h: 75
-        w: 175
-        x: 16
-        y: 96
-        z: 7
-        scale: 1
-        rotation: 0
-      components:
-        - data: {}
-          type: pen:tray
-          overlay: top-left
+        - type: pen:canvas
+          data: {}
 metadata:
   name: default
-  version: 1.0.0
+  version: 1.1.0
 apiVersion: ubichill.com/v1alpha1

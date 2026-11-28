@@ -3,8 +3,8 @@
   "mods": {
     "pen": {
       "id": "pen",
-      "version": "2.3.1",
-      "manifestIntegrity": "sha256-KJnK8VgQwJLhGJuncd+KXcF7HQe6OP5jhNBF5KiZSh8=",
+      "version": "2.4.0",
+      "manifestIntegrity": "sha256-+7tW1tLzbPrpCU8Doko7O2MduhzWoD5D6VFGPYjMGKs=",
       "components": {
         "pen:canvas": {
           "workerUrl": "./canvas/index.de409401.js",
@@ -28,8 +28,8 @@
           ]
         },
         "pen:tray": {
-          "workerUrl": "./tray/index.731bc985.js",
-          "integrity": "sha256-cxvJhedWoSTY+t7jDhbuxNf7BCnLjSnbFE8YrtwK0pE=",
+          "workerUrl": "./tray/index.d3de044a.js",
+          "integrity": "sha256-094ESvqsde3UFFM/U5QjNicop1vcdH7wKda1uCySmos=",
           "capabilities": [
             "event:emit",
             "scene:read",

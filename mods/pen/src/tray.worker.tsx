@@ -11,19 +11,39 @@
 import type { ComponentConfig, UiPointerActionDetail } from 'ubichill';
 import { PenEvents } from './events';
 import { dropPointInTray } from './trayDrop';
+import { trayLook } from './trayLook';
 
 export const config: ComponentConfig = {
     thumbnail: 'previews/tray.svg',
     defaultTransform: { x: 20, y: 20, z: 1000, w: 60, h: 240 },
+    dataFields: {
+        look: {
+            type: 'enum',
+            options: ['panel', 'blend'],
+            default: 'panel',
+            label: '見た目',
+            help: 'panel は明るい置き場の板を描く。blend は板を描かず、下に置いた机などの絵をそのまま置き場にする（押せる範囲は同じ）',
+        },
+    },
     capabilities: ['event:emit', 'scene:read', 'ui:render'],
 };
 
 const THICKNESS_OPTIONS = [2, 4, 8, 12];
 
+// 見た目は置いた人が決める設定なので読むだけ（sync にすると書く権限まで要る）
+const tray = Ubi.state.define({ look: 'panel' });
+if (Ubi.componentInstanceId) {
+    void Ubi.entity.get(Ubi.componentInstanceId).then((self) => {
+        const look = (self?.data as { look?: unknown } | undefined)?.look;
+        if (typeof look === 'string') tray.local.look = look;
+    });
+}
+
 /** クリックした場所にペンを置くための、トレイ内ローカル座標 (pointerdown で記録)。 */
 let lastPressed: { x: number; y: number; width: number; height: number } | null = null;
 
 export default function TrayView() {
+    const look = trayLook(tray.local.look);
     return (
         <div style={{ position: 'absolute', inset: '0', pointerEvents: 'none' }}>
             <button
@@ -53,30 +73,16 @@ export default function TrayView() {
                     lastPressed = { x: detail.x, y: detail.y, width: detail.width, height: detail.height };
                 }}
                 style={{
+                    ...look.panel,
                     position: 'absolute',
                     inset: '0',
                     padding: 0,
-                    backgroundColor: 'rgba(245,245,247,0.92)',
-                    borderRadius: '12px',
-                    boxShadow: 'inset 0 1px 2px rgba(0,0,0,0.06), 0 2px 8px rgba(0,0,0,0.08)',
-                    border: '1px solid rgba(0,0,0,0.08)',
                     userSelect: 'none',
                     pointerEvents: 'auto',
                     cursor: 'pointer',
                 }}
             />
-            <div
-                style={{
-                    position: 'absolute',
-                    top: '0',
-                    left: '100%',
-                    marginLeft: '16px',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: '8px',
-                    pointerEvents: 'none',
-                }}
-            >
+            <div style={{ ...look.thicknessRow, position: 'absolute', display: 'flex', pointerEvents: 'none' }}>
                 {THICKNESS_OPTIONS.map((thickness) => (
                     <button
                         type="button"
@@ -89,17 +95,13 @@ export default function TrayView() {
                         }}
                         onUbiPointerDown={() => {}}
                         style={{
-                            width: '40px',
-                            height: '40px',
+                            ...look.thicknessButton,
                             borderRadius: '50%',
-                            border: '1px solid rgba(0,0,0,0.1)',
-                            backgroundColor: 'white',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
                             cursor: 'pointer',
                             pointerEvents: 'auto',
-                            boxShadow: '0 2px 4px rgba(0,0,0,0.1)',
                         }}
                     >
                         <div
@@ -107,7 +109,7 @@ export default function TrayView() {
                                 width: thickness,
                                 height: thickness,
                                 borderRadius: '50%',
-                                backgroundColor: '#1a1a1a',
+                                backgroundColor: look.dot,
                             }}
                         />
                     </button>
