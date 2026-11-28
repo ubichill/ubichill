@@ -4,7 +4,7 @@ import { toWorldName, WORLD_NAME_MAX_LENGTH } from '@/lib/worlds/worldName';
 import { css } from '@/styled-system/css';
 import { editorButton } from '../../recipes/button';
 import { CameraIcon } from '../hierarchy/hierarchyIcons';
-import { ImageUrlInput } from '../ImageUrlInput';
+import { WorldAssetField } from '../WorldAssetField';
 
 interface WorldInfoFormProps {
     /** 編集中の definition。親 (WorldEditorPage) が状態を持ち、ここでは直接更新する。 */
@@ -203,7 +203,8 @@ export function WorldInfoForm({ definition, onChange, onShootThumbnail }: WorldI
                     </div>
                 </Field>
                 <Field label="背景の画像">
-                    <ImageUrlInput
+                    <WorldAssetField
+                        accept="image"
                         name="world-bgImage"
                         label="背景の画像の URL"
                         value={env.backgroundImage ?? ''}
@@ -316,8 +317,8 @@ function Field({ label, required, children }: { label: string; required?: boolea
 }
 
 /**
- * 右上のサムネイル。エディタの画面から撮るか、画像を押して、画像を上げるか URL を入れて替えられる（空にすると外れる）。
- * 公開に必要で、一覧とポータルに出る。
+ * 右上のサムネイル。エディタの画面から撮るか、画像を押して、画像を上げる・ドライブから選ぶ・URL を入れるで替えられる
+ * （空にすると外れる）。公開に必要で、一覧とポータルに出る。
  */
 function ThumbnailPicker({
     url,
@@ -378,7 +379,8 @@ function ThumbnailPicker({
                 画面から撮る
             </button>
             {editing && (
-                <ImageUrlInput
+                <WorldAssetField
+                    accept="image"
                     name="world-thumbnail"
                     label="サムネイルの URL"
                     value={url ?? ''}

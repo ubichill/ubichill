@@ -35,7 +35,7 @@ export function deleteConfirmation(files: readonly StoredFile[]): string | null 
         .join('');
     const more = worlds.length > SHOWN_WORLDS ? `ほか ${worlds.length - SHOWN_WORLDS} 個のワールド` : '';
     const subject = files.length > 1 ? `選んだ ${files.length} 個のうち ${used.length} 個を` : '';
-    return `${subject}${names}${more}で使っています。消すと、そこで画像が出なくなります（このサーバーのほかの人のワールドも同じ）。消しますか？`;
+    return `${subject}${names}${more}で使っています。消すと、そこで出なくなります（このサーバーのほかの人のワールドも同じ）。消しますか？`;
 }
 
 /** 続きのページを足す（読み直しで重なったものは足さない）。 */

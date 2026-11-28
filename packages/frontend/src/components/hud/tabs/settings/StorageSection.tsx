@@ -2,7 +2,9 @@ import { formatBytes, type StorageOverview, type StoredFile, WORLD_ASSET_UNUSED_
 import { useEffect, useRef, useState } from 'react';
 import { HudIcon } from '@/components/hud/HudIcon';
 import { socialButton } from '@/components/social/buttons';
+import { StoredFileThumb } from '@/components/storage/StoredFileThumb';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
+import { MoreButton } from '@/components/ui/MoreButton';
 import { Switch } from '@/components/ui/Switch';
 import {
     autoLoads,
@@ -28,9 +30,16 @@ import { settingsGroup, settingsHeading, settingsNote } from './settingsStyles';
 
 const formatDate = (iso: string) => new Date(iso).toLocaleDateString('ja-JP');
 
+const KIND_NAMES: Record<StoredFile['kind'], string> = {
+    'world-image': '画像',
+    'world-animated-image': '動く画像',
+    'world-video': '動画',
+};
+
 /**
- * 設定の「ストレージ」: 使っている量・上げた画像の一覧（ページごとに読む。1 個ずつ・チェックしてまとめて消す）・
- * 使われていない画像を自動で消すか。どれもその場で反映する。消すのは、自分のワールドで使っている画像があるときだけ確かめる。
+ * 設定の「ストレージ」（エディタの「ドライブから選ぶ」と同じもの）: 使っている量・上げたファイル（画像・動く画像・動画）の一覧
+ * （ページごとに読む。1 個ずつ・チェックしてまとめて消す）・使われていないファイルを自動で消すか。どれもその場で反映する。
+ * 消すのは、自分のワールドで使っているファイルがあるときだけ確かめる。
  */
 export function StorageSection() {
     const confirm = useConfirm();
@@ -147,23 +156,23 @@ export function StorageSection() {
                 </div>
                 {tone === 'full' && (
                     <p className={css({ fontSize: '12px', color: 'errorText' })}>
-                        いっぱいです。画像を消すまで、新しく上げられません。
+                        いっぱいです。ファイルを消すまで、新しく上げられません。
                     </p>
                 )}
             </section>
 
             <Switch
-                title="使われていない画像を自動で消す"
-                description={`上げてから ${WORLD_ASSET_UNUSED_GRACE_DAYS} 日たち、このサーバーのどのワールドにも使われていない画像を消します。`}
+                title="使われていないファイルを自動で消す"
+                description={`上げてから ${WORLD_ASSET_UNUSED_GRACE_DAYS} 日たち、このサーバーのどのワールドにも使われていないファイルを消します。`}
                 on={overview.autoCleanup}
                 disabled={savingSettings}
                 onChange={(next) => void changeAutoCleanup(next)}
             />
 
             <section className={settingsGroup}>
-                <h3 className={settingsHeading}>上げた画像</h3>
+                <h3 className={settingsHeading}>上げたファイル</h3>
                 <p className={settingsNote}>
-                    消すと、このサーバーで同じ画像を使うほかの人のワールドでも出なくなります。
+                    消すと、このサーバーで同じファイルを使うほかの人のワールドでも出なくなります。
                 </p>
                 {items.length === 0 ? (
                     <p className={settingsNote}>ありません。</p>
@@ -171,7 +180,7 @@ export function StorageSection() {
                     <>
                         <div className={toolbar}>
                             <Check
-                                label="読み込んだ画像をすべて選ぶ"
+                                label="読み込んだファイルをすべて選ぶ"
                                 checked={allChecked}
                                 indeterminate={checkedFiles.length > 0 && !allChecked}
                                 onChange={(on) => setChecked(new Set(on ? items.map(fileKey) : []))}
@@ -216,36 +225,6 @@ export function StorageSection() {
     );
 }
 
-/** 続きを読む。auto の間は見えるところまでスクロールしたら自動で読み、押せばいつでも読む（失敗の後もこれで読み直す）。 */
-function MoreButton({ loading, auto, onMore }: { loading: boolean; auto: boolean; onMore: () => void }) {
-    const ref = useRef<HTMLButtonElement>(null);
-    const latest = useRef(onMore);
-    latest.current = onMore;
-    useEffect(() => {
-        const target = ref.current;
-        if (!target || !auto || typeof IntersectionObserver === 'undefined') return;
-        const observer = new IntersectionObserver((entries) => {
-            if (entries.some((entry) => entry.isIntersecting)) {
-                observer.disconnect();
-                latest.current();
-            }
-        });
-        observer.observe(target);
-        return () => observer.disconnect();
-    }, [auto]);
-    return (
-        <button
-            ref={ref}
-            type="button"
-            className={socialButton({ tone: 'secondary' })}
-            disabled={loading}
-            onClick={onMore}
-        >
-            {loading ? '読み込み中...' : 'もっと見る'}
-        </button>
-    );
-}
-
 function Check({
     label,
     checked,
@@ -287,15 +266,16 @@ function FileRow({
     onDelete: () => void;
 }) {
     const usedIn = file.usedBy.map((use) => use.worldName).join('・');
+    const kind = KIND_NAMES[file.kind];
     return (
         <li className={row({ busy })}>
             <Check
-                label={`${formatDate(file.createdAt)} の ${formatBytes(file.bytes)} の画像を選ぶ`}
+                label={`${formatDate(file.createdAt)} の ${formatBytes(file.bytes)} の${kind}を選ぶ`}
                 checked={checked}
                 onChange={onCheck}
             />
-            <a href={file.url} target="_blank" rel="noreferrer" className={thumbLink} aria-label="画像を開く">
-                <img src={file.url} alt="" loading="lazy" decoding="async" className={thumb} />
+            <a href={file.url} target="_blank" rel="noreferrer" className={thumbLink} aria-label={`${kind}を開く`}>
+                <StoredFileThumb file={file} size="row" />
             </a>
             <div className={css({ display: 'flex', flexDirection: 'column', gap: '0.5', minW: 0, flex: 1 })}>
                 <span className={css({ fontSize: '13px', color: 'text', fontVariantNumeric: 'tabular-nums' })}>
@@ -351,16 +331,6 @@ const row = cva({
 });
 
 const thumbLink = css({ flexShrink: 0, borderRadius: '8px', overflow: 'hidden', lineHeight: 0 });
-
-const thumb = css({
-    w: '64px',
-    h: '64px',
-    objectFit: 'cover',
-    bg: 'surfaceAccent',
-    border: '1px solid',
-    borderColor: 'border',
-    borderRadius: '8px',
-});
 
 const usedTag = css({
     alignSelf: 'flex-start',

@@ -49,9 +49,14 @@ function memoryImages(): ImageStore & { blobs: Map<string, StoredImage> } {
 const fakeCodec: ImageCodec = {
     probe: async (input) => {
         const format = { 1: 'png', 2: 'svg', 3: 'jpeg' }[input[0]];
-        return format ? { format, width: 100, height: 100 } : null;
+        return format ? { format, width: 100, height: 100, frames: 1 } : null;
     },
-    render: async (input, size) => ({ bytes: Uint8Array.from(input), ...size }),
+    render: async (input, size) => ({
+        bytes: Uint8Array.from(input),
+        width: size.width,
+        height: size.height,
+        frames: 1,
+    }),
 };
 
 const users = memoryUsers();

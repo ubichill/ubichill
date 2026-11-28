@@ -299,6 +299,19 @@ const PATHS = {
             <path d="M12 17v4" />
         </>
     ),
+    upload: (
+        <>
+            <path d="M12 15V3" />
+            <path d="m7 8 5-5 5 5" />
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+        </>
+    ),
+    /** 動画（素材の種類の印） */
+    play: <path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5Z" />,
+    /** 動く画像（繰り返し動く） */
+    loop: (
+        <path d="M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4Zm0 0c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4Z" />
+    ),
 } satisfies Record<string, ReactNode>;
 
 export type HudIconName = keyof typeof PATHS;

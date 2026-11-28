@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { type WorldSignature, worldAssetPath } from '@ubichill/shared';
+import { type WorldAssetContentType, type WorldSignature, worldAssetPath } from '@ubichill/shared';
 import { and, eq, inArray, like, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../index';
@@ -9,13 +9,20 @@ import { userSettingsRepository } from './userSettingsRepository';
 import { worldAssetRepository } from './worldAssetRepository';
 import { worldRepository } from './worldRepository';
 
-/** ワールドの画像の DB 統合テスト。DATABASE_URL がある時だけ走る。 */
+/** ワールドの素材の DB 統合テスト。DATABASE_URL がある時だけ走る。 */
 const RUN = !!process.env.DATABASE_URL;
 const stamp = Date.now().toString(36);
 const alice = `wa-${stamp}-alice`;
 const bob = `wa-${stamp}-bob`;
 
-const image = (hash: string, size = 10) => ({ hash, bytes: new Uint8Array(size).fill(7), width: 4, height: 3 });
+const image = (hash: string, size = 10, contentType: WorldAssetContentType = 'image/webp') => ({
+    hash,
+    bytes: new Uint8Array(size).fill(7),
+    contentType,
+    animated: false,
+    width: 4,
+    height: 3,
+});
 
 describe.skipIf(!RUN)('worldAssetRepository (DB統合)', () => {
     beforeAll(async () => {
@@ -36,9 +43,50 @@ describe.skipIf(!RUN)('worldAssetRepository (DB統合)', () => {
         expect(await worldAssetRepository.add(alice, image(`${stamp}-1`), quota)).toEqual({ status: 'added' });
         expect(await worldAssetRepository.add(alice, image(`${stamp}-1`), quota)).toEqual({ status: 'exists' });
         expect(await worldAssetRepository.add(bob, image(`${stamp}-1`), quota)).toEqual({ status: 'added' });
-        expect(await worldAssetRepository.findByHash(`${stamp}-1`)).toMatchObject({ width: 4, height: 3 });
-        expect((await worldAssetRepository.findByHash(`${stamp}-1`))?.bytes).toEqual(new Uint8Array(10).fill(7));
+        expect(await worldAssetRepository.head(`${stamp}-1`)).toEqual({
+            hash: `${stamp}-1`,
+            contentType: 'image/webp',
+            byteSize: 10,
+        });
+        expect(await worldAssetRepository.read(`${stamp}-1`, 0, 10)).toEqual(new Uint8Array(10).fill(7));
+        expect(await worldAssetRepository.find(alice, `${stamp}-1`)).toMatchObject({
+            contentType: 'image/webp',
+            animated: false,
+            width: 4,
+            height: 3,
+            byteSize: 10,
+        });
         expect(await worldAssetRepository.usageOf(alice)).toEqual({ bytes: 10, count: 1 });
+    });
+
+    it('動画の形式・動く画像を持ち、中身は圧縮しない保存で、要る範囲だけを読める（終わりを越える分は返さない）', async () => {
+        const [storage] = await db.execute<{ attstorage: string }>(
+            sql`select attstorage from pg_attribute where attrelid = 'world_assets'::regclass and attname = 'bytes'`,
+        );
+        expect(storage?.attstorage).toBe('e');
+
+        const bytes = Uint8Array.from({ length: 300_000 }, (_, n) => n % 251);
+        const video = { ...image(`${stamp}-video`, 0, 'video/mp4'), bytes, width: 1920, height: 1080 };
+        expect(await worldAssetRepository.add(alice, video, 10_000_000)).toEqual({ status: 'added' });
+        await worldAssetRepository.add(alice, { ...image(`${stamp}-anim`), animated: true }, 10_000_000);
+        expect(await worldAssetRepository.head(`${stamp}-video`)).toEqual({
+            hash: `${stamp}-video`,
+            contentType: 'video/mp4',
+            byteSize: 300_000,
+        });
+        expect(await worldAssetRepository.find(alice, `${stamp}-anim`)).toMatchObject({ animated: true });
+
+        expect(await worldAssetRepository.read(`${stamp}-video`, 0, 1)).toEqual(bytes.subarray(0, 1));
+        expect(await worldAssetRepository.read(`${stamp}-video`, 123_456, 70_000)).toEqual(
+            bytes.subarray(123_456, 193_456),
+        );
+        expect(await worldAssetRepository.read(`${stamp}-video`, 299_999, 10)).toEqual(bytes.subarray(299_999));
+        expect(await worldAssetRepository.read(`${stamp}-video`, 300_000, 10)).toEqual(new Uint8Array());
+        expect(await worldAssetRepository.read(`${stamp}-missing`, 0, 10)).toBeUndefined();
+        expect(await worldAssetRepository.head(`${stamp}-missing`)).toBeUndefined();
+
+        await worldAssetRepository.remove(alice, `${stamp}-video`);
+        await worldAssetRepository.remove(alice, `${stamp}-anim`);
     });
 
     it('同時に上げても合計の上限を越えない。越えるときは今の合計を返す', async () => {
@@ -75,7 +123,7 @@ describe.skipIf(!RUN)('worldAssetRepository (DB統合)', () => {
     it('消せるのは自分の分だけで、ほかの人が上げた同じ画像は残る', async () => {
         expect(await worldAssetRepository.remove(alice, `${stamp}-1`)).toBe(true);
         expect(await worldAssetRepository.remove(alice, `${stamp}-1`)).toBe(false);
-        expect(await worldAssetRepository.findByHash(`${stamp}-1`)).toBeDefined();
+        expect(await worldAssetRepository.head(`${stamp}-1`)).toBeDefined();
     });
 
     describe('removeUnreferenced', () => {
@@ -84,7 +132,8 @@ describe.skipIf(!RUN)('worldAssetRepository (DB統合)', () => {
         const old = new Date('2001-01-01T00:00:00Z');
         const quota = 100_000;
         const hashOf = (label: string) => createHash('sha256').update(`${stamp}:${label}`).digest('base64url');
-        const url = (label: string) => `https://ubi.example${worldAssetPath(hashOf(label))}`;
+        const url = (label: string, type: WorldAssetContentType = 'image/webp') =>
+            `https://ubi.example${worldAssetPath(hashOf(label), type)}`;
         const draft = (definition: unknown) => ({ definition, lock: null, unpublish: false });
         const publishInput = (definition: unknown, version = '1.0.0') => ({
             version,
@@ -93,8 +142,15 @@ describe.skipIf(!RUN)('worldAssetRepository (DB統合)', () => {
             signature: {} as WorldSignature,
             contentHash: `${stamp}-${version}-${JSON.stringify(definition).length}`,
         });
-        const upload = async (ownerId: string, label: string, createdAt: Date) => {
-            expect(await worldAssetRepository.add(ownerId, image(hashOf(label)), quota)).toEqual({ status: 'added' });
+        const upload = async (
+            ownerId: string,
+            label: string,
+            createdAt: Date,
+            type: WorldAssetContentType = 'image/webp',
+        ) => {
+            expect(await worldAssetRepository.add(ownerId, image(hashOf(label), 10, type), quota)).toEqual({
+                status: 'added',
+            });
             await db
                 .update(worldAssets)
                 .set({ createdAt })
@@ -166,7 +222,33 @@ describe.skipIf(!RUN)('worldAssetRepository (DB統合)', () => {
                     .map((l) => `alice:${l}`)
                     .sort(),
             );
-            expect(await worldAssetRepository.findByHash(hashOf('orphan'))).toBeUndefined();
+            expect(await worldAssetRepository.head(hashOf('orphan'))).toBeUndefined();
+        });
+
+        it('使われている動画（MP4・WebM）と動く画像は消さない。使われていない動画は画像と同じく消す', async () => {
+            const labels = ['mp4-in-draft', 'webm-in-version', 'mp4-in-text', 'video-orphan', 'mp4-as-webp'];
+            await upload(alice, 'mp4-in-draft', old, 'video/mp4');
+            await upload(alice, 'webm-in-version', old, 'video/webm');
+            await upload(alice, 'mp4-in-text', old, 'video/mp4');
+            await upload(alice, 'video-orphan', old, 'video/webm');
+            // 定義では別の拡張子で指していても、ハッシュが同じなら使われている
+            await upload(alice, 'mp4-as-webp', old, 'video/mp4');
+            await worldRepository.saveDraft(
+                { authorId: alice, worldName: `sweep-video-draft-${stamp}` },
+                draft({
+                    spec: { environment: { backgroundVideo: url('mp4-in-draft', 'video/mp4') } },
+                    notes: `動画: ${url('mp4-in-text', 'video/mp4')}・${url('mp4-as-webp', 'image/webp')}`,
+                }),
+            );
+            await worldRepository.publish(
+                { authorId: alice, worldName: `sweep-video-version-${stamp}` },
+                publishInput({ entities: [{ data: { src: url('webm-in-version', 'video/webm') } }] }),
+            );
+
+            expect(await sweepAll(labels)).toEqual(['alice:video-orphan']);
+            expect(await remaining(labels)).toEqual(
+                ['mp4-in-draft', 'webm-in-version', 'mp4-in-text', 'mp4-as-webp'].map((l) => `alice:${l}`).sort(),
+            );
         });
 
         it('上げ直した画像は猶予を数え直す。ワールドを消すと、次の掃除で消える', async () => {
@@ -356,12 +438,14 @@ describe.skipIf(!RUN)('worldAssetRepository (DB統合)', () => {
 
     describe('listPageByOwner', () => {
         const hashOf = (label: string) => createHash('sha256').update(`${stamp}:list:${label}`).digest('base64url');
-        const url = (label: string) => `https://ubi.example${worldAssetPath(hashOf(label))}`;
+        const url = (label: string, type: WorldAssetContentType = 'image/webp') =>
+            `https://ubi.example${worldAssetPath(hashOf(label), type)}`;
 
         it('自分のワールドの下書き・版から指されていれば、そのワールドを 1 回ずつ名前の順に返す。ほかの人のワールドは数えない', async () => {
             for (const label of ['both', 'version-only', 'bobs-only', 'unused']) {
                 await worldAssetRepository.add(alice, image(hashOf(label)), 100_000);
             }
+            await worldAssetRepository.add(alice, image(hashOf('video'), 10, 'video/webm'), 100_000);
             const published = await worldRepository.publish(
                 { authorId: alice, worldName: `b-list-${stamp}` },
                 {
@@ -380,7 +464,7 @@ describe.skipIf(!RUN)('worldAssetRepository (DB統合)', () => {
             );
             const drafted = await worldRepository.saveDraft(
                 { authorId: alice, worldName: `a-list-${stamp}` },
-                { definition: { a: url('both') }, lock: null, unpublish: false },
+                { definition: { a: url('both'), v: url('video', 'video/webm') }, lock: null, unpublish: false },
             );
             if (drafted.status !== 'draft') throw new Error('下書きを保存できませんでした');
             await worldRepository.saveDraft(
@@ -388,11 +472,13 @@ describe.skipIf(!RUN)('worldAssetRepository (DB統合)', () => {
                 { definition: { a: url('bobs-only') }, lock: null, unpublish: false },
             );
 
-            const usedBy = new Map(
-                (await worldAssetRepository.listPageByOwner(alice, { limit: 1000 })).rows.map(
-                    (row) => [row.hash, row.usedBy] as const,
-                ),
-            );
+            const listed = (await worldAssetRepository.listPageByOwner(alice, { limit: 1000 })).rows;
+            const usedBy = new Map(listed.map((row) => [row.hash, row.usedBy] as const));
+            expect(listed.find((row) => row.hash === hashOf('video'))).toMatchObject({
+                contentType: 'video/webm',
+                animated: false,
+            });
+            expect(usedBy.get(hashOf('video'))).toEqual([{ worldId: drafted.worldId, worldName: `a-list-${stamp}` }]);
             expect(usedBy.get(hashOf('both'))).toEqual([
                 { worldId: drafted.worldId, worldName: `a-list-${stamp}` },
                 { worldId: published.worldId, worldName: `b-list-${stamp}` },

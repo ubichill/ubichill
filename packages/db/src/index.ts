@@ -111,6 +111,7 @@ export {
     type RemovedWorldAsset,
     type WorldAssetBlob,
     type WorldAssetCursor,
+    type WorldAssetHead,
     type WorldAssetRecord,
     type WorldAssetUse,
     worldAssetRepository,
