@@ -392,6 +392,44 @@ export type CmdCanvasReplaceStrokes = {
     };
 };
 
+// ─── Surface (描く面) ──────────────────────────────────────────────────────
+
+/**
+ * 描く面を動かすかどうか（Host が決める）。
+ * - `running`: 毎フレーム描く
+ * - `still`:   動きを減らす設定（OS の prefers-reduced-motion など）。止まった 1 枚だけ描く
+ * - `paused`:  見えていない（タブが裏・面が画面の外）。描かない
+ */
+export type SurfaceActivity = 'running' | 'still' | 'paused';
+
+/** 画面上の面の位置と大きさ（ビューポートの CSS px）。 */
+export type SurfaceRect = { x: number; y: number; width: number; height: number };
+
+/** Host が決めた描く面の状態。開いたときと、変わったときに届く。 */
+export type SurfaceState = {
+    /** 面の識別子（Host が決める。今は 1 つの Component に 1 つ） */
+    surfaceId: string;
+    /** 描画バッファの画素数。Host が箱の大きさ × devicePixelRatio に上限を掛けて決め、SDK が canvas に設定する */
+    width: number;
+    height: number;
+    /** 面の CSS の大きさ（px） */
+    cssWidth: number;
+    cssHeight: number;
+    /** 画面上の面。ポインタ（ビューポートの座標）を面の座標に直すのに使う */
+    rect: SurfaceRect;
+    activity: SurfaceActivity;
+};
+
+/**
+ * Ubi.surface.open() → RpcSurfaceOpenResult
+ * Component の箱に描く面（`<canvas>`）を置いてもらい、`OffscreenCanvas` を受け取る。1 つの Component に 1 つ。
+ */
+export type CmdSurfaceOpen = {
+    type: 'SURFACE_OPEN';
+    payload: Record<string, never>;
+    id: string; // RPC
+};
+
 // ─── Media Commands (Guest → Host) ──────────────────────────────────────────
 
 /** Host がメディアを読み込む方式。provider 固有の概念は持たない。 */
@@ -643,6 +681,7 @@ export type ModGuestCommand =
     | CmdCanvasFrame
     | CmdCanvasCommitStroke
     | CmdCanvasReplaceStrokes
+    | CmdSurfaceOpen
     | CmdNetworkSendToHost
     | CmdNetworkBroadcast
     | CmdEventEmit
@@ -986,6 +1025,9 @@ export type EvtMediaLoaded = {
 /** Host media state machine の正規 snapshot。 */
 export type EvtMediaState = { type: 'EVT_MEDIA_STATE'; payload: MediaState };
 
+/** 描く面の状態が変わった（大きさ・止める合図・画面上の位置）。 */
+export type EvtSurfaceState = { type: 'EVT_SURFACE_STATE'; payload: SurfaceState };
+
 /** Host → Guest イベントのユニオン型 */
 export type ModHostEvent =
     | EvtLifecycleInit
@@ -1004,7 +1046,8 @@ export type ModHostEvent =
     | EvtMediaEnded
     | EvtMediaError
     | EvtMediaLoaded
-    | EvtMediaState;
+    | EvtMediaState
+    | EvtSurfaceState;
 
 /** 後方互換エイリアス */
 export type ModEvent = ModHostEvent;
@@ -1057,3 +1100,9 @@ export type RpcAssetLoadResult = ArrayBuffer;
 
 /** IDENTITY_TOKEN の戻り値。expiresAt はミリ秒の epoch。 */
 export type RpcIdentityTokenResult = { token: string; expiresAt: number };
+
+/**
+ * SURFACE_OPEN の戻り値。`canvas` は `OffscreenCanvas`（Host から Worker へ移る）。
+ * shared は DOM の型を持たないので、型は使う側（SDK・Host）が決める。
+ */
+export type RpcSurfaceOpenResult<TCanvas = unknown> = { canvas: TCanvas; state: SurfaceState };

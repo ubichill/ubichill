@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createHostRequests, transferablesOf } from './hostRequests';
 
 describe('createHostRequests', () => {
@@ -61,5 +61,21 @@ describe('transferablesOf', () => {
         expect(transferablesOf(new Uint8Array(4))).toEqual([]);
         expect(transferablesOf(null)).toEqual([]);
         expect(transferablesOf('x')).toEqual([]);
+    });
+
+    it('描く面の OffscreenCanvas は移す。canvas という名前でも OffscreenCanvas でなければ移さない', () => {
+        class FakeOffscreenCanvas {}
+        vi.stubGlobal('OffscreenCanvas', FakeOffscreenCanvas);
+        try {
+            const canvas = new FakeOffscreenCanvas();
+            expect(transferablesOf({ canvas, state: {} })).toEqual([canvas]);
+            expect(transferablesOf({ canvas: { width: 1 } })).toEqual([]);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('OffscreenCanvas の無い環境でも落ちない', () => {
+        expect(transferablesOf({ canvas: {} })).toEqual([]);
     });
 });

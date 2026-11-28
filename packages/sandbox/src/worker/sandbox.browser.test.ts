@@ -13,7 +13,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isSandboxWorkerScriptPath, SANDBOX_WORKER_CSP } from '@ubichill/shared';
+import { isSandboxWorkerScriptPath, PROTOCOL_VERSION, SANDBOX_WORKER_CSP } from '@ubichill/shared';
 import * as esbuild from 'esbuild';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -71,7 +71,8 @@ async function bundleSandboxWorker(): Promise<string> {
 
 /** 最小の Host。Worker のコマンドに応答し、結果を window.__result に集める。 */
 const HOST_PAGE = `<!doctype html><meta charset="utf-8"><script type="module">
-const results = { probes: null, aborted: null, fetchOptions: null, hostBufferDetached: null, initFailed: null };
+const results = { probes: null, aborted: null, fetchOptions: null, hostBufferDetached: null, initFailed: null, surfacePixel: null };
+let surfaceElement = null;
 const worker = new Worker('${WORKER_PATH}', { type: 'module' });
 const respond = (id, data, transfer = []) =>
     worker.postMessage({ type: 'EVT_RPC_RESPONSE', id, success: true, data }, transfer);
@@ -97,13 +98,32 @@ worker.onmessage = async ({ data: cmd }) => {
         case 'CMD_ABORT':
             results.aborted = cmd.payload.requestId;
             break;
+        case 'SURFACE_OPEN': {
+            surfaceElement = document.createElement('canvas');
+            surfaceElement.width = 64;
+            surfaceElement.height = 32;
+            document.body.append(surfaceElement);
+            const canvas = surfaceElement.transferControlToOffscreen();
+            const state = { surfaceId: 's1', width: 64, height: 32, cssWidth: 32, cssHeight: 16, rect: { x: 0, y: 0, width: 32, height: 16 }, activity: 'running' };
+            respond(cmd.id, { canvas, state }, [canvas]);
+            break;
+        }
         case 'NETWORK_SEND_TO_HOST':
             results[cmd.payload.type] = cmd.payload.data;
-            if (cmd.payload.type === 'probes') window.__done = true;
+            if (cmd.payload.type === 'probes') {
+                // Worker が描いた面が、ページの canvas に映っているか（placeholder を写して 1 画素読む）
+                if (surfaceElement) {
+                    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                    const copy = document.createElement('canvas').getContext('2d');
+                    copy.drawImage(surfaceElement, 0, 0);
+                    results.surfacePixel = Array.from(copy.getImageData(1, 1, 1, 1).data);
+                }
+                window.__done = true;
+            }
             break;
     }
 };
-worker.postMessage({ type: 'EVT_LIFECYCLE_INIT', payload: { protocolVersion: 4, worldId: 'w', myUserId: 'u', modId: 'probe', code: ${JSON.stringify('__MOD_CODE__')} } });
+worker.postMessage({ type: 'EVT_LIFECYCLE_INIT', payload: { protocolVersion: ${PROTOCOL_VERSION}, worldId: 'w', myUserId: 'u', modId: 'probe', code: ${JSON.stringify('__MOD_CODE__')} } });
 window.__result = results;
 </script>`;
 
@@ -138,6 +158,34 @@ const attempt = async (name, fn) => {
 
     const res = await Ubi.fetch('https://api.example.com/bin', { responseType: 'arrayBuffer', signal: new AbortController().signal });
 
+    // GPU の名前を引けないこと。WebGL の無い環境でも、差し替えたメソッドかどうかは偽の this で確かめられる
+    const glPrototype = WebGLRenderingContext.prototype;
+    const gpu = {
+        guarded:
+            glPrototype.getExtension.call({}, 'WEBGL_debug_renderer_info') === null &&
+            WebGL2RenderingContext.prototype.getParameter.call({}, 0x9246) === null,
+    };
+    const gl = new OffscreenCanvas(4, 4).getContext('webgl2') || new OffscreenCanvas(4, 4).getContext('webgl');
+    gpu.webgl = !!gl;
+    if (gl) {
+        gpu.debugExtension = gl.getExtension('WEBGL_debug_renderer_info');
+        gpu.listed = (gl.getSupportedExtensions() || []).filter((name) => /debug_(renderer|shaders)/i.test(name));
+        gpu.unmaskedRenderer = gl.getParameter(0x9246);
+        gpu.renderer = gl.getParameter(gl.RENDERER);
+    }
+
+    // 描く面: Host から OffscreenCanvas を受け取り、Worker のフレームで描く
+    const surface = await Ubi.surface.open();
+    const ctx = surface.canvas.getContext('2d');
+    const surfaceFrame = await new Promise((resolve) => {
+        const off = surface.onFrame((frame) => {
+            ctx.fillStyle = '#ff0000';
+            ctx.fillRect(0, 0, frame.width, frame.height);
+            off();
+            resolve({ width: frame.width, height: frame.height, pixelRatio: frame.pixelRatio });
+        });
+    });
+
     const controller = new AbortController();
     const slow = Ubi.fetch('https://api.example.com/slow', { signal: controller.signal });
     controller.abort();
@@ -150,6 +198,10 @@ const attempt = async (name, fn) => {
         fetchBytes: Array.from(new Uint8Array(res.body)),
         abortCode,
         features: ['wasm', 'wasm:simd', 'asset', 'fetch:binary'].filter((f) => Ubi.runtime.supports(f)),
+        gpu,
+        surfaceIsOffscreen: surface.canvas instanceof OffscreenCanvas,
+        surfaceFrame,
+        workerAnimationFrame: typeof requestAnimationFrame === 'function',
     });
 })().catch((error) => Ubi.event.sendToHost('probes', { error: String(error && error.stack || error) }));
 `;
@@ -249,6 +301,9 @@ describe.skipIf(!chromePath)('Sandbox Worker（実ブラウザ）', () => {
                 '--no-first-run',
                 '--no-default-browser-check',
                 '--disable-gpu',
+                // GPU の無い CI でも WebGL を動かし、GPU の名前の封鎖を本物のコンテキストで確かめる
+                '--use-angle=swiftshader',
+                '--enable-unsafe-swiftshader',
                 ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
                 'about:blank',
             ],
@@ -332,6 +387,27 @@ describe.skipIf(!chromePath)('Sandbox Worker（実ブラウザ）', () => {
     it('取り消すと mod は FETCH_ABORTED を受け取り、Host には CMD_ABORT が届く', () => {
         expect((result.probes as { abortCode: string }).abortCode).toBe('FETCH_ABORTED');
         expect(result.aborted).toMatch(/^rpc_/);
+    });
+
+    it('WebGL から GPU の名前を引けない（拡張・数値の直接指定・一覧のどれでも）', () => {
+        const gpu = (result.probes as { gpu: Record<string, unknown> }).gpu;
+        expect(gpu.guarded).toBe(true);
+        if (gpu.webgl) {
+            expect(gpu.debugExtension).toBeNull();
+            expect(gpu.listed).toEqual([]);
+            expect(gpu.unmaskedRenderer).toBeNull();
+            expect(gpu.renderer).toBe('WebKit WebGL');
+        }
+    });
+
+    it('描く面を開くと OffscreenCanvas が Worker に移り、Worker のフレームで描いたものがページに映る', () => {
+        const probes = result.probes as {
+            surfaceIsOffscreen: boolean;
+            surfaceFrame: { width: number; height: number; pixelRatio: number };
+        };
+        expect(probes.surfaceIsOffscreen).toBe(true);
+        expect(probes.surfaceFrame).toEqual({ width: 64, height: 32, pixelRatio: 2 });
+        expect(result.surfacePixel).toEqual([255, 0, 0, 255]);
     });
 
     it('実ブラウザで wasm / wasm:simd / asset / fetch:binary を使えると判定する', () => {

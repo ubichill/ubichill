@@ -22,6 +22,8 @@ export type {
     FetchOptions,
     FetchResult,
     HostHandlers,
+    HostSurfaceContext,
+    HostSurfaceOpened,
     ModHostManagerOptions,
     ModWorkerInfo,
 } from './host/types';

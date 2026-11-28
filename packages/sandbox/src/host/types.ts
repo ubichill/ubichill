@@ -22,12 +22,25 @@ import type {
     ModWorkerMessage,
     ResolvedRef,
     RpcIdentityTokenResult,
+    RpcSurfaceOpenResult,
+    SurfaceState,
     VNode,
 } from '@ubichill/shared';
 import type { HostFetchContext } from './fetchHandler';
 import type { TickMetric } from './modDiagnostics';
 
 export type { EmitRoute, EmitScope, FetchOptions, FetchResult, ResolvedRef } from '@ubichill/shared';
+
+/** 描く面を開いた Host に、Manager が渡すもの。面は Worker と同じだけ生きる。 */
+export interface HostSurfaceContext {
+    /** Worker を止める（destroy）と abort する。置いた `<canvas>` と監視を片付けるのに使う。 */
+    readonly signal: AbortSignal;
+    /** 面の状態（大きさ・止める合図・画面上の位置）が変わったら Worker に送る。 */
+    sendState(state: SurfaceState): void;
+}
+
+/** 描く面を開いた結果。`canvas` は Worker へ移す（送った後は Host から触らない）。 */
+export type HostSurfaceOpened = RpcSurfaceOpenResult<OffscreenCanvas>;
 
 export type HostHandlers<TPayloadMap extends Record<string, unknown> = Record<string, unknown>> = {
     onGetEntity?: (id: string) => ComponentInstance | undefined;
@@ -74,6 +87,11 @@ export type HostHandlers<TPayloadMap extends Record<string, unknown> = Record<st
     onCanvasCommitStroke?: (targetId: string, stroke: CanvasStrokeData) => void;
     /** Worker が Ubi.canvas.replaceStrokes() を呼んだときに発火する */
     onCanvasReplaceStrokes?: (targetId: string, strokes: CanvasStrokeData[]) => void;
+    /**
+     * Worker が Ubi.surface.open() を呼んだときに発火する。Component の箱に `<canvas>` を置いて OffscreenCanvas を返す。
+     * 使えない環境では UbiError を投げる。1 つの Worker につき 1 回までしか呼ばれない。
+     */
+    onSurfaceOpen?: (context: HostSurfaceContext) => HostSurfaceOpened;
     /** Worker が Ubi.media.load() を呼んだときに発火する */
     onMediaLoad?: (
         targetId: string,

@@ -36,7 +36,8 @@
 // v6: EVENT_EMIT の `ref`（参照フィールドで配送）と `scope: 'referrers'`、core:media を指す参照を Ubi.media の描画先にする。
 //     名前は増えていないが、古い Host はこれらを黙って捨てるので版を上げる（mod は Ubi.runtime.supports で確かめる）。
 // v7: CanvasStrokeData に任意の mode（'draw' | 'erase'）、CANVAS_REPLACE_STROKES（永続レイヤーの描き直し）を追加。
-export const PROTOCOL_VERSION = 7;
+// v8: 描く面（SURFACE_OPEN で OffscreenCanvas を受け取り、EVT_SURFACE_STATE で大きさ・止める合図・位置を受ける）を追加。
+export const PROTOCOL_VERSION = 8;
 
 /**
  * これ未満のバージョンで作られた mod とは互換性がない下限。
@@ -159,6 +160,8 @@ export const CommandType = {
     CANVAS_FRAME: 'CANVAS_FRAME',
     CANVAS_COMMIT_STROKE: 'CANVAS_COMMIT_STROKE',
     CANVAS_REPLACE_STROKES: 'CANVAS_REPLACE_STROKES',
+    // surface
+    SURFACE_OPEN: 'SURFACE_OPEN',
     // media
     MEDIA_LOAD: 'MEDIA_LOAD',
     MEDIA_PLAY: 'MEDIA_PLAY',
@@ -199,6 +202,7 @@ export const HostEventType = {
     EVT_MEDIA_TIME_UPDATE: 'EVT_MEDIA_TIME_UPDATE',
     EVT_MEDIA_STATE: 'EVT_MEDIA_STATE',
     EVT_UI_ACTION: 'EVT_UI_ACTION',
+    EVT_SURFACE_STATE: 'EVT_SURFACE_STATE',
 } as const;
 export type HostEventType = (typeof HostEventType)[keyof typeof HostEventType];
 

@@ -31,6 +31,11 @@ Ubichill が提供するのは**用途を限定しない実行・通信・デー
 | Worker 内の封鎖（`packages/sandbox/src/worker/lockdown.ts`） | `fetch`・`XMLHttpRequest`・`WebSocket`・`WebTransport`・`EventSource`・`importScripts`・`Worker`・`BroadcastChannel`・`indexedDB`・`caches`・`navigator`・`FontFace` などを **`self` とプロトタイプチェーンの全段から**取り除く。コード生成の入口も止める。1 つでも取り除けなければ mod を実行しない | どの配信方法でも効く |
 | Worker 専用の CSP（`SANDBOX_WORKER_CSP`） | 本番は `default-src 'none'; script-src 'unsafe-eval' 'wasm-unsafe-eval'`。スクリプトの URL を 1 つも許可しないので、封鎖を抜けても通信できず、`import()` で**同一オリジンの JS（他の mod のアセット等）も読めない**。dev は Vite が Worker の依存（`packages/{sandbox,sdk,shared,ecs,runtime,core-components}/src/` と `node_modules/.vite/deps/`）をモジュールごとに配信するため、そのパスだけを許可する | BFF（本番）と Vite（dev / preview）が Worker スクリプトに付ける。それ以外の配信方法では付かない |
 
+WebGL の `getExtension`・`getSupportedExtensions`・`getParameter` も封鎖で差し替え、端末（GPU・ドライバ）を見分けられる
+拡張（`WEBGL_debug_renderer_info`・`WEBGL_debug_shaders`）を無いことにし、`UNMASKED_VENDOR_WEBGL`・`UNMASKED_RENDERER_WEBGL` は
+数値で直接引いても null、`VENDOR`・`RENDERER` はどのブラウザでも Chrome と同じ一般的な値を返す。差し替えられなければ mod を実行しない。
+描いた絵を読み戻して違いを見る方法（canvas fingerprinting）は塞いでいない（描く機能そのものなので）。外へ出すには通信か共有する状態が要る。
+
 > 以前は `self` の上書きと文字列検査だけだったため、`Object.getPrototypeOf(self).fetch.call(self, '/api/v1/…')`
 > で本体の API に cookie 付きで届いた。文字列検査は WASM のグルーコード（Emscripten・wasm-bindgen が含む
 > `importScripts` や `Function(` という文字列）を誤検知する一方で、上の抜け道は防げなかったので廃止した。
@@ -91,6 +96,8 @@ Ubi.runtime.require('wasm'); // 使えなければ UNSUPPORTED_FEATURE の UbiEr
 | `identity` | `Ubi.identity` | Host のプロトコル版（v5 以上） |
 | `event:ref` | `Ubi.event.emit` の `{ ref }` と `scope: 'referrers'`（古い Host は届けずに捨てる） | Host のプロトコル版（v6 以上） |
 | `media:surface` | `component: 'core:media'` の参照を `Ubi.media.*` の描画先にする（古い Host は描かない） | Host のプロトコル版（v6 以上） |
+| `canvas:erase` | `Ubi.canvas` の消しゴム（`mode: 'erase'`）と `replaceStrokes` | Host のプロトコル版（v7 以上） |
+| `surface` | `Ubi.surface`（Component の箱に描く面。OffscreenCanvas） | Host のプロトコル版（v8 以上） |
 
 古い Host には `Ubi.runtime` 自体が無い。古い Host でも動かしたい mod は `Ubi.runtime?.supports(...)` と書く。
 
@@ -197,6 +204,24 @@ Host が許可しても、**ブラウザの制限は解除されない**。
 - 実行時に `eval` / `new Function` を呼ぶ箇所（Emscripten の動的リンクで読み込む拡張モジュールの EM_JS など）は
   `EvalError` で失敗する。使わない構成を選ぶ。
 - 同期的な通信が必要な Python コード（`urllib` など）は、JSPI（`wasm:jspi`）で非同期の `Ubi.fetch` を待つ形にする。
+
+---
+
+## 描く面（`Ubi.surface`）
+
+mod が Component の箱に Canvas（2D・WebGL・WebGL2）で描くための面。API は [API.md](./API.md) の「Ubi.surface」。
+
+| 決めたこと | 理由 |
+| --- | --- |
+| Host が `<canvas>` を置き、`transferControlToOffscreen()` した OffscreenCanvas を RPC（`SURFACE_OPEN`）の応答で Worker に移す。manifest には書かない | 置くかどうか・いつ置くかは mod が決め、Host は頼まれたときだけ作る。権限のゲートを通る。manifest・lock の形を変えずに済む |
+| 1 つの Component に 1 つ | 今の使い道（背景・枠の中の絵）で足りる。状態に `surfaceId` を持たせてあり、増やすときは足すだけ |
+| 大きさ・止める合図・画面上の位置は Host が決め、変わったときだけ `EVT_SURFACE_STATE` で送る | GPU を食い続ける mod を Host が止められるようにする。描く処理は Worker で回し、毎フレームは何も送らない |
+| 止めるかどうかは Host の 1 か所（`@ubichill/react` の `decideSurfaceActivity`・`motionPreference`）で決める | mod ごとに止め方が違うと止まらないものが残る。「動きを減らす」の利用者の設定は `motionPreference.connect(...)` でつなぐ |
+| 動きを減らす設定では止めずに 1 枚描かせる（`still`） | 背景が真っ黒にならないように。見えていないとき（`paused`）は 1 枚も描かせない |
+| カーソルは Host の入力（`EVT_INPUT` のビューポートの座標）を SDK が面の座標に直す | 面はポインタを受けない（ワールドの後ろに置くと DOM のイベントが来ない）。新しい入力の仕組みを作らない |
+| 権限 `surface:draw` は safe | 描くのは自分の箱の中だけで外へ出ない（`ui:render` と同じ）。OffscreenCanvas は面が無くても Worker で作れるので、端末を見分けられる情報はこの権限で増えない |
+
+止める合図に従わず `setTimeout` で描き続ける mod は止められない（Host にできるのは Worker を止めることだけ）。
 
 ---
 

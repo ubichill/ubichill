@@ -163,6 +163,21 @@ describe('entityKindsFromManifest', () => {
         ]);
     });
 
+    it('描く面（surface:draw）を使う Component は canvas として、大きさを持たせて置く（UI も描いても canvas）', () => {
+        const kinds = entityKindsFromManifest(
+            'sky',
+            {
+                'sky:starry': { capabilities: ['scene:read', 'surface:draw'] },
+                'sky:panel': { capabilities: ['surface:draw', 'ui:render'] },
+            },
+            '/mods/sky/v1.0.0',
+        );
+        expect(kinds.map((k) => [k.kind, k.viewKind, k.suggestSize])).toEqual([
+            ['sky:starry', 'canvas', true],
+            ['sky:panel', 'canvas', true],
+        ]);
+    });
+
     it('thumbnail は版のディレクトリで絶対化し、hash を固定したものだけ出す', () => {
         const [kind] = entityKindsFromManifest('pen', { 'pen:pen': { thumbnail: 'icon.svg' } }, base, {
             'icon.svg': 'sha256-icon',
