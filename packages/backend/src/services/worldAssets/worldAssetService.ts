@@ -21,6 +21,8 @@ import { createWorldAssets } from './worldAssets';
 
 // プロフィール画像と別に絞る（大きい画像を続けて上げられても、アイコンの変更を待たせない）
 const imageGate = createJobGate({ concurrency: 2, maxWaiting: 8 });
+// 動画は 1 本ずつ（検査はイベントループを止め、DB に書くときに数百 MB を使う）
+const videoGate = createJobGate({ concurrency: 1, maxWaiting: 4 });
 const codec = createSharpCodec({
     maxPixels: WORLD_ASSET_MAX_PIXELS,
     maxAnimationPixels: WORLD_ASSET_MAX_ANIMATION_PIXELS,
@@ -37,7 +39,8 @@ export const worldAssetService = createWorldAssets({
                 animation: { maxFrames: WORLD_ASSET_MAX_FRAMES, maxPixels: WORLD_ASSET_MAX_ANIMATION_PIXELS },
             }),
         ),
-    processVideo: (input) => processVideo(input, { maxBytes: WORLD_ASSET_VIDEO_MAX_BYTES }),
+    processVideo: (input, sniff) => processVideo(input, sniff, { maxBytes: WORLD_ASSET_VIDEO_MAX_BYTES }),
+    videoGate,
     quotaBytes: () => storageQuotaService.worldAssetQuotaBytes(),
     publicBaseUrl: process.env[ENV_KEYS.PUBLIC_BASE_URL] || SERVER_CONFIG.DEV_URL,
 });

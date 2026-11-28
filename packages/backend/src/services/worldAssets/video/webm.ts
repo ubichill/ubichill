@@ -1,12 +1,14 @@
 /**
  * WebM（EBML）を読んで、置いてよい形にする書き換えを求める（変換はしない）。
- * - Tags（撮った場所・機種などの自由な記録）と Attachments（WebM には無いが、Matroska の書き出しで付くことがある）を、
+ * - Tags（撮った場所・機種などの自由な記録）・Attachments（WebM には無いが、Matroska の書き出しで付くことがある）・Chapters を、
  *   同じ長さの Void にする。SeekHead のそれらを指す Seek も Void にする。
- * - Info の Title・DateUTC を Void にする。
- * - 書き換えた要素の親に CRC-32 があれば、それも Void にする（合わなくなるため）。
+ * - Info の Title・DateUTC・SegmentFilename・PrevFilename・NextFilename と、TrackEntry の Name を Void にする。
+ * - 書き換えた要素の親（と、その親）に CRC-32 があれば、それも Void にする（合わなくなるため）。
+ * - 映像・音声でないトラック（字幕・メタデータ。GPS を字幕にしたドライブレコーダーなど）があれば断る（Block の中は消せない）。
  * 長さはどこも変えないので、Cues・SeekHead の位置はそのまま使える。
+ * 細工したファイルで時間とメモリを使わせないよう、要素の数に上限を掛ける（越えたら読めないとする）。
  */
-import { ascii, type ByteEdit, written, zeroed } from './byteEdits';
+import { ascii, type ByteEdit, createBudget, mergeZeros, TooComplex, written, zeroed } from './byteEdits';
 import type { VideoScan } from './mp4';
 
 const ID = {
@@ -19,9 +21,13 @@ const ID = {
     info: 0x1549a966,
     title: 0x7ba9,
     dateUtc: 0x4461,
+    segmentFilename: 0x7384,
+    prevFilename: 0x3c83ab,
+    nextFilename: 0x3e83bb,
     tracks: 0x1654ae6b,
     trackEntry: 0xae,
     trackType: 0x83,
+    trackName: 0x536e,
     video: 0xe0,
     pixelWidth: 0xb0,
     pixelHeight: 0xba,
@@ -32,6 +38,17 @@ const ID = {
     chapters: 0x1043a770,
     void: 0xec,
     crc32: 0xbf,
+} as const;
+
+export const WEBM_LIMITS = {
+    /** 1 つの要素の直下の子の数（Segment の直下の Cluster も数える） */
+    children: 10_000,
+    /** 1 回の検査で読む要素の数の合計（大きさの分からない Cluster の中の Block も数える） */
+    elements: 1_000_000,
+    /** 整数の要素の長さ（EBML の決まりで 8 バイトまで） */
+    uintBytes: 8,
+    /** 映像の幅・高さ */
+    edge: 16_384,
 } as const;
 
 /** Segment の直下に来る要素（大きさの分からない Cluster は、これが出てきたところで終わる） */
@@ -45,9 +62,16 @@ const SEGMENT_LEVEL: ReadonlySet<number> = new Set([
     ID.attachments,
     ID.chapters,
 ]);
-const REMOVED: ReadonlySet<number> = new Set([ID.tags, ID.attachments]);
-const REMOVED_IN_INFO: ReadonlySet<number> = new Set([ID.title, ID.dateUtc]);
+const REMOVED: ReadonlySet<number> = new Set([ID.tags, ID.attachments, ID.chapters]);
+const REMOVED_IN_INFO: ReadonlySet<number> = new Set([
+    ID.title,
+    ID.dateUtc,
+    ID.segmentFilename,
+    ID.prevFilename,
+    ID.nextFilename,
+]);
 const VIDEO_TRACK = 1;
+const PLAYED_TRACKS: ReadonlySet<number> = new Set([VIDEO_TRACK, 2]);
 
 interface Element {
     id: number;
@@ -68,6 +92,7 @@ interface Size {
 }
 
 class Malformed extends Error {}
+class Refused extends Error {}
 
 const BROKEN = '動画として読めません（壊れているか、途中で切れています）';
 const fail = (code: 'unsupported' | 'undecodable', message: string): VideoScan => ({ ok: false, code, message });
@@ -83,45 +108,55 @@ function vintLength(first: number, maxLength: number): number {
     return length;
 }
 
-function readElement(bytes: Uint8Array, at: number, limit: number): Element {
-    const idLength = vintLength(bytes[at] ?? 0, 4);
-    if (at + idLength >= limit) throw new Malformed();
-    const id = Array.from({ length: idLength }, (_, n) => bytes[at + n] ?? 0).reduce((a, b) => a * 256 + b, 0);
-    const sizeAt = at + idLength;
-    const sizeLength = vintLength(bytes[sizeAt] ?? 0, 8);
-    if (sizeAt + sizeLength > limit) throw new Malformed();
-    const marker = 0x80 >> (sizeLength - 1);
-    const digits = [(bytes[sizeAt] ?? 0) & (marker - 1), ...bytes.subarray(sizeAt + 1, sizeAt + sizeLength)];
-    const unknown = digits[0] === marker - 1 && digits.slice(1).every((b) => b === 0xff);
-    const size = digits.reduce((a, b) => a * 256 + b, 0);
-    return { id, start: at, data: sizeAt + sizeLength, size: unknown ? null : size };
-}
+/** 1 回の検査で使う、数に上限のある要素の読み手 */
+function elementReader(bytes: Uint8Array) {
+    const spend = createBudget(WEBM_LIMITS.elements);
 
-/** 大きさの分かった子を [from, to) から順に読む（大きさの分からない子は認めない） */
-function readChildren(bytes: Uint8Array, from: number, to: number): Placed[] {
-    const out: Placed[] = [];
-    const cursor = { at: from };
-    while (cursor.at < to) {
-        const element = readElement(bytes, cursor.at, to);
-        if (element.size === null || element.size > to - element.data) throw new Malformed();
-        const end = element.data + element.size;
-        out.push({ ...element, end });
-        cursor.at = end;
-    }
-    return out;
-}
+    const read = (at: number, limit: number): Element => {
+        spend();
+        const idLength = vintLength(bytes[at] ?? 0, 4);
+        if (at + idLength >= limit) throw new Malformed();
+        const id = Array.from({ length: idLength }, (_, n) => bytes[at + n] ?? 0).reduce((a, b) => a * 256 + b, 0);
+        const sizeAt = at + idLength;
+        const sizeLength = vintLength(bytes[sizeAt] ?? 0, 8);
+        if (sizeAt + sizeLength > limit) throw new Malformed();
+        const marker = 0x80 >> (sizeLength - 1);
+        const digits = [(bytes[sizeAt] ?? 0) & (marker - 1), ...bytes.subarray(sizeAt + 1, sizeAt + sizeLength)];
+        const unknown = digits[0] === marker - 1 && digits.slice(1).every((b) => b === 0xff);
+        const size = digits.reduce((a, b) => a * 256 + b, 0);
+        return { id, start: at, data: sizeAt + sizeLength, size: unknown ? null : size };
+    };
 
-/** 大きさの分からない Cluster の終わり（Segment の直下の要素が出てきたところ・Segment の終わり） */
-function unknownClusterEnd(bytes: Uint8Array, from: number, to: number): number {
-    const cursor = { at: from };
-    while (cursor.at < to) {
-        const element = readElement(bytes, cursor.at, to);
-        if (SEGMENT_LEVEL.has(element.id) || element.id === ID.ebml || element.id === ID.segment) return cursor.at;
-        if (element.size === null || element.size > to - element.data) throw new Malformed();
-        cursor.at = element.data + element.size;
-    }
-    return to;
+    /** 大きさの分かった子を [from, to) から順に読む（大きさの分からない子は認めない） */
+    const children = (from: number, to: number): Placed[] => {
+        const out: Placed[] = [];
+        const cursor = { at: from };
+        while (cursor.at < to) {
+            if (out.length >= WEBM_LIMITS.children) throw new TooComplex();
+            const element = read(cursor.at, to);
+            if (element.size === null || element.size > to - element.data) throw new Malformed();
+            const end = element.data + element.size;
+            out.push({ ...element, end });
+            cursor.at = end;
+        }
+        return out;
+    };
+
+    /** 大きさの分からない Cluster の終わり（Segment の直下の要素が出てきたところ・Segment の終わり） */
+    const unknownClusterEnd = (from: number, to: number): number => {
+        const cursor = { at: from };
+        while (cursor.at < to) {
+            const element = read(cursor.at, to);
+            if (SEGMENT_LEVEL.has(element.id) || element.id === ID.ebml || element.id === ID.segment) return cursor.at;
+            if (element.size === null || element.size > to - element.data) throw new Malformed();
+            cursor.at = element.data + element.size;
+        }
+        return to;
+    };
+
+    return { read, children, unknownClusterEnd };
 }
+type ElementReader = ReturnType<typeof elementReader>;
 
 /** 長さ length（2 以上）の Void。大きさは収まる一番短い形で書く */
 export function voidHeader(length: number): Uint8Array {
@@ -132,91 +167,148 @@ export function voidHeader(length: number): Uint8Array {
     return Uint8Array.from([ID.void, (digits[0] ?? 0) | (0x80 >> (sizeLength - 1)), ...digits.slice(1)]);
 }
 
-const voidEdits = (element: Placed): ByteEdit[] => [
+const voidEdits = (element: { start: number; end: number }): ByteEdit[] => [
     zeroed(element.start, element.end - element.start),
     written(element.start, voidHeader(element.end - element.start)),
 ];
 
-const uintOf = (bytes: Uint8Array, element: Placed): number =>
-    Array.from(bytes.subarray(element.data, element.end)).reduce((a, b) => a * 256 + b, 0);
+/** 消す要素を、隣り合うものは 1 つの Void にまとめて消す（細工した小さな要素を並べられても、書き換えを増やさない） */
+function voidRuns(elements: readonly Placed[]): ByteEdit[] {
+    const runs = elements.reduce<Array<{ start: number; end: number }>>((merged, element) => {
+        const last = merged.at(-1);
+        if (last && last.end === element.start) last.end = element.end;
+        else merged.push({ start: element.start, end: element.end });
+        return merged;
+    }, []);
+    return runs.flatMap(voidEdits);
+}
 
-/** 子のうち消すもの（と、何か消すなら CRC-32）を Void にする */
-function voidChildren(bytes: Uint8Array, parent: Placed, removes: (child: Placed) => boolean): ByteEdit[] {
-    const kids = readChildren(bytes, parent.data, parent.end);
+/** 符号なし整数の要素（8 バイトを越える長さは EBML の決まりの外） */
+function uintOf(bytes: Uint8Array, element: Placed): number {
+    if (element.end - element.data > WEBM_LIMITS.uintBytes) throw new Malformed();
+    return Array.from(bytes.subarray(element.data, element.end)).reduce((a, b) => a * 256 + b, 0);
+}
+
+/** 子のうち消すものを Void にする。何か消すなら、親の CRC-32 も（合わなくなるので）Void にする */
+function voidChildren(kids: readonly Placed[], removes: (child: Placed) => boolean): ByteEdit[] {
     const removed = kids.filter(removes);
     if (removed.length === 0) return [];
     return [...removed, ...kids.filter((kid) => kid.id === ID.crc32)].flatMap(voidEdits);
 }
 
-const seekTargetsRemoved = (bytes: Uint8Array, seek: Placed): boolean =>
-    seek.id === ID.seek &&
-    readChildren(bytes, seek.data, seek.end).some(
-        (child) => child.id === ID.seekId && REMOVED.has(uintOf(bytes, child)),
-    );
-
-function videoSize(bytes: Uint8Array, tracks: Placed): Size | null {
-    for (const entry of readChildren(bytes, tracks.data, tracks.end)) {
-        if (entry.id !== ID.trackEntry) continue;
-        const fields = readChildren(bytes, entry.data, entry.end);
+/** Tracks: 映像・音声でないトラックがあれば断り、名前を消し、最初の映像の大きさを読む */
+function scanTracks(
+    bytes: Uint8Array,
+    reader: ElementReader,
+    tracks: Placed,
+): { edits: ByteEdit[]; size: Size | null } {
+    const entries = reader.children(tracks.data, tracks.end);
+    const scanned = entries.map((entry) => {
+        if (entry.id !== ID.trackEntry) return { edits: [], size: null };
+        const fields = reader.children(entry.data, entry.end);
         const type = fields.find((field) => field.id === ID.trackType);
-        const video = fields.find((field) => field.id === ID.video);
-        if (!type || uintOf(bytes, type) !== VIDEO_TRACK || !video) continue;
-        const dims = readChildren(bytes, video.data, video.end);
+        if (!type || !PLAYED_TRACKS.has(uintOf(bytes, type))) {
+            throw new Refused(
+                '字幕・位置情報などのトラック（映像・音声でないもの）が入った動画は使えません。映像と音声だけを書き出してから選んでください',
+            );
+        }
+        const edits = voidChildren(fields, (field) => field.id === ID.trackName);
+        const video = uintOf(bytes, type) === VIDEO_TRACK ? fields.find((field) => field.id === ID.video) : undefined;
+        if (!video) return { edits, size: null };
+        const dims = reader.children(video.data, video.end);
         const width = dims.find((field) => field.id === ID.pixelWidth);
         const height = dims.find((field) => field.id === ID.pixelHeight);
-        if (width && height && uintOf(bytes, width) > 0 && uintOf(bytes, height) > 0) {
-            return { width: uintOf(bytes, width), height: uintOf(bytes, height) };
-        }
-    }
-    return null;
+        const size = width && height ? { width: uintOf(bytes, width), height: uintOf(bytes, height) } : null;
+        return { edits, size: size && size.width > 0 && size.height > 0 ? size : null };
+    });
+    const inner = scanned.flatMap((entry) => entry.edits);
+    // TrackEntry の中を書き換えたら、Tracks の CRC-32 も合わなくなる
+    const outer = inner.length > 0 ? entries.filter((entry) => entry.id === ID.crc32).flatMap(voidEdits) : [];
+    return { edits: [...inner, ...outer], size: scanned.find((entry) => entry.size)?.size ?? null };
 }
 
+const seekTargetsRemoved = (bytes: Uint8Array, reader: ElementReader, seek: Placed): boolean =>
+    seek.id === ID.seek &&
+    reader
+        .children(seek.data, seek.end)
+        .some((child) => child.id === ID.seekId && child.end - child.data <= 4 && REMOVED.has(uintOf(bytes, child)));
+
 /** Segment の中を見て書き換えと映像の大きさを集める */
-function scanSegment(bytes: Uint8Array, from: number, to: number): { edits: ByteEdit[]; size: Size | null } {
-    const edits: ByteEdit[] = [];
-    const found: { size: Size | null } = { size: null };
+function scanSegment(
+    bytes: Uint8Array,
+    reader: ElementReader,
+    from: number,
+    to: number,
+): { edits: ByteEdit[]; size: Size | null } {
+    const found: { edits: ByteEdit[]; removed: Placed[]; size: Size | null; count: number } = {
+        edits: [],
+        removed: [],
+        size: null,
+        count: 0,
+    };
+    const add = (edits: readonly ByteEdit[]) => {
+        for (const edit of edits) found.edits.push(edit);
+    };
     const cursor = { at: from };
     while (cursor.at < to) {
-        const element = readElement(bytes, cursor.at, to);
+        found.count += 1;
+        if (found.count > WEBM_LIMITS.children) throw new TooComplex();
+        const element = reader.read(cursor.at, to);
         if (element.size === null && element.id !== ID.cluster) throw new Malformed();
         if (element.size !== null && element.size > to - element.data) throw new Malformed();
-        const end = element.size === null ? unknownClusterEnd(bytes, element.data, to) : element.data + element.size;
+        const end = element.size === null ? reader.unknownClusterEnd(element.data, to) : element.data + element.size;
         const placed: Placed = { ...element, end };
-        if (REMOVED.has(element.id)) edits.push(...voidEdits(placed));
+        if (REMOVED.has(element.id)) found.removed.push(placed);
         else if (element.id === ID.info) {
-            edits.push(...voidChildren(bytes, placed, (child) => REMOVED_IN_INFO.has(child.id)));
+            add(voidChildren(reader.children(placed.data, placed.end), (child) => REMOVED_IN_INFO.has(child.id)));
         } else if (element.id === ID.seekHead) {
-            edits.push(...voidChildren(bytes, placed, (child) => seekTargetsRemoved(bytes, child)));
-        } else if (element.id === ID.tracks && !found.size) found.size = videoSize(bytes, placed);
+            add(
+                voidChildren(reader.children(placed.data, placed.end), (child) =>
+                    seekTargetsRemoved(bytes, reader, child),
+                ),
+            );
+        } else if (element.id === ID.tracks) {
+            const tracks = scanTracks(bytes, reader, placed);
+            add(tracks.edits);
+            found.size = found.size ?? tracks.size;
+        }
         cursor.at = end;
     }
-    return { edits, size: found.size };
+    add(voidRuns(found.removed));
+    return { edits: found.edits, size: found.size };
 }
 
 /** WebM を確かめて、映像の大きさと、メタデータを消す書き換えを返す（先頭が EBML の頭であること）。 */
 export function scanWebm(bytes: Uint8Array): VideoScan {
     try {
-        const header = readElement(bytes, 0, bytes.length);
+        const reader = elementReader(bytes);
+        const header = reader.read(0, bytes.length);
         if (header.id !== ID.ebml || header.size === null || header.size > bytes.length - header.data) {
             return fail('undecodable', BROKEN);
         }
         const headerEnd = header.data + header.size;
-        const docType = readChildren(bytes, header.data, headerEnd).find((child) => child.id === ID.docType);
-        const kind = docType ? ascii(bytes, docType.data, docType.end - docType.data).replace(/\0+$/, '') : '';
-        if (kind !== 'webm') {
+        const docType = reader.children(header.data, headerEnd).find((child) => child.id === ID.docType);
+        const kind = docType ? ascii(bytes, docType.data, Math.min(docType.end - docType.data, 64)) : '';
+        if (kind.replace(/\0+$/, '') !== 'webm') {
             return fail('unsupported', 'MKV（Matroska）は使えません。WebM か MP4 に書き出してから選んでください');
         }
 
-        const edits: ByteEdit[] = [];
-        const found: { size: Size | null; segments: number } = { size: null, segments: 0 };
+        const found: { edits: ByteEdit[]; size: Size | null; count: number; segments: number } = {
+            edits: [],
+            size: null,
+            count: 0,
+            segments: 0,
+        };
         const cursor = { at: headerEnd };
         while (cursor.at < bytes.length) {
-            const element = readElement(bytes, cursor.at, bytes.length);
+            found.count += 1;
+            if (found.count > WEBM_LIMITS.children) throw new TooComplex();
+            const element = reader.read(cursor.at, bytes.length);
             const end = element.size === null ? bytes.length : element.data + element.size;
             if (end > bytes.length) throw new Malformed();
             if (element.id === ID.segment) {
-                const segment = scanSegment(bytes, element.data, end);
-                edits.push(...segment.edits);
+                const segment = scanSegment(bytes, reader, element.data, end);
+                for (const edit of segment.edits) found.edits.push(edit);
                 found.size = found.size ?? segment.size;
                 found.segments += 1;
             } else if (element.id !== ID.void || element.size === null) throw new Malformed();
@@ -224,9 +316,13 @@ export function scanWebm(bytes: Uint8Array): VideoScan {
         }
         if (found.segments === 0) return fail('undecodable', BROKEN);
         if (!found.size) return fail('unsupported', '映像の入った MP4・WebM の動画を選んでください');
-        return { ok: true, ...found.size, edits };
+        if (found.size.width > WEBM_LIMITS.edge || found.size.height > WEBM_LIMITS.edge) {
+            return fail('unsupported', `動画の幅・高さは ${WEBM_LIMITS.edge} までです`);
+        }
+        return { ok: true, ...found.size, edits: mergeZeros(found.edits) };
     } catch (error) {
-        if (error instanceof Malformed) return fail('undecodable', BROKEN);
+        if (error instanceof Refused) return fail('unsupported', error.message);
+        if (error instanceof Malformed || error instanceof TooComplex) return fail('undecodable', BROKEN);
         throw error;
     }
 }
