@@ -40,6 +40,26 @@ function createWorkerRealm() {
             scope.BroadcastChannel = function BroadcastChannel() {};
             scope.Function = Function;
             scope.eval = eval;
+            // GPU の名前を返す偽の WebGL（WebGL2 も同じ形で、プロトタイプは別）
+            const makeWebGl = (label) => {
+                function Context() {}
+                Context.prototype.getExtension = function getExtension(name) {
+                    calls.push(label + ':ext:' + name);
+                    return { name };
+                };
+                Context.prototype.getSupportedExtensions = function getSupportedExtensions() {
+                    return ['OES_texture_float', 'WEBGL_debug_renderer_info', 'webgl_debug_shaders'];
+                };
+                Context.prototype.getParameter = function getParameter(pname) {
+                    if (pname === 0x9245) return 'NVIDIA Corporation';
+                    if (pname === 0x9246) return 'NVIDIA GeForce RTX 4090';
+                    if (pname === 0x1f01) return 'ANGLE (NVIDIA GeForce RTX 4090)';
+                    return 'param:' + pname;
+                };
+                return Context;
+            };
+            scope.WebGLRenderingContext = makeWebGl('gl1');
+            scope.WebGL2RenderingContext = makeWebGl('gl2');
             const functionPrototypes = [
                 Object.getPrototypeOf(function () {}),
                 Object.getPrototypeOf(async function () {}),
@@ -164,12 +184,82 @@ describe('lockdownGlobalScope', () => {
     });
 });
 
+describe('lockdownGlobalScope: WebGL から端末を見分けさせない', () => {
+    type FakeGl = Record<string, (...args: unknown[]) => unknown>;
+    const contexts = (realm: ReturnType<typeof createWorkerRealm>): FakeGl[] =>
+        ['WebGLRenderingContext', 'WebGL2RenderingContext'].map((name) => {
+            const Context = realm.scope[name] as new () => FakeGl;
+            return new Context();
+        });
+
+    it('GPU の名前の拡張は、大文字小文字や toString を持つオブジェクトでも取れない', () => {
+        const realm = createWorkerRealm();
+        lockdown(realm);
+        for (const gl of contexts(realm)) {
+            expect(gl.getExtension?.('WEBGL_debug_renderer_info')).toBeNull();
+            expect(gl.getExtension?.('webgl_DEBUG_renderer_INFO')).toBeNull();
+            expect(gl.getExtension?.('WEBGL_debug_shaders')).toBeNull();
+            expect(gl.getExtension?.(realm.run(`({ toString: () => 'WEBGL_debug_renderer_info' })`))).toBeNull();
+        }
+        expect(realm.calls).toEqual([]);
+    });
+
+    it('ほかの拡張はそのまま渡す（描くのに要るものは削らない）', () => {
+        const realm = createWorkerRealm();
+        lockdown(realm);
+        const [gl] = contexts(realm);
+        expect(gl?.getExtension?.('OES_texture_float')).toEqual({ name: 'OES_texture_float' });
+        expect(gl?.getSupportedExtensions?.()).toEqual(['OES_texture_float']);
+    });
+
+    it('GPU の名前の定数は数値で直接引いても、2^32 足しても、文字列でも null', () => {
+        const realm = createWorkerRealm();
+        lockdown(realm);
+        for (const gl of contexts(realm)) {
+            expect(gl.getParameter?.(0x9245)).toBeNull();
+            expect(gl.getParameter?.(0x9246)).toBeNull();
+            expect(gl.getParameter?.(0x9246 + 2 ** 32)).toBeNull();
+            expect(gl.getParameter?.('37446')).toBeNull();
+            expect(gl.getParameter?.(0x1f01)).toBe('WebKit WebGL');
+            expect(gl.getParameter?.(0x0d33)).toBe('param:3379');
+        }
+    });
+
+    it('差し替えたメソッドは書き戻せない', () => {
+        const realm = createWorkerRealm();
+        lockdown(realm);
+        const prototype = (realm.scope.WebGLRenderingContext as { prototype: object }).prototype;
+        expect(Reflect.set(prototype, 'getParameter', () => 'leak')).toBe(false);
+        expect(Reflect.defineProperty(prototype, 'getExtension', { value: () => 'leak' })).toBe(false);
+        const [gl] = contexts(realm);
+        expect(gl?.getParameter?.(0x9246)).toBeNull();
+        expect(gl?.getExtension?.('WEBGL_debug_renderer_info')).toBeNull();
+    });
+
+    it('WebGL の無い Worker でも封鎖は通る', () => {
+        const realm = createWorkerRealm();
+        delete realm.scope.WebGLRenderingContext;
+        delete realm.scope.WebGL2RenderingContext;
+        lockdown(realm);
+        expect(findLockdownLeaks(realm.scope, realm.functionPrototypes)).toEqual([]);
+    });
+});
+
 describe('findLockdownLeaks', () => {
     it('封鎖前の入口を列挙し、封鎖後は空になる', () => {
         const realm = createWorkerRealm();
         const before = findLockdownLeaks(realm.scope, realm.functionPrototypes);
         expect(before).toEqual(
-            expect.arrayContaining(['fetch', 'caches', 'navigator', 'XMLHttpRequest', 'constructor#0', 'eval']),
+            expect.arrayContaining([
+                'fetch',
+                'caches',
+                'navigator',
+                'XMLHttpRequest',
+                'constructor#0',
+                'eval',
+                'webgl:getExtension',
+                'webgl:getParameter',
+            ]),
         );
 
         lockdown(realm);

@@ -42,11 +42,14 @@ export function createHostRequests(): HostRequests {
     };
 }
 
-/** RPC の戻り値のうち、コピーせずに Worker へ移せるバイト列。 */
+/** RPC の戻り値のうち、コピーせずに Worker へ移すもの（バイト列と、描く面の OffscreenCanvas）。 */
 export function transferablesOf(value: unknown): Transferable[] {
     if (value instanceof ArrayBuffer) return [value];
-    if (typeof value === 'object' && value !== null && 'body' in value && value.body instanceof ArrayBuffer) {
-        return [value.body];
+    if (typeof value !== 'object' || value === null) return [];
+    if ('body' in value && value.body instanceof ArrayBuffer) return [value.body];
+    // OffscreenCanvas は複製できず、移さないと postMessage が DataCloneError で失敗する
+    if ('canvas' in value && typeof OffscreenCanvas !== 'undefined' && value.canvas instanceof OffscreenCanvas) {
+        return [value.canvas];
     }
     return [];
 }

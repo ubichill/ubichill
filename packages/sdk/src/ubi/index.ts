@@ -35,6 +35,8 @@ import type { RuntimeModule } from './runtime';
 import { createRuntimeModule } from './runtime';
 import type { StateModule } from './state';
 import { createStateModule } from './state';
+import type { SurfaceModule } from './surface';
+import { createSurfaceModule } from './surface';
 import type { OmitId, RpcOptions, UiRenderCostStat } from './types';
 import type { UiModule } from './ui';
 import { createUiModule } from './ui';
@@ -53,6 +55,8 @@ export type Ui = Omit<UiModule, `_${string}`>;
 export type Player = Omit<PlayerModule, `_${string}`>;
 /** `Ubi.state` の公開面（バインディング列挙 `_*` を含まない）。 */
 export type State = Omit<StateModule, `_${string}`>;
+/** `Ubi.surface` の公開面（Host からの状態・入力を受ける `_*` を含まない）。 */
+export type Surfaces = Omit<SurfaceModule, `_${string}`>;
 
 /**
  * mod 開発者に見せる `Ubi` グローバルの型。
@@ -61,10 +65,11 @@ export type State = Omit<StateModule, `_${string}`>;
  * 内部ライフサイクル（`_dispatchEvent` 等）やモジュール内部メソッド（`_`接頭）を
  * 触れないよう、この公開型のみを `import('@ubichill/sdk').Ubi` で参照する。
  */
-export type Ubi = Omit<UbiSDK, `_${string}` | 'ui' | 'player' | 'state'> & {
+export type Ubi = Omit<UbiSDK, `_${string}` | 'ui' | 'player' | 'state' | 'surface'> & {
     readonly ui: Ui;
     readonly player: Player;
     readonly state: State;
+    readonly surface: Surfaces;
 };
 
 /**
@@ -97,6 +102,7 @@ type PendingRequest = {
  *   Ubi.ui.*        — UI render / toast
  *   Ubi.media.*     — メディア再生 (video / audio / HLS)
  *   Ubi.canvas.*    — canvas 描画
+ *   Ubi.surface.*   — Component の箱に描く面（OffscreenCanvas。2D・WebGL）
  *   Ubi.player.*    — プレイヤー情報 (others / scroll / syncCursor)
  *   Ubi.asset.*     — 同梱アセット・WASM（integrity 照合つき）
  *   Ubi.runtime.*   — 実行環境の能力判定（WASM の機能・Host の版）
@@ -158,6 +164,8 @@ export class UbiSDK {
     public readonly media: MediaModule;
     /** 共有キャンバス描画。`frame` で描画フレーム、`commitStroke` でストローク確定。 */
     public readonly canvas: CanvasModule;
+    /** Component の箱に描く面。`open()` で OffscreenCanvas を受け取り、`onFrame` で毎フレーム描く。 */
+    public readonly surface: SurfaceModule;
     /** プレイヤー情報。`others`/`all` で参加者、`scroll` でスクロール位置、`syncCursor` でカーソル同期。 */
     public readonly player: PlayerModule;
     /** エンティティ操作。`Ubi.entity()` で自身、`Ubi.entity(id)` で他を参照し、`query`/`get`/`spawn` で操作する。 */
@@ -229,6 +237,17 @@ export class UbiSDK {
             webAssembly: globalThis.WebAssembly,
             sharedArrayBuffer: (globalThis as { SharedArrayBuffer?: unknown }).SharedArrayBuffer,
             crossOriginIsolated: (globalThis as { crossOriginIsolated?: boolean }).crossOriginIsolated,
+        });
+        const frameScope = globalThis as {
+            requestAnimationFrame?: (callback: (now: number) => void) => number;
+            cancelAnimationFrame?: (handle: number) => void;
+        };
+        this.surface = createSurfaceModule({
+            rpc,
+            supported: () => this.runtime.supports('surface'),
+            requestAnimationFrame: frameScope.requestAnimationFrame?.bind(globalThis),
+            cancelAnimationFrame: frameScope.cancelAnimationFrame?.bind(globalThis),
+            log: (message) => this.log(message, 'error'),
         });
         this.entity = createEntityModule(
             this._world,
@@ -427,6 +446,7 @@ export class UbiSDK {
                     this._pendingStateFlushes.clear();
                     this.ui._flushUiRenderQueue();
                 }
+                this.surface._handleHostTick(performance.now());
                 break;
             }
             case 'EVT_PLAYER_JOINED': {
@@ -532,6 +552,10 @@ export class UbiSDK {
                     } else if (inputEvent.type === 'MOUSE_MOVE') {
                         const d = inputEvent.data as { viewportX: number; viewportY: number };
                         this.player._handleMouseMoveInput(d.viewportX, d.viewportY, now);
+                        this.surface._handlePointer(d.viewportX, d.viewportY);
+                    } else if (inputEvent.type === 'MOUSE_DOWN') {
+                        // タッチは押したときに初めて位置が分かる
+                        this.surface._handlePointer(inputEvent.data.viewportX, inputEvent.data.viewportY);
                     }
                     this._pendingWorkerEvents.push({
                         type: toEcsInputType(inputEvent.type),
@@ -571,6 +595,9 @@ export class UbiSDK {
                     payload: event.payload,
                     timestamp: Date.now(),
                 });
+                break;
+            case 'EVT_SURFACE_STATE':
+                this.surface._handleState(event.payload);
                 break;
             case 'EVT_MEDIA_STATE':
                 this.media._handleState(event.payload);

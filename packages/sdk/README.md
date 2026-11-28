@@ -46,6 +46,7 @@ export default function Counter() {
 | `Ubi.ui` | VNode描画（`render`）・トースト通知（`showToast`） |
 | `Ubi.grip` | 「掴む/離す」操作の宣言的ライフサイクル（ドラッグ系UIに使う） |
 | `Ubi.canvas` | 共有キャンバス描画（`frame`/`commitStroke`/`replaceStrokes`） |
+| `Ubi.surface` | 自分の箱に描く面（`open` で OffscreenCanvas。2D・WebGL。`onFrame` で毎フレーム描く） |
 | `Ubi.player` | 参加者情報・スクロール位置・カーソル同期 |
 | `Ubi.media` | 動画/音声/HLSの読み込みと再生制御 |
 | `Ubi.asset` | 同梱アセット（`assets/`）の読み込みと WASM のコンパイル。Host が manifest の integrity と照合して渡す |

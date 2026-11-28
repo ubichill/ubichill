@@ -18,7 +18,7 @@ import {
     UbiErrorCode,
 } from '@ubichill/shared';
 import { abortedFetchResult } from './fetchHandler';
-import type { HostHandlers } from './types';
+import type { HostHandlers, HostSurfaceContext } from './types';
 
 /** RPC タイムアウトを型で判別するための専用エラー（文字列マッチをやめるため）。 */
 export class RpcTimeoutError extends Error {
@@ -128,6 +128,8 @@ export interface CommandContext<TPayloadMap extends Record<string, unknown> = Re
     abortRequest(id: string): void;
     /** mod に同梱したアセットを integrity 照合のうえ読む。 */
     loadAsset(path: string, signal: AbortSignal): Promise<ArrayBuffer>;
+    /** 描く面を開く権利を取る（1 つの Worker に 1 つ。2 回目は UbiError）。 */
+    claimSurface(): HostSurfaceContext;
 }
 
 /** promise と signal の abort のうち先に来た方で決着させる（ハンドラが signal を見なくても待ち続けない）。 */
@@ -272,6 +274,12 @@ export async function dispatchCommand<TPayloadMap extends Record<string, unknown
         case CommandType.CANVAS_REPLACE_STROKES:
             handlers.onCanvasReplaceStrokes?.(command.payload.targetId, command.payload.strokes);
             return undefined;
+        case CommandType.SURFACE_OPEN: {
+            if (!handlers.onSurfaceOpen) {
+                throw new UbiError(UbiErrorCode.UNSUPPORTED_FEATURE, 'この Host は描く面に対応していません');
+            }
+            return handlers.onSurfaceOpen(ctx.claimSurface());
+        }
         case CommandType.MEDIA_LOAD: {
             const options =
                 command.payload.source && command.payload.loadId

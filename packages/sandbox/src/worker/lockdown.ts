@@ -40,6 +40,28 @@ export const BLOCKED_GLOBALS = [
 
 const TIMER_GLOBALS = ['setTimeout', 'setInterval'] as const;
 
+/**
+ * 端末（GPU とドライバ）を見分けられる WebGL の拡張。描くのに要らないので、Worker からは無いことにする。
+ * `WEBGL_debug_shaders` は変換後のシェーダーから描画の裏側（D3D・Metal など）が分かる。
+ */
+export const CONCEALED_WEBGL_EXTENSIONS = ['WEBGL_debug_renderer_info', 'WEBGL_debug_shaders'] as const;
+
+/** 拡張が無くても数値で直接引ける、GPU の名前の定数（UNMASKED_VENDOR_WEBGL / UNMASKED_RENDERER_WEBGL）。 */
+const UNMASKED_PARAMETERS = new Set([0x9245, 0x9246]);
+/**
+ * VENDOR / RENDERER。Chrome・Safari は既に一般的な値を返すが、ブラウザによっては実際の名前に近い値を返すので、
+ * どこでも同じ値にそろえる（Chrome の値）。
+ */
+const GENERIC_PARAMETERS = new Map<number, string>([
+    [0x1f00, 'WebKit'],
+    [0x1f01, 'WebKit WebGL'],
+]);
+const WEBGL_CONTEXTS = ['WebGLRenderingContext', 'WebGL2RenderingContext'] as const;
+const WEBGL_GUARDED_METHODS = ['getExtension', 'getSupportedExtensions', 'getParameter'] as const;
+const concealedExtensions = new Set(CONCEALED_WEBGL_EXTENSIONS.map((name) => name.toLowerCase()));
+/** 差し替えた WebGL のメソッド。封鎖が効いているかをここで確かめる。 */
+const gpuGuards = new WeakSet<object>();
+
 export const CODEGEN_FORBIDDEN_MESSAGE =
     '[Sandbox] 文字列からのコード生成は禁止されています。動的なコードは WASM 上の VM で実行してください。';
 
@@ -92,6 +114,45 @@ function guardTimer(scope: object, original: (...args: unknown[]) => unknown) {
     };
 }
 
+type Method = (this: unknown, ...args: unknown[]) => unknown;
+
+/** WebGL の引数の GLenum と同じ変換（WebIDL の unsigned long）。`0x9246 + 2 ** 32` のような値で抜けさせない。 */
+const toGlEnum = (value: unknown): number => Number(value) >>> 0;
+
+function guardWebGlMethod(key: (typeof WEBGL_GUARDED_METHODS)[number], original: Method): Method {
+    const guarded: Method =
+        key === 'getExtension'
+            ? function getExtension(this: unknown, name: unknown) {
+                  // 元の関数も文字列に直すので、toString を持つオブジェクトで判定をすり抜けさせない
+                  const text = String(name);
+                  return concealedExtensions.has(text.toLowerCase()) ? null : original.call(this, text);
+              }
+            : key === 'getSupportedExtensions'
+              ? function getSupportedExtensions(this: unknown) {
+                    const list = original.call(this);
+                    return Array.isArray(list)
+                        ? list.filter((name) => !concealedExtensions.has(String(name).toLowerCase()))
+                        : list;
+                }
+              : function getParameter(this: unknown, pname: unknown) {
+                    const value = toGlEnum(pname);
+                    if (UNMASKED_PARAMETERS.has(value)) return null;
+                    const generic = GENERIC_PARAMETERS.get(value);
+                    return generic !== undefined ? generic : original.call(this, value);
+                };
+    gpuGuards.add(guarded);
+    return guarded;
+}
+
+/** WebGL のコンテキストのプロトタイプ（Worker に WebGL が無ければ空）。 */
+function webGlPrototypes(scope: object): object[] {
+    return WEBGL_CONTEXTS.flatMap((name) => {
+        const ctor = (scope as Record<string, unknown>)[name];
+        const prototype = typeof ctor === 'function' ? (ctor as { prototype?: unknown }).prototype : undefined;
+        return typeof prototype === 'object' && prototype !== null ? [prototype] : [];
+    });
+}
+
 /** チェーン上で `key` を自前で持つ段すべてに `valueFor(level)` を定義する。 */
 function replaceAlongChain(scope: object, key: string, valueFor: (level: object) => unknown): void {
     for (const level of prototypeChain(scope)) {
@@ -116,6 +177,15 @@ export function lockdownGlobalScope(scope: object, options: LockdownOptions): vo
         if (typeof original !== 'function') continue;
         const guarded = guardTimer(scope, original as (...args: unknown[]) => unknown);
         replaceAlongChain(scope, key, () => guarded);
+    }
+
+    for (const prototype of webGlPrototypes(scope)) {
+        for (const key of WEBGL_GUARDED_METHODS) {
+            replaceAlongChain(prototype, key, (level) => {
+                const original = Object.getOwnPropertyDescriptor(level, key)?.value;
+                return typeof original === 'function' ? guardWebGlMethod(key, original as Method) : undefined;
+            });
+        }
     }
 
     const [functionPrototype] = options.functionPrototypes;
@@ -145,7 +215,14 @@ export function findLockdownLeaks(scope: object, functionPrototypes: FunctionPro
     const leakedCodegen = (['eval', 'Function'] as const).filter((key) =>
         chain.some((level) => hasOwn(level, key) && !isCodegenStub(Object.getOwnPropertyDescriptor(level, key)?.value)),
     );
-    return [...leakedGlobals, ...leakedConstructors, ...leakedCodegen];
+    const leakedGpu = webGlPrototypes(scope).flatMap((prototype) =>
+        WEBGL_GUARDED_METHODS.filter((key) =>
+            prototypeChain(prototype).some(
+                (level) => hasOwn(level, key) && !gpuGuards.has(Object.getOwnPropertyDescriptor(level, key)?.value),
+            ),
+        ).map((key) => `webgl:${key}`),
+    );
+    return [...leakedGlobals, ...leakedConstructors, ...leakedCodegen, ...leakedGpu];
 }
 
 function isCodegenStub(fn: unknown): boolean {

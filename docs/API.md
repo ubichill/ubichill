@@ -77,6 +77,11 @@ Ubi.canvas.frame(targetId, { activeStroke, cursor })
 Ubi.canvas.commitStroke(targetId, strokeData)
 Ubi.canvas.replaceStrokes(targetId, strokes)   // 永続レイヤーを消してこの順で描き直す（順番を正すとき）
 
+// ──── 描く面（自分の箱に 2D・WebGL で描く。下の「Ubi.surface」）──
+const surface = await Ubi.surface.open()        // OffscreenCanvas を受け取る（1 Component に 1 つ）
+surface.onFrame((frame) => {...})              // 毎フレーム（Worker の中で回る）。返り値で外す
+surface.requestFrame()                         // 止まった 1 枚を描き直してほしいとき
+
 // ──── プレイヤー (presence) ──────────────────────────────
 Ubi.player.others() / .all() / .scroll() / .syncCursor({ throttleMs })
 
@@ -105,7 +110,7 @@ await Ubi.entity.spawn(entity)                     // 親を明示指定して�
 await Ubi.asset.bytes(path, { signal? })           // assets/ のファイル（manifest の integrity と照合済み）
 await Ubi.asset.text(path)                         // UTF-8 として読む
 await Ubi.asset.wasm(path)                         // WebAssembly.Module（同じパスは 1 回だけコンパイル）
-Ubi.runtime.supports(feature)                      // 'wasm' | 'wasm:simd' | 'wasm:exceptions' | 'wasm:threads' | 'wasm:jspi' | 'fetch:binary' | 'asset' | 'identity' | 'event:ref' | 'media:surface' | 'canvas:erase'
+Ubi.runtime.supports(feature)                      // 'wasm' | 'wasm:simd' | 'wasm:exceptions' | 'wasm:threads' | 'wasm:jspi' | 'fetch:binary' | 'asset' | 'identity' | 'event:ref' | 'media:surface' | 'canvas:erase' | 'surface'
 Ubi.runtime.require(feature)                       // 使えなければ UNSUPPORTED_FEATURE の UbiError
 await Ubi.identity.token(audience, { signal? })    // 外部サービスへの身元証明（短命の JWT）。→ SERVICE_TOKEN.md
 
@@ -320,6 +325,34 @@ Esc で何かを閉じる mod は、ランチパッドも同時に開くこと�
 | type 文字列 | payload (data) | 由来 |
 |---|---|---|
 | `<custom>` (broadcast で指定した type) | 指定した payload (envelope `{ userId, data }` は自動 unwrap) | `Ubi.event.broadcast` (cross-user) |
+
+---
+
+## Ubi.surface — 描く面
+
+Component の箱に Host が `<canvas>` を置き、`transferControlToOffscreen()` した `OffscreenCanvas` を Worker に渡す。
+2D・WebGL・WebGL2 のどれでも描ける（three.js も Worker でそのまま動く）。DOM は渡さない。権限は `surface:draw`（safe）。
+
+```ts
+const surface = await Ubi.surface.open();
+const gl = surface.canvas.getContext('webgl2');
+surface.onFrame((frame) => {
+    gl.viewport(0, 0, frame.width, frame.height);
+    // frame.elapsedMs / frame.deltaMs: 動いていた時間（止まっている間は進まない）
+    // frame.pointer: 面の CSS px でのカーソル（{ x, y, inside } か null）。画素なら × frame.pixelRatio
+    // frame.still: 動きを減らす設定で、止まった 1 枚を描いている（時間・カーソルで動かさない）
+});
+```
+
+| Host が決めること | 中身 |
+| --- | --- |
+| 大きさ | 箱の大きさ × devicePixelRatio。比は 2 まで、画素数は 4K 相当（3840×2160）まで、1 辺は 8192 まで。変わると SDK が `canvas.width/height` を合わせてから `onFrame` を呼ぶ（WebGL は `gl.viewport` を `frame.width/height` に合わせる） |
+| 止める合図 | タブが裏・面が画面の外なら `paused`（呼ばない）。「動きを減らす」（既定は OS の `prefers-reduced-motion`）なら `still`（大きさが変わったときと `requestFrame()` のときだけ 1 枚描く）。それ以外は `running`（毎フレーム） |
+| カーソル | Host の入力（ビューポートの座標）を、画面上の面の位置で面の座標に直す。面はポインタを受けないので、ワールドの後ろに置いても読める。回転した箱は考えない |
+
+- 毎フレームの描画は Worker の中で回す（`requestAnimationFrame`。Worker に無い環境では Host の tick で回す）。Host には何も送らない。
+- 古い Host（プロトコル v7 以前）・OffscreenCanvas の無いブラウザでは `open()` が `UNSUPPORTED_FEATURE` で失敗する（`Ubi.runtime.supports('surface')` で先に確かめられる）。
+- WebGL から GPU の名前を読む拡張（`WEBGL_debug_renderer_info`・`WEBGL_debug_shaders`）は無いことになっていて、`RENDERER` などは一般的な値を返す（[MOD_RUNTIME.md](./MOD_RUNTIME.md)）。
 
 ---
 
