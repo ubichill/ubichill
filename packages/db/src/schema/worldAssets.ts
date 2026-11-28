@@ -22,7 +22,8 @@ export const worldAssets = pgTable(
         hash: text('hash').notNull(),
         bytes: bytea('bytes').notNull(),
         byteSize: integer('byte_size').notNull(),
-        contentType: text('content_type').$type<WorldAssetContentType>().notNull(),
+        /** 既定値は、0051 を当てた後もローリング更新の間は古い pod が列を書かずに足すため（次の版で外す） */
+        contentType: text('content_type').$type<WorldAssetContentType>().notNull().default('image/webp'),
         /** コマが 2 つ以上ある画像 */
         animated: boolean('animated').notNull().default(false),
         width: integer('width').notNull(),
