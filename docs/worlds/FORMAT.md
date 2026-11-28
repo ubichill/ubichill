@@ -28,8 +28,10 @@ spec:
     max: 20                 # 上限人数
   environment:              # 任意
     backgroundColor: "#F0F8FF"   # HEX
-    backgroundImage: https://.../bg.webp  # 任意（http(s) の URL）。ワールドといっしょに動く
+    backgroundImage: https://.../bg.webp  # 任意（http(s) の URL）
     backgroundImageFit: cover # 任意。cover（既定・広さいっぱいに広げる）か tile（元の大きさで並べる）
+    backgroundVideo: https://.../bg.mp4   # 任意（http(s) の URL）。音なしでくり返す。画像より手前
+    backgroundParallax: 1     # 任意（0〜1）。背景がスクロールで動く速さ。1（既定）はワールドといっしょ、0 は画面に固定
     worldSize: { width: 2000, height: 1500 }
   initialEntities: []       # 後述（既定 []）
 ```
@@ -47,6 +49,8 @@ spec:
 - **Entity**：`id`＋`transform`＋`components[]` を持つ「箱」。`children[]` で入れ子。id はツリー全体で一意。
 - **`name`**（任意）：表示名（50 文字まで、日本語も可）。エディタのヒエラルキーや枠に出すだけで、参照（`entityRef`・`core:warp` の行き先など）は `id` で行う。省略は `id` を出す。
 - **Component**：`type: "<modId>:<componentName>"`（例 `pen:tray`）で振る舞いを配布。1 Entity に複数可。`data` は Component ごとの初期値。
+- **`overlay`**（Component ごと・任意）：画面に固定して描く。角（`top-left` など）はその角からの距離、`fill` は画面全体の HUD、`backdrop` はワールドの後ろの画面全体（奥の層。背景を描く mod に使う。ポインタは受けない）。
+- **`parallax`**（Component ごと・任意、0〜3）：スクロールで動く速さ。1（既定）はワールドと同じ、1 より小さいと奥（遠い山など）、大きいと手前。見た目だけで、当たり判定（collider・spawn・warp の場所）は `transform` のまま。設定の「ワールドの動き」で動きを減らした人には 1 として描く。
 - **`visible`**（任意）：`false` なら部屋に入った時点で見えない（子も）。描かず、押せず、当たり判定もしない（mod の Worker は動き続ける）。`core:switch` で部屋の全員の画面で切り替わる。省略は見える。
 - **`prefab`**（任意）：package のプレハブを配置したときに作る親 Entity（子にプレハブの Entity 一式を持つ）の出典（`PrefabLink`）。
   `{ modId, name, version, manifestIntegrity, baseUrl?, author?, entityIds }`。`entityIds` はプレハブ内の Entity id → 配置した id の対応。
@@ -93,7 +97,7 @@ Host が持つ Component。mod を読み込まずに使え、`dependencies` に�
 | `core:collider` | 当たり判定の形 | `shape: rect`（`size: { w, h }` か `entity`）または `shape: circle`（`radius`）。`offset`・`isTrigger`・`layer`・`mask` |
 | `core:media` | 動画を描く場所（Unity の MeshRenderer に当たる）。何を再生するかは、参照フィールドでこの Entity を指した mod が決める。1 つの面を指せる出力は 1 つだけ（2 つ以上が指す・1 Entity に 2 つ置くと何も描かない）。描けるのはワールド定義に置いた Component の出力だけ（部屋の中で作られた Component は数えない） | `fit: contain`（既定・全体を見せる）か `cover`（枠を埋める） |
 | `core:ui` | Entity の大きさの四角（FigJam の図形と同じ考え方）。テキストを入れられ、ボタンにすると押したときに同じ Entity のスクリプト（`core:warp`・`core:switch`・`core:portal`）を動かす | `text`（2,000 文字まで）・`size`・`color`・`align`（既定 `center`）・`bold`。`fill`・`border`: `#RRGGBB` か `transparent`（既定）。`borderWidth`: px（0〜20、既定 2）。`radius`: 角丸の px（0〜1000、既定 0）。`button`: 押せるようにする（既定 false）。`markup`: HTML 風の文字列（2 万文字まで。書くとテキストの代わりに描く。上級者向け）。書いていない項目は描かない（塗りなし・枠なし） |
-| `core:image` | 画像（絵・写真・看板の絵）。大きさは `transform` の `w`・`h` | `src`: http(s) の URL（エディタの「画像を上げる」でこのサーバーに置ける）。`fit`: `contain`（既定）・`cover`・`fill`。`alt`: 説明（200 文字まで） |
+| `core:image` | 画像（絵・写真・看板の絵）。大きさは `transform` の `w`・`h` | `src`: http(s) の URL（エディタの「アップロード」でこのサーバーに置ける）。`fit`: `contain`（既定）・`cover`・`fill`。`alt`: 説明（200 文字まで）。`motion`: `none`（既定）・`sway`（ゆれる）・`float`（ふわふわ）・`breathe`（呼吸）・`flicker`（ゆらめき）。動きを減らした人には止まって見える |
 | `core:text` | 文字（看板・案内）。改行はそのまま出す | `text`（2,000 文字まで）。`size`: px（8〜200、既定 24）。`color`: `#RRGGBB`。`background`: `#RRGGBB` か `transparent`（既定）。`align`: `left`・`center`・`right`。`bold` |
 | `core:portal` | 押すと、ほかのワールドのパブリックの部屋へ移るポータル（確かめてから今の部屋を出る。人のいちばん多い部屋に入り、無ければ作る。行き先がプライベートのワールドなら鍵を出して押せない）。行き先のワールドのサムネイルを丸い窓に出し、上に名前を出す（Ubichill の画面とエディタだけ。world.html では印だけ） | `world`: 行き先（`@ID/名前`・このサーバーのワールドの ID・ワールドの http(s) URL）。`label`: ポータルの名前（60 文字まで。空なら行き先のワールドの名前、引けなければ「ポータル」） |
 | `core:warp` | 押すと、行き先の Entity が画面の中心に来るようにスクロールする（ワールドの中で見る場所を変えるだけ。本人の画面だけ） | `target`: 行き先の Entity の id（空なら押せない）。`label`: ボタンの名前（60 文字まで。空なら「ワープ」） |
@@ -104,7 +108,7 @@ Host が持つ Component。mod を読み込まずに使え、`dependencies` に�
 
 部屋にいる人がランチパッドから開くポータル（行き先が部屋。data は `room`・`expiresAt`・`ownerName`）も `core:portal` だが、インスタンスが作るもので、ワールドには書かない（[設計](../design/world-building.md#部屋で置くポータル)）。
 
-`core:image`・`core:text`・`core:portal`・`core:warp`・`core:switch`・`core:spawn`、`core:ui` のテキスト・四角・ボタン、Entity の `visible`・`name`、背景の画像は、足した後の版の Ubichill でしか使えない（`visible` を知らない版は、見える Entity として描く）。読む側が知らない部品を残すようになる前の版のサーバーは、定義の検査で断る。
+`core:image`・`core:text`・`core:portal`・`core:warp`・`core:switch`・`core:spawn`、`core:ui` のテキスト・四角・ボタン、Entity の `visible`・`name`、背景の画像、`overlay: backdrop`・`parallax`・背景の動画・`core:image` の `motion` は、足した後の版の Ubichill でしか使えない（`visible` を知らない版は、見える Entity として描く）。読む側が知らない部品を残すようになる前の版のサーバーは、定義の検査で断る。
 
 ```yaml
 - id: tv
