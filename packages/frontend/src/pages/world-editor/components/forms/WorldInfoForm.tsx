@@ -233,18 +233,14 @@ export function WorldInfoForm({ definition, onChange, onShootThumbnail }: WorldI
                     )}
                 </Field>
                 <Field label="背景の動画">
-                    <input
-                        type="url"
+                    <WorldAssetField
+                        accept="video"
                         name="world-bgVideo"
-                        aria-label="背景の動画の URL"
-                        placeholder="https://…（MP4・WebM。音なしでくり返す）"
+                        label="背景の動画の URL"
                         value={env.backgroundVideo ?? ''}
-                        onChange={(e) =>
-                            onUpdateSpec({
-                                environment: { ...env, backgroundVideo: e.target.value.trim() || undefined },
-                            })
+                        onChange={(next) =>
+                            onUpdateSpec({ environment: { ...env, backgroundVideo: next.trim() || undefined } })
                         }
-                        className={inputStyle}
                     />
                 </Field>
                 {(env.backgroundImage || env.backgroundVideo) && (
