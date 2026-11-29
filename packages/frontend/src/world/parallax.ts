@@ -30,6 +30,14 @@ export function parallaxShift(parallax: number | undefined, still: boolean): str
 }
 
 /**
+ * 背景（画像・動画）を描く場所。1（既定）・止めるときはワールドの中に描き、ブラウザがスクロールといっしょに動かす
+ * （CSS 変数は scroll イベントで書くので、慣性スクロールで 1 コマ以上遅れる）。1 未満のときだけ奥の層で動かす。
+ */
+export function backgroundMediaPlace(parallax: number | undefined, still: boolean): 'world' | 'backdrop' {
+    return still || normalize(parallax, 1) === 1 ? 'world' : 'backdrop';
+}
+
+/**
  * 奥の層の背景（画像・動画）の箱。奥の層は画面に固定なので、箱を「画面 + (ワールド − 画面) × p」にして
  * scroll × p だけ動かす。p = 1 でワールドと同じ大きさ・同じ動き（足す前の見た目）、p = 0 で画面に固定。
  * 止めるときは 1（視差を消し、ワールドといっしょに動く）。

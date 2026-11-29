@@ -22,6 +22,8 @@ export const PenEvents = Ubi.event.define<{
     'input:mouse_up': InputMouseUpData;
     // ── SDK 由来: Entity watch (entity:<componentType>) ──
     'entity:pen:pen': ComponentInstance<PenPenData> | undefined;
+    // ペン置き場の見た目（置いた人がエディタで変える）
+    'entity:pen:tray': ComponentInstance<{ look?: unknown }> | undefined;
     // data は他人のクライアントが書いたもの。canvas は parseStroke で検証してから描く
     'entity:pen:stroke': ComponentInstance<unknown>;
     // ── 自mod: ペン → canvas への描画点。座標は「ペン先の位置」で、カーソル位置ではない。

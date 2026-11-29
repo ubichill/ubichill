@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { backdropMediaBox, motionPhase, parallaxShift } from './parallax';
+import { backdropMediaBox, backgroundMediaPlace, motionPhase, parallaxShift } from './parallax';
 
 describe('parallaxShift', () => {
     it('1・省略・止めるときはずらさない', () => {
@@ -62,5 +62,22 @@ describe('motionPhase', () => {
     it('違う種ならたいてい違う（並べた木がそろって揺れない）', () => {
         const phases = new Set(['a', 'b', 'c', 'd', 'e', 'f'].map((seed) => motionPhase(seed, 6)));
         expect(phases.size).toBeGreaterThan(4);
+    });
+});
+
+describe('backgroundMediaPlace', () => {
+    it('ワールドといっしょに動くとき（1・書いていない・止めるとき）はワールドの中に描く（スクロールに遅れない）', () => {
+        expect(backgroundMediaPlace(undefined, false)).toBe('world');
+        expect(backgroundMediaPlace(1, false)).toBe('world');
+        expect(backgroundMediaPlace(0.2, true)).toBe('world');
+        expect(backgroundMediaPlace(Number.NaN, false)).toBe('world');
+    });
+
+    it('ワールドより遅く動かすとき（1 未満）だけ奥の層に描く', () => {
+        expect(backgroundMediaPlace(0.5, false)).toBe('backdrop');
+        expect(backgroundMediaPlace(0, false)).toBe('backdrop');
+        // 範囲の外は 0〜1 に収める
+        expect(backgroundMediaPlace(-1, false)).toBe('backdrop');
+        expect(backgroundMediaPlace(5, false)).toBe('world');
     });
 });

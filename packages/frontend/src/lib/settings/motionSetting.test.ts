@@ -84,6 +84,24 @@ describe('createMotionStore', () => {
         expect(media.listening).toBe(0);
     });
 
+    it('購読が無い間に OS の希望が変わっても、読むときと次の購読で今の値になる（古い値を使わない）', () => {
+        const { store, media } = storeWith('system', false);
+        expect(store.get().reduced).toBe(false);
+        // 購読していない間は change が届かない（fakeMedia は handler が無いので知らせない）
+        media.flip(true);
+        expect(store.get().reduced).toBe(true);
+        media.flip(false);
+        const listener = vi.fn();
+        store.subscribe(listener);
+        expect(store.get().reduced).toBe(false);
+        expect(listener).not.toHaveBeenCalled();
+    });
+
+    it('購読が無い間に読んでも、値が同じなら同じものを返す（useSyncExternalStore が描き直しを繰り返さない）', () => {
+        const { store } = storeWith('system', true);
+        expect(store.get()).toBe(store.get());
+    });
+
     it('matchMedia が無い環境では OS の希望を「止めない」とみなす', () => {
         const store = createMotionStore({ read: () => 'system', write: vi.fn(), media: null });
         expect(store.get().reduced).toBe(false);

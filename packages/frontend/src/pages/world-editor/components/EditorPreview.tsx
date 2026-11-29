@@ -30,7 +30,7 @@ import { css } from '@/styled-system/css';
 import { buildWorldLock, EntityRenderer, ModRegistryProvider, useModRegistry } from '@/world';
 import { EditorPreviewProvider } from '@/world/editorPreview';
 import { PortalLookupProvider } from '@/world/portalNavigation';
-import { useScrollVariables, WorldBackdrop } from '@/world/WorldBackdrop';
+import { useScrollVariables, WorldBackdrop, WorldBackground } from '@/world/WorldBackdrop';
 import { splitByLayer } from '@/world/worldLayers';
 
 const FALLBACK_ENTITY: ComponentInstance = {
@@ -315,6 +315,7 @@ export function EditorPreview({
                                                 overlay={overlay}
                                                 gridStep={gridStep}
                                                 showBounds={!roomLook}
+                                                still={!roomLook}
                                                 onBackgroundMouseDown={onBackgroundMouseDown}
                                             />
                                         </div>
@@ -368,6 +369,7 @@ function PreviewStage({
     overlay,
     gridStep,
     showBounds,
+    still,
     onBackgroundMouseDown,
 }: {
     entities: Map<string, ComponentInstance>;
@@ -376,6 +378,8 @@ function PreviewStage({
     overlay?: React.ReactNode;
     gridStep?: number;
     showBounds: boolean;
+    /** 編集中は視差を消す（奥の層と同じ値） */
+    still: boolean;
     onBackgroundMouseDown?: () => void;
 }) {
     const { modMap } = useModRegistry();
@@ -413,6 +417,7 @@ function PreviewStage({
                 minHeight: '100%',
             }}
         >
+            <WorldBackground environment={environment} still={still} />
             {/* ワールド範囲の境界 + (snap ON 時のみ) グリッド線 */}
             {showBounds && (
                 <div

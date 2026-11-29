@@ -20,7 +20,7 @@ import { WorldInfoForm } from './components/forms/WorldInfoForm';
 import { YamlEditorForm } from './components/forms/YamlEditorForm';
 import { EditorHierarchy } from './components/hierarchy/EditorHierarchy';
 import { EntityInspector } from './components/inspector/EntityInspector';
-import { EnvironmentInspector } from './components/inspector/EnvironmentInspector';
+import { DEFAULT_ENVIRONMENT, EnvironmentInspector } from './components/inspector/EnvironmentInspector';
 import { MobileLeftHandle } from './components/MobileLeftHandle';
 import { MobileRightHandle } from './components/MobileRightHandle';
 import { Modal } from './components/Modal';
@@ -528,8 +528,14 @@ export function WorldEditorPage() {
                 ) : (
                     <EnvironmentInspector
                         environment={definition.spec.environment}
-                        onChange={(environment) =>
-                            setDefinition((prev) => ({ ...prev, spec: { ...prev.spec, environment } }))
+                        onPatch={(patch) =>
+                            setDefinition((prev) => ({
+                                ...prev,
+                                spec: {
+                                    ...prev.spec,
+                                    environment: { ...DEFAULT_ENVIRONMENT, ...prev.spec.environment, ...patch },
+                                },
+                            }))
                         }
                     />
                 )}
