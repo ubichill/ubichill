@@ -5,7 +5,14 @@ import { parsePortalTarget } from './portal/schema.js';
 describe('core:image', () => {
     it('空の data は空の画像（何も描かない）にする', () => {
         const result = validateCoreComponentData(CORE_COMPONENT_TYPES.image, {});
-        expect(result.success && result.data).toEqual({ src: '', fit: 'contain', alt: '' });
+        expect(result.success && result.data).toEqual({ src: '', fit: 'contain', alt: '', motion: 'none' });
+    });
+
+    it('動きは決まった見本だけ（CSS の animation などを書かせない）', () => {
+        expect(validateCoreComponentData(CORE_COMPONENT_TYPES.image, { motion: 'sway' }).success).toBe(true);
+        expect(validateCoreComponentData(CORE_COMPONENT_TYPES.image, { motion: 'spin 1s infinite' }).success).toBe(
+            false,
+        );
     });
 
     it('src は http(s) の URL だけ受け付ける', () => {

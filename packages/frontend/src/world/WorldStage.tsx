@@ -9,12 +9,14 @@ import {
     WorkerModHost,
 } from '@ubichill/react';
 import type { ComponentInstance } from '@ubichill/shared';
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
+import { css } from '@/styled-system/css';
 import { Z_INDEX } from '@/styles/layers';
-import { backgroundImageStyle } from './backgroundImage';
 import { EntityRenderer } from './EntityRenderer';
 import { useModRegistry } from './ModRegistryContext';
 import { useSpawnScroll } from './useSpawnScroll';
+import { useScrollVariables, WorldBackdrop, WorldBackground } from './WorldBackdrop';
+import { splitByLayer } from './worldLayers';
 
 const FALLBACK_ENTITY: ComponentInstance = {
     id: '',
@@ -73,14 +75,11 @@ const InstanceSurface: React.FC = () => {
     // overlay: true の Entity は画面固定 HUD として、ワールドスクロールの外側に描画する。
     // Entity ごとの値 (World Editor の Inspector で上書き可能) が正本で、mod の manifest 側の
     // overlay は Component 追加時の既定値としてのみ使う（EntityInspector/ComponentCard 側で反映）。
-    const { worldEntityIds, overlayEntityIds } = useMemo(() => {
-        const world: string[] = [];
-        const overlay: string[] = [];
-        for (const [id, entity] of entities) {
-            (entity.overlay ? overlay : world).push(id);
-        }
-        return { worldEntityIds: world, overlayEntityIds: overlay };
-    }, [entities]);
+    // 奥の層（overlay: 'backdrop'）はワールドの後ろに、ほかの overlay は画面固定の HUD に分ける
+    const { worldEntityIds, overlayEntityIds, backdropEntityIds } = useMemo(() => splitByLayer(entities), [entities]);
+    const stageRef = useRef<HTMLDivElement>(null);
+    const scrollRef = useRef<HTMLDivElement>(null);
+    useScrollVariables(scrollRef, stageRef, isConnected);
 
     const renderEntities = useMemo(
         () => worldEntityIds.map((id) => <EntityRenderer key={id} entityId={id} />),
@@ -98,15 +97,22 @@ const InstanceSurface: React.FC = () => {
     }
 
     return (
-        <>
+        // display: contents は箱を作らず、スクロールの CSS 変数を 3 つの層へ受け継がせるだけ
+        <div ref={stageRef} className={stage}>
+            <WorldBackdrop
+                environment={environment}
+                entityIds={backdropEntityIds}
+                position="fixed"
+                zIndex={Z_INDEX.WORLD_BACKDROP}
+            />
             <div
+                ref={scrollRef}
                 data-scroll-world
                 data-ubi-mod-surface
                 style={{
                     position: 'fixed',
                     inset: 0,
                     overflow: 'auto',
-                    backgroundColor: environment.backgroundColor,
                     zIndex: Z_INDEX.INSTANCE_FRAME,
                     // 何かを持っている間（ペンを持って描く等）は、指のドラッグを mod の操作として
                     // 扱う。既定のままだとブラウザがパン(スクロール)ジェスチャと解釈して
@@ -121,10 +127,9 @@ const InstanceSurface: React.FC = () => {
                         height: worldHeight,
                         minWidth: '100%',
                         minHeight: '100%',
-                        // 背景の画像はワールドといっしょに動く（スクロールで景色が流れる）
-                        ...backgroundImageStyle(environment),
                     }}
                 >
+                    <WorldBackground environment={environment} />
                     {renderEntities}
                     {singletonWorkerMods.map((mod) => {
                         const def = mod as WorkerModDefinition;
@@ -162,6 +167,8 @@ const InstanceSurface: React.FC = () => {
             >
                 {renderOverlayEntities}
             </div>
-        </>
+        </div>
     );
 };
+
+const stage = css({ display: 'contents' });

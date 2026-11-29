@@ -17,10 +17,11 @@ import { DEFAULT_SETTINGS, readSkySettings, type SkySettings, sameSettings } fro
 export const config: ComponentConfig = {
     thumbnail: 'previews/starry.svg',
     description:
-        '星空の背景。箱いっぱいに描く。カーソルで奥行きが動き、ガラスの板が漂い、カーソルの近くの星が星座の線でつながる。ときどき流れ星。',
+        '星空の背景。ワールドの後ろ（奥の層）に画面いっぱいに描く。カーソルで奥行きが動き、ガラスの板が漂い、カーソルの近くの星が星座の線でつながる。ときどき流れ星。',
     watchEntityTypes: ['sky:starry'],
     watchScope: 'entity',
     defaultTransform: { x: 0, y: 0, w: 1600, h: 900 },
+    overlay: 'backdrop',
     capabilities: ['scene:read', 'surface:draw'],
     dataFields: {
         palette: {

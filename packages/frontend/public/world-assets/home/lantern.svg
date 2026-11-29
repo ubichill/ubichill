@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 240" width="200" height="240">
+<defs>
+<radialGradient id="glow" cx="100" cy="150" r="100" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffcf86" stop-opacity="0.55"/><stop offset="0.35" stop-color="#ffb35c" stop-opacity="0.2"/><stop offset="1" stop-color="#ff9d3c" stop-opacity="0"/></radialGradient>
+<radialGradient id="flame" cx="100" cy="158" r="26" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff6d8"/><stop offset="0.45" stop-color="#ffd27a"/><stop offset="1" stop-color="#f3964a"/></radialGradient>
+<linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd896" stop-opacity="0.75"/><stop offset="1" stop-color="#f4a253" stop-opacity="0.9"/></linearGradient>
+</defs>
+<circle cx="100" cy="150" r="100" fill="url(#glow)"/>
+<path d="M84,86 C84,74 116,74 116,86" fill="none" stroke="#0a1022" stroke-width="5" stroke-linecap="round"/>
+<path d="M72,104 L128,104 L122,94 L78,94 Z" fill="#0b1328"/>
+<rect x="76" y="104" width="48" height="84" rx="6" fill="url(#glass)"/>
+<ellipse cx="100" cy="160" rx="13" ry="20" fill="url(#flame)"/>
+<path d="M76,112 L124,112 M100,104 L100,188" stroke="#0b1328" stroke-width="3"/>
+<rect x="72" y="186" width="56" height="10" rx="3" fill="#0b1328"/>
+<rect x="74" y="104" width="4" height="84" fill="#0b1328"/>
+<rect x="122" y="104" width="4" height="84" fill="#0b1328"/>
+</svg>

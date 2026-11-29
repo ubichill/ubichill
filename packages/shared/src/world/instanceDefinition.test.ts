@@ -185,6 +185,22 @@ describe('flattenGameObject', () => {
         // 指定が無い Component に overlay を勝手に生やさない（ワールド座標のままであるべき）
         expect(result[2].overlay).toBeUndefined();
     });
+
+    it('視差を引き継ぎ、書いていない Component には生やさない', () => {
+        const result = flattenGameObject(
+            makeEntity({
+                components: [
+                    { type: 'core:image', data: {}, parallax: 0.3 },
+                    { type: 'core:image', data: {}, parallax: 0 },
+                    { type: 'core:image', data: {} },
+                ],
+            }),
+        );
+        expect(result[0]?.parallax).toBe(0.3);
+        // 0 は「画面に固定」。falsy でも落とさない
+        expect(result[1]?.parallax).toBe(0);
+        expect(result[2]).not.toHaveProperty('parallax');
+    });
 });
 
 describe('toInstanceDefinition', () => {

@@ -57,6 +57,26 @@ export function PlusIcon() {
     );
 }
 
+/** 環境（山と太陽の景色） */
+export function LandscapeIcon({ size = 14 }: { size?: number }) {
+    return (
+        <svg
+            width={size}
+            height={size}
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+        >
+            <circle cx="17" cy="7" r="2.5" />
+            <path d="M2 20l6.5-9 4.5 6 2.5-3L22 20z" />
+        </svg>
+    );
+}
+
 export function WarningIcon() {
     return (
         <svg

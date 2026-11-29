@@ -22,7 +22,18 @@ describe('resolveOverlayMode', () => {
         expect(resolveOverlayMode(OVERLAY_FILL)).toBe('fill');
     });
 
-    it('OVERLAY_MODES は角 4 種 + fill を網羅する', () => {
-        expect([...OVERLAY_MODES]).toEqual(['top-left', 'top-right', 'bottom-left', 'bottom-right', 'fill']);
+    it('OVERLAY_MODES は角 4 種 + fill + backdrop を網羅する', () => {
+        expect([...OVERLAY_MODES]).toEqual([
+            'top-left',
+            'top-right',
+            'bottom-left',
+            'bottom-right',
+            'fill',
+            'backdrop',
+        ]);
+    });
+
+    it('backdrop はそのまま返す（画面に固定する層の 1 つ）', () => {
+        expect(resolveOverlayMode('backdrop')).toBe('backdrop');
     });
 });

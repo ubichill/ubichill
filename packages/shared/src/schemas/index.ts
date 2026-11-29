@@ -56,6 +56,7 @@ export {
 } from './modLock.schema';
 export {
     AuthorSchema,
+    BACKGROUND_VIDEO_FADE_MAX,
     type ComponentType,
     ComponentTypeSchema,
     collectModIds,
@@ -72,6 +73,7 @@ export {
     InitialEntitySchema,
     KebabCaseId,
     LIMITS,
+    PARALLAX_RANGE,
     type ResolvedWorld,
     ResolvedWorldSchema,
     requiredLockModIds,

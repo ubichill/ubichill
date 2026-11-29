@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { OVERLAY_MODES } from '../mod/entities';
 import { PackagePrefabsSchema } from '../mod/prefab';
 import { ComponentTypeSchema, TransformSchema } from './world.schema';
 
@@ -126,9 +127,7 @@ const ComponentManifestMetaSchema = z.object({
     /** Worker を持たないデータ専用 Component（mod が spawn して持ち回る。例: pen:stroke）。workerUrl を持たない。 */
     dataOnly: z.boolean().optional(),
     singleton: z.boolean().optional(),
-    overlay: z
-        .union([z.boolean(), z.enum(['top-left', 'top-right', 'bottom-left', 'bottom-right', 'fill'])])
-        .optional(),
+    overlay: z.union([z.boolean(), z.enum(OVERLAY_MODES)]).optional(),
 });
 
 /**

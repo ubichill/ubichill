@@ -117,6 +117,7 @@ export function flattenGameObject(
                   ownerId: null,
                   lockedBy: null,
                   overlay: c.overlay,
+                  ...(c.parallax !== undefined ? { parallax: c.parallax } : {}),
                   transform: componentTransformOf(transform, c.transform),
                   data: c.data ?? {},
               }));

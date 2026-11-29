@@ -20,6 +20,7 @@ import { WorldInfoForm } from './components/forms/WorldInfoForm';
 import { YamlEditorForm } from './components/forms/YamlEditorForm';
 import { EditorHierarchy } from './components/hierarchy/EditorHierarchy';
 import { EntityInspector } from './components/inspector/EntityInspector';
+import { DEFAULT_ENVIRONMENT, EnvironmentInspector } from './components/inspector/EnvironmentInspector';
 import { MobileLeftHandle } from './components/MobileLeftHandle';
 import { MobileRightHandle } from './components/MobileRightHandle';
 import { Modal } from './components/Modal';
@@ -452,6 +453,11 @@ export function WorldEditorPage() {
                     onDuplicateEntity={ops.handleDuplicateEntity}
                     hasClipboard={ops.hasClipboard}
                     referenceProblems={referenceProblems}
+                    onSelectEnvironment={() => {
+                        selection.selectEntity(null);
+                        mobile.closeLeft();
+                        mobile.openRight();
+                    }}
                 />
             </DockSlot>
 
@@ -475,7 +481,7 @@ export function WorldEditorPage() {
 
             <DockSlot
                 area="right"
-                mobileVisible={mobile.rightOpen && !!selectedEntity}
+                mobileVisible={mobile.rightOpen}
                 mobileTitle="設定"
                 onMobileClose={mobile.closeRight}
             >
@@ -520,16 +526,18 @@ export function WorldEditorPage() {
                         />
                     </>
                 ) : (
-                    <div
-                        className={css({
-                            padding: '20px 16px',
-                            fontSize: '12px',
-                            color: 'textSubtle',
-                            textAlign: 'center',
-                        })}
-                    >
-                        左のヒエラルキーまたはキャンバスでエンティティを選択してください
-                    </div>
+                    <EnvironmentInspector
+                        environment={definition.spec.environment}
+                        onPatch={(patch) =>
+                            setDefinition((prev) => ({
+                                ...prev,
+                                spec: {
+                                    ...prev.spec,
+                                    environment: { ...DEFAULT_ENVIRONMENT, ...prev.spec.environment, ...patch },
+                                },
+                            }))
+                        }
+                    />
                 )}
             </DockSlot>
 
@@ -554,7 +562,7 @@ export function WorldEditorPage() {
             </DockSlot>
 
             {!mobile.leftOpen && <MobileLeftHandle onClick={mobile.openLeft} />}
-            {selectedEntity && !mobile.rightOpen && <MobileRightHandle onClick={mobile.openRight} />}
+            {!mobile.rightOpen && <MobileRightHandle onClick={mobile.openRight} />}
 
             <Modal
                 open={modals.open}

@@ -7,6 +7,7 @@ import { css } from '@/styled-system/css';
 import type { SettingsSection } from '../settingsLink';
 import { SplitTab, type SplitTabItem } from './SplitTab';
 import { DeleteAccountSection } from './settings/DeleteAccountSection';
+import { DisplaySection } from './settings/DisplaySection';
 import { FediverseSection } from './settings/FediverseSection';
 import { LoginMethodsSection } from './settings/LoginMethodsSection';
 import { ModPermissionsSettings } from './settings/ModPermissionsSettings';
@@ -18,6 +19,7 @@ import { TwoFactorSection } from './settings/TwoFactorSection';
 
 const SECTIONS: ReadonlyArray<SplitTabItem<SettingsSection>> = [
     { id: 'home', label: 'ホーム', icon: 'home' },
+    { id: 'display', label: '表示', icon: 'monitor' },
     { id: 'privacy', label: 'プライバシー', icon: 'lock' },
     { id: 'fediverse', label: 'フェディバース', icon: 'fediverse' },
     { id: 'publishing', label: '公開', icon: 'key' },
@@ -30,7 +32,7 @@ const SECTIONS: ReadonlyArray<SplitTabItem<SettingsSection>> = [
 const NEEDS_ACCOUNT: ReadonlySet<SettingsSection> = new Set(['publishing', 'account']);
 
 /**
- * 設定タブ。ホーム・プライバシー（だれに何を見せるか）・フェディバース（フォローの受け方とフォロワー）・
+ * 設定タブ。ホーム・表示（ワールドの動き）・プライバシー（だれに何を見せるか）・フェディバース（フォローの受け方とフォロワー）・
  * 公開（公開環境）・ストレージ（上げた画像）・アカウント（パスワード・ログイン方法・ログイン中の端末・削除）・mod の権限を、左で切り替える。
  * プロフィールはプロフィールの画面でその場で編集する。管理者の設定（連合・お知らせ）はコントロールパネル。
  */
@@ -61,6 +63,7 @@ export function SettingsTab({
                     <p className={css({ fontSize: '13px', color: 'textMuted' })}>読み込み中...</p>
                 )}
                 {current === 'home' && <HomeSettingsSection />}
+                {current === 'display' && <DisplaySection />}
                 {current === 'privacy' && <PrivacySection />}
                 {current === 'fediverse' && <FediverseSection />}
                 {current === 'publishing' && profile && (

@@ -16,7 +16,8 @@ interface WorldInfoFormProps {
 
 /**
  * コントロールパネルの「ワールド情報」タブの中身。
- * displayName / 名前（URL）/ description / thumbnail / capacity / worldSize / 背景色。版は公開のたびに自動で上がるので出さない。
+ * displayName / 名前（URL）/ description / thumbnail / capacity。版は公開のたびに自動で上がるので出さない。
+ * ワールドの大きさと背景は環境の欄（EnvironmentInspector。エディタの右）で変える。
  *
  * 編集は親の definition を直接更新する（即時反映・ローカル）。サーバーへの保存は
  * 「閉じる」「Cmd/Ctrl+S」で行う。公開設定・mod 管理はそれぞれ別タブの責務。
@@ -27,10 +28,6 @@ export function WorldInfoForm({ definition, onChange, onShootThumbnail }: WorldI
     const onUpdateMetadata = (patch: Partial<WorldDefinition['metadata']>) =>
         onChange({ ...definition, metadata: { ...definition.metadata, ...patch } });
     const spec = definition.spec;
-    const env = spec.environment ?? {
-        backgroundColor: '#F0F8FF',
-        worldSize: { width: 2000, height: 1500 },
-    };
 
     return (
         <div className={css({ display: 'flex', flexDirection: 'column', gap: '5' })}>
@@ -130,108 +127,6 @@ export function WorldInfoForm({ definition, onChange, onShootThumbnail }: WorldI
                         />
                     </Field>
                 </div>
-                <div className={css({ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4' })}>
-                    <Field label="ワールド幅">
-                        <input
-                            type="number"
-                            min={100}
-                            name="world-size-width"
-                            value={env.worldSize?.width ?? 2000}
-                            onChange={(e) =>
-                                onUpdateSpec({
-                                    environment: {
-                                        ...env,
-                                        worldSize: {
-                                            ...(env.worldSize ?? { width: 2000, height: 1500 }),
-                                            width: Number.parseInt(e.target.value, 10) || 100,
-                                        },
-                                    },
-                                })
-                            }
-                            className={inputStyle}
-                        />
-                    </Field>
-                    <Field label="ワールド高さ">
-                        <input
-                            type="number"
-                            min={100}
-                            name="world-size-height"
-                            value={env.worldSize?.height ?? 1500}
-                            onChange={(e) =>
-                                onUpdateSpec({
-                                    environment: {
-                                        ...env,
-                                        worldSize: {
-                                            ...(env.worldSize ?? { width: 2000, height: 1500 }),
-                                            height: Number.parseInt(e.target.value, 10) || 100,
-                                        },
-                                    },
-                                })
-                            }
-                            className={inputStyle}
-                        />
-                    </Field>
-                </div>
-                <Field label="背景色">
-                    <div className={css({ display: 'flex', gap: '8px', alignItems: 'center' })}>
-                        <input
-                            type="color"
-                            name="world-bgColor-picker"
-                            value={env.backgroundColor ?? '#F0F8FF'}
-                            onChange={(e) =>
-                                onUpdateSpec({
-                                    environment: { ...env, backgroundColor: e.target.value.toUpperCase() },
-                                })
-                            }
-                            className={css({
-                                width: '48px',
-                                height: '36px',
-                                borderRadius: '8px',
-                                border: '1px solid',
-                                borderColor: 'border',
-                                cursor: 'pointer',
-                            })}
-                        />
-                        <input
-                            type="text"
-                            name="world-bgColor"
-                            value={env.backgroundColor ?? '#F0F8FF'}
-                            onChange={(e) => onUpdateSpec({ environment: { ...env, backgroundColor: e.target.value } })}
-                            pattern="^#[0-9A-Fa-f]{6}$"
-                            className={inputStyle}
-                        />
-                    </div>
-                </Field>
-                <Field label="背景の画像">
-                    <WorldAssetField
-                        accept="image"
-                        name="world-bgImage"
-                        label="背景の画像の URL"
-                        value={env.backgroundImage ?? ''}
-                        onChange={(next) =>
-                            onUpdateSpec({ environment: { ...env, backgroundImage: next.trim() || undefined } })
-                        }
-                    />
-                    {env.backgroundImage && (
-                        <select
-                            name="world-bgImageFit"
-                            aria-label="背景の画像の敷き方"
-                            value={env.backgroundImageFit ?? 'cover'}
-                            onChange={(e) =>
-                                onUpdateSpec({
-                                    environment: {
-                                        ...env,
-                                        backgroundImageFit: e.target.value === 'tile' ? 'tile' : 'cover',
-                                    },
-                                })
-                            }
-                            className={inputStyle}
-                        >
-                            <option value="cover">ワールドいっぱいに広げる</option>
-                            <option value="tile">元の大きさで並べる</option>
-                        </select>
-                    )}
-                </Field>
             </div>
         </div>
     );

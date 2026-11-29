@@ -3,12 +3,14 @@ import { useHold, useSocket, useWorld, WorkerModHost } from '@ubichill/react';
 import {
     type ComponentInstance,
     EMPTY_ENTITY_TYPE,
+    OVERLAY_BACKDROP,
     OVERLAY_FILL,
     RoomPortalDataSchema,
     resolveOverlayMode,
 } from '@ubichill/shared';
 import type React from 'react';
 import { useEffect, useRef } from 'react';
+import { useReducedMotion } from '@/lib/settings/motionSetting';
 import { css } from '@/styled-system/css';
 import { Z_INDEX } from '@/styles/layers';
 import { CoreImageSurface } from './CoreImageSurface';
@@ -24,6 +26,7 @@ import { useEditorPreview } from './editorPreview';
 import { HeldEntityPositionRegistry } from './HeldEntityPositionRegistry';
 import { readHeldOffset } from './heldOffset';
 import { useModRegistry } from './ModRegistryContext';
+import { parallaxShift } from './parallax';
 
 interface EntityRendererProps {
     entityId: string;
@@ -81,6 +84,7 @@ export const EntityRenderer: React.FC<EntityRendererProps> = ({ entityId }) => {
     const { entities, hiddenEntities } = useWorld();
     const { modMap, loadMod } = useModRegistry();
     const editing = useEditorPreview();
+    const reduced = useReducedMotion();
 
     const entity = entities.get(entityId);
     const entityType = entity?.type;
@@ -96,27 +100,47 @@ export const EntityRenderer: React.FC<EntityRendererProps> = ({ entityId }) => {
     if (!entity) return null;
     const concealment: Concealment =
         entity.entityId && hiddenEntities.has(entity.entityId) ? (editing ? 'dim' : 'hide') : null;
+    // 視差はワールドの Entity だけ。エディタで編集中は消す（選択の枠と見た目をそろえる）
+    const shift =
+        resolveOverlayMode(entity.overlay) === null ? parallaxShift(entity.parallax, reduced || editing) : null;
     if (isCoreComponentNamespace(entity.type)) {
         if (concealment === 'hide') return null;
         const part = corePart(entity);
-        return concealment === 'dim' ? <div className={dimmed}>{part}</div> : part;
+        const shown = concealment === 'dim' ? <div className={dimmed}>{part}</div> : part;
+        // 部品は自分で位置を決めるので、ワールドと同じ大きさの箱ごとずらす。transform が重なりの文脈を作るので z を箱に移す
+        return shift ? (
+            <div className={parallaxClip}>
+                <div className={parallaxBox} style={{ transform: shift, zIndex: entity.transform.z || undefined }}>
+                    {shown}
+                </div>
+            </div>
+        ) : (
+            shown
+        );
     }
     if (!mod) return null;
     // singleton は WorldStage 側で起動するためここではスキップ
     if (mod.singleton) return null;
 
-    return <EntityRendererInner entityId={entityId} concealment={concealment} />;
+    return <EntityRendererInner entityId={entityId} concealment={concealment} shift={shift} />;
 };
 
 const dimmed = css({ opacity: 0.35 });
+const parallaxBox = css({ position: 'absolute', inset: 0, pointerEvents: 'none' });
+/**
+ * 視差でずらした箱を、ワールドの大きさで切る（ずらさない箱）。切らないと、ずらした分がスクロールできる範囲に数えられ、
+ * スクロールするほど範囲が伸びる（視差 0 なら際限なく）。clip は重なりの文脈を作らないので、中の z はワールドの中で効く。
+ */
+const parallaxClip = css({ position: 'absolute', inset: 0, overflow: 'clip', pointerEvents: 'none' });
 
 /**
  * Inner コンポーネント: エンティティが存在することが確定してから
  * held 状態のフックを呼ぶ（Rules of Hooks 対応）。
  */
-const EntityRendererInner: React.FC<EntityRendererProps & { concealment: Concealment }> = ({
+const EntityRendererInner: React.FC<EntityRendererProps & { concealment: Concealment; shift: string | null }> = ({
     entityId,
     concealment,
+    shift,
 }) => {
     const { entities } = useWorld();
     const { modMap } = useModRegistry();
@@ -251,7 +275,7 @@ const EntityRendererInner: React.FC<EntityRendererProps & { concealment: Conceal
     // 右下にボタン」のように画面の複数箇所へ配置できる（mod 側が自前の絶対配置で置く）。
     // transform の x/y/w/h は使わない（Component の w/h は Entity 側を継承してしまうため、
     // サイズの有無から暗黙に判定するのではなく明示指定にしている）。
-    const isFullScreenOverlay = overlayMode === OVERLAY_FILL;
+    const isFullScreenOverlay = overlayMode === OVERLAY_FILL || overlayMode === OVERLAY_BACKDROP;
     const overlayAnchor = isFullScreenOverlay ? null : overlayMode;
     const anchorX = overlayAnchor?.endsWith('right') ? { right: x } : { left: x };
     const anchorY = overlayAnchor?.startsWith('bottom') ? { bottom: y } : { top: y };
@@ -272,11 +296,12 @@ const EntityRendererInner: React.FC<EntityRendererProps & { concealment: Conceal
                 pointerEvents: 'none',
                 opacity: concealment === 'dim' ? 0.35 : isHeldByOther ? 0.85 : undefined,
                 transition: isHeldByOther ? 'transform 80ms linear' : undefined,
-                transform: `translate(var(--held-dx, 0px), var(--held-dy, 0px)) scale(${scale ?? 1}) rotate(${rotation ?? 0}deg)`,
+                // 持っている間は指の位置に合わせるので、視差でずらさない
+                transform: `${(!isHeldByMe && !isHeldByOther && shift) || ''} translate(var(--held-dx, 0px), var(--held-dy, 0px)) scale(${scale ?? 1}) rotate(${rotation ?? 0}deg)`,
                 transformOrigin: '0 0',
             };
 
-    return (
+    const box = (
         // 見えない間も Worker は動かし続ける（隠すだけ。visibility: hidden の中は押せない）
         <div ref={divRef} style={concealment === 'hide' ? { ...wrapperStyle, visibility: 'hidden' } : wrapperStyle}>
             {/* key に component 型を含める: エディタの entityId は位置ベース (`edit-0-0-c0`) で、
@@ -287,4 +312,7 @@ const EntityRendererInner: React.FC<EntityRendererProps & { concealment: Conceal
             <WorkerModHost key={mod.id} entityId={entityId} entity={entity} definition={mod} />
         </div>
     );
+    // 視差でずらすワールドの Entity は、ずらした分でスクロールの範囲を伸ばさないようにワールドの大きさで切る
+    const parallaxed = shift !== null && !isCanvas && overlayMode === null;
+    return parallaxed ? <div className={parallaxClip}>{box}</div> : box;
 };

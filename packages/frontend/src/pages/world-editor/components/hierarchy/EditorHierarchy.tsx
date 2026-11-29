@@ -1,11 +1,11 @@
 import type { InitialEntity } from '@ubichill/shared';
 import { useCallback, useEffect, useState } from 'react';
-import { css } from '@/styled-system/css';
+import { css, cva } from '@/styled-system/css';
 import { decodePrefabDrag, ENTITY_DRAG_MIME, PREFAB_DRAG_MIME, type PrefabDragRef, ROOT_DROP_KEY } from '../../lib/dnd';
 import type { EntityPath } from '../../lib/entityTree';
 import { EntityContextMenu, type EntityContextMenuItem } from './EntityContextMenu';
 import { EntityNode } from './EntityNode';
-import { PlusIcon } from './hierarchyIcons';
+import { LandscapeIcon, PlusIcon } from './hierarchyIcons';
 
 interface EditorHierarchyProps {
     entities: InitialEntity[];
@@ -35,6 +35,8 @@ interface EditorHierarchyProps {
     hasClipboard: boolean;
     /** entityId → 参照の問題の説明。行に印を出す。 */
     referenceProblems: ReadonlyMap<string, readonly string[]>;
+    /** 一番上の「環境」を押したとき（Entity の選択を外し、右に環境の欄を出す） */
+    onSelectEnvironment: () => void;
 }
 
 interface ContextMenuState {
@@ -63,6 +65,7 @@ export function EditorHierarchy({
     onDuplicateEntity,
     hasClipboard,
     referenceProblems,
+    onSelectEnvironment,
 }: EditorHierarchyProps) {
     // ドラッグ中にハイライトする drop ターゲットの key (path-key または ROOT_DROP_KEY)。
     // 1 つだけ保持するので state が滞留しない。dragend で必ず null にする。
@@ -197,6 +200,15 @@ export function EditorHierarchy({
                     <PlusIcon /> Entity
                 </button>
             </div>
+            <button
+                type="button"
+                onClick={onSelectEnvironment}
+                aria-pressed={selectedPath === null}
+                className={environmentRow({ selected: selectedPath === null })}
+            >
+                <LandscapeIcon />
+                環境
+            </button>
             <div
                 className={css({
                     flex: 1,
@@ -286,3 +298,25 @@ export function EditorHierarchy({
         </aside>
     );
 }
+
+const environmentRow = cva({
+    base: {
+        flexShrink: 0,
+        display: 'flex',
+        alignItems: 'center',
+        gap: '6px',
+        margin: '4px 4px 0',
+        padding: '6px 8px 6px 26px',
+        borderRadius: '6px',
+        border: 'none',
+        fontSize: '13px',
+        textAlign: 'left',
+        cursor: 'pointer',
+    },
+    variants: {
+        selected: {
+            true: { bg: 'primary', color: 'textOnPrimary' },
+            false: { bg: 'transparent', color: 'text', _hover: { bg: 'surfaceHover' } },
+        },
+    },
+});

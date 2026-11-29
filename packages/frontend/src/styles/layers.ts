@@ -5,6 +5,8 @@
  * ここでは React/DOM ツリーで直接指定が必要な Host フレームの固定 UI レイヤーのみ管理する。
  */
 export const Z_INDEX = {
+    /** 奥の層（ワールドの後ろ・画面いっぱい。背景の色・画像・動画と overlay: 'backdrop' の Entity） */
+    WORLD_BACKDROP: 999,
     /** InstanceRenderer ラッパー（Mod レイヤー全体を包むコンテナ） */
     INSTANCE_FRAME: 1000,
     /** 画面固定オーバーレイエンティティ（config.overlay: true）のレイヤー。ワールドスクロールの影響を受けない。 */

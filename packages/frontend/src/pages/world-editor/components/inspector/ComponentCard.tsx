@@ -5,6 +5,7 @@ import {
     type InitialEntity,
     OVERLAY_MODES,
     type OverlayMode,
+    PARALLAX_RANGE,
     resolveOverlayMode,
 } from '@ubichill/shared';
 import { useEffect, useMemo, useState } from 'react';
@@ -16,7 +17,7 @@ import { CloseIcon } from '../hierarchy/hierarchyIcons';
 import { ColliderDataFields } from './ColliderDataFields';
 import { DataFormFields } from './DataFormFields';
 import { EditorNotices } from './EditorNotices';
-import { Chevron, LogicOnlyBadge, MiniTab, NumField, RenderKindBadge, Section } from './primitives';
+import { Chevron, LogicOnlyBadge, MiniTab, NumberInput, NumField, RenderKindBadge, Section } from './primitives';
 import { inputStyle, mergeDataFields, textareaStyle } from './shared';
 
 interface ComponentCardProps {
@@ -47,6 +48,7 @@ const OVERLAY_MODE_LABELS: Record<(typeof OVERLAY_MODES)[number], string> = {
     'bottom-left': '左下を基準',
     'bottom-right': '右下を基準',
     fill: '画面全体（配置はmod側が決める）',
+    backdrop: '奥の層（ワールドの後ろの画面全体。背景を描く mod）',
 };
 
 /**
@@ -149,6 +151,7 @@ export function ComponentCard({
                     <ComponentTransformEditor
                         component={component}
                         componentIndex={componentIndex}
+                        viewKind={viewKind}
                         onChange={onChange}
                     />
                     <ComponentDataEditor
@@ -177,10 +180,12 @@ type TransformOverride = NonNullable<EntityComponentDef['transform']>;
 function ComponentTransformEditor({
     component,
     componentIndex,
+    viewKind,
     onChange,
 }: {
     component: EntityComponentDef;
     componentIndex: number;
+    viewKind: ComponentCardProps['viewKind'];
     onChange: (updater: (prev: InitialEntity) => InitialEntity) => void;
 }) {
     const override = component.transform;
@@ -199,6 +204,15 @@ function ComponentTransformEditor({
         }));
     };
     const overlayMode = resolveOverlayMode(component.overlay);
+    const setParallax = (value: number) => {
+        const next = Math.min(PARALLAX_RANGE.max, Math.max(PARALLAX_RANGE.min, value));
+        onChange((prev) => ({
+            ...prev,
+            components: prev.components.map((c, i) =>
+                i === componentIndex ? { ...c, parallax: next === 1 ? undefined : next } : c,
+            ),
+        }));
+    };
 
     return (
         <Section label="位置 / サイズ">
@@ -243,6 +257,22 @@ function ComponentTransformEditor({
                             </option>
                         ))}
                     </select>
+                </label>
+            )}
+            {/* canvas で描く mod・見た目の無い Component には視差が効かないので出さない */}
+            {overlayMode === null && viewKind !== 'canvas' && viewKind !== 'logic' && (
+                // biome-ignore lint/a11y/noLabelWithoutControl: NumberInput が input を内包している
+                <label className={css({ display: 'flex', flexDirection: 'column', gap: '1' })}>
+                    <span className={css({ fontSize: '11px', color: 'textMuted' })}>
+                        視差（1 はワールドと同じ・0 に近いほど奥・1
+                        より大きいと手前。見た目だけで当たり判定は動かない。子の Entity には引き継がない）
+                    </span>
+                    <NumberInput
+                        value={component.parallax ?? 1}
+                        step={0.1}
+                        onChange={setParallax}
+                        className={inputStyle}
+                    />
                 </label>
             )}
             <label
