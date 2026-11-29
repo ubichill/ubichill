@@ -3,10 +3,11 @@
  * - Tags（撮った場所・機種などの自由な記録）・Attachments（WebM には無いが、Matroska の書き出しで付くことがある）・Chapters を、
  *   同じ長さの Void にする。SeekHead のそれらを指す Seek も Void にする。
  * - Info の Title・DateUTC・SegmentFilename・PrevFilename・NextFilename と、TrackEntry の Name を Void にする。
+ * - 読む階層（EBML の外・Segment・SeekHead・Info・Tracks・TrackEntry）に前からある Void の中身（書き出しの消し残し）を 0 で埋める。
  * - 書き換えた要素の親（と、その親）に CRC-32 があれば、それも Void にする（合わなくなるため）。
  * - 映像・音声でないトラック（字幕・メタデータ。GPS を字幕にしたドライブレコーダーなど）があれば断る（Block の中は消せない）。
  * 長さはどこも変えないので、Cues・SeekHead の位置はそのまま使える。
- * 細工したファイルで時間とメモリを使わせないよう、要素の数に上限を掛ける（越えたら読めないとする）。
+ * 細工したファイルで時間とメモリを使わせないよう、要素の数と書き換えの数に上限を掛ける（越えたら読めないとする）。
  */
 import { ascii, type ByteEdit, createBudget, mergeZeros, TooComplex, written, zeroed } from './byteEdits';
 import type { VideoScan } from './mp4';
@@ -45,6 +46,11 @@ export const WEBM_LIMITS = {
     children: 10_000,
     /** 1 回の検査で読む要素の数の合計（大きさの分からない Cluster の中の Block も数える） */
     elements: 1_000_000,
+    /**
+     * 1 回の検査で Void にする・中身を 0 で埋める要素（隣り合う消す要素はまとめた後）の数の合計。ふつうの WebM は 10 もない。
+     * 消す要素と残す要素を交互に並べるとまとめられないので、数で止める
+     */
+    rewrites: 1_000,
     /** 整数の要素の長さ（EBML の決まりで 8 バイトまで） */
     uintBytes: 8,
     /** 映像の幅・高さ */
@@ -172,15 +178,41 @@ const voidEdits = (element: { start: number; end: number }): ByteEdit[] => [
     written(element.start, voidHeader(element.end - element.start)),
 ];
 
+/** 1 回の検査で使う、数に上限のある書き換えの作り手（越えたら {@link TooComplex}） */
+function rewriter() {
+    const spend = createBudget(WEBM_LIMITS.rewrites);
+    return {
+        /** 同じ長さの Void にする */
+        voided: (element: { start: number; end: number }): ByteEdit[] => {
+            spend();
+            return voidEdits(element);
+        },
+        /** 前からある Void の中身を 0 で埋める（中身が無ければ何もしない） */
+        blanked: (element: Placed): ByteEdit[] => {
+            if (element.end === element.data) return [];
+            spend();
+            return [zeroed(element.data, element.end - element.data)];
+        },
+    };
+}
+type Rewriter = ReturnType<typeof rewriter>;
+
+/** 1 回の検査で持ち回るもの */
+interface Scan {
+    bytes: Uint8Array;
+    reader: ElementReader;
+    rewrite: Rewriter;
+}
+
 /** 消す要素を、隣り合うものは 1 つの Void にまとめて消す（細工した小さな要素を並べられても、書き換えを増やさない） */
-function voidRuns(elements: readonly Placed[]): ByteEdit[] {
+function voidRuns(rewrite: Rewriter, elements: readonly Placed[]): ByteEdit[] {
     const runs = elements.reduce<Array<{ start: number; end: number }>>((merged, element) => {
         const last = merged.at(-1);
         if (last && last.end === element.start) last.end = element.end;
         else merged.push({ start: element.start, end: element.end });
         return merged;
     }, []);
-    return runs.flatMap(voidEdits);
+    return runs.flatMap(rewrite.voided);
 }
 
 /** 符号なし整数の要素（8 バイトを越える長さは EBML の決まりの外） */
@@ -189,19 +221,27 @@ function uintOf(bytes: Uint8Array, element: Placed): number {
     return Array.from(bytes.subarray(element.data, element.end)).reduce((a, b) => a * 256 + b, 0);
 }
 
-/** 子のうち消すものを Void にする。何か消すなら、親の CRC-32 も（合わなくなるので）Void にする */
-function voidChildren(kids: readonly Placed[], removes: (child: Placed) => boolean): ByteEdit[] {
-    const removed = kids.filter(removes);
-    if (removed.length === 0) return [];
-    return [...removed, ...kids.filter((kid) => kid.id === ID.crc32)].flatMap(voidEdits);
+/**
+ * 子のうち消すものを Void にし、前からある Void の中身を 0 で埋める。何か変えたら（changedInside は孫を変えたか）、
+ * 親の CRC-32 も（合わなくなるので）Void にする
+ */
+function voidChildren(
+    rewrite: Rewriter,
+    kids: readonly Placed[],
+    removes: (child: Placed) => boolean,
+    changedInside = false,
+): ByteEdit[] {
+    const edits = [
+        ...kids.filter((kid) => kid.id !== ID.crc32 && kid.id !== ID.void && removes(kid)).flatMap(rewrite.voided),
+        ...kids.filter((kid) => kid.id === ID.void).flatMap(rewrite.blanked),
+    ];
+    if (edits.length === 0 && !changedInside) return [];
+    return [...edits, ...kids.filter((kid) => kid.id === ID.crc32).flatMap(rewrite.voided)];
 }
 
 /** Tracks: 映像・音声でないトラックがあれば断り、名前を消し、最初の映像の大きさを読む */
-function scanTracks(
-    bytes: Uint8Array,
-    reader: ElementReader,
-    tracks: Placed,
-): { edits: ByteEdit[]; size: Size | null } {
+function scanTracks(scan: Scan, tracks: Placed): { edits: ByteEdit[]; size: Size | null } {
+    const { bytes, reader } = scan;
     const entries = reader.children(tracks.data, tracks.end);
     const scanned = entries.map((entry) => {
         if (entry.id !== ID.trackEntry) return { edits: [], size: null };
@@ -212,7 +252,7 @@ function scanTracks(
                 '字幕・位置情報などのトラック（映像・音声でないもの）が入った動画は使えません。映像と音声だけを書き出してから選んでください',
             );
         }
-        const edits = voidChildren(fields, (field) => field.id === ID.trackName);
+        const edits = voidChildren(scan.rewrite, fields, (field) => field.id === ID.trackName);
         const video = uintOf(bytes, type) === VIDEO_TRACK ? fields.find((field) => field.id === ID.video) : undefined;
         if (!video) return { edits, size: null };
         const dims = reader.children(video.data, video.end);
@@ -223,23 +263,19 @@ function scanTracks(
     });
     const inner = scanned.flatMap((entry) => entry.edits);
     // TrackEntry の中を書き換えたら、Tracks の CRC-32 も合わなくなる
-    const outer = inner.length > 0 ? entries.filter((entry) => entry.id === ID.crc32).flatMap(voidEdits) : [];
+    const outer = voidChildren(scan.rewrite, entries, () => false, inner.length > 0);
     return { edits: [...inner, ...outer], size: scanned.find((entry) => entry.size)?.size ?? null };
 }
 
-const seekTargetsRemoved = (bytes: Uint8Array, reader: ElementReader, seek: Placed): boolean =>
+const seekTargetsRemoved = ({ bytes, reader }: Scan, seek: Placed): boolean =>
     seek.id === ID.seek &&
     reader
         .children(seek.data, seek.end)
         .some((child) => child.id === ID.seekId && child.end - child.data <= 4 && REMOVED.has(uintOf(bytes, child)));
 
 /** Segment の中を見て書き換えと映像の大きさを集める */
-function scanSegment(
-    bytes: Uint8Array,
-    reader: ElementReader,
-    from: number,
-    to: number,
-): { edits: ByteEdit[]; size: Size | null } {
+function scanSegment(scan: Scan, from: number, to: number): { edits: ByteEdit[]; size: Size | null } {
+    const { reader, rewrite } = scan;
     const found: { edits: ByteEdit[]; removed: Placed[]; size: Size | null; count: number } = {
         edits: [],
         removed: [],
@@ -259,22 +295,27 @@ function scanSegment(
         const end = element.size === null ? reader.unknownClusterEnd(element.data, to) : element.data + element.size;
         const placed: Placed = { ...element, end };
         if (REMOVED.has(element.id)) found.removed.push(placed);
+        else if (element.id === ID.void) add(rewrite.blanked(placed));
         else if (element.id === ID.info) {
-            add(voidChildren(reader.children(placed.data, placed.end), (child) => REMOVED_IN_INFO.has(child.id)));
+            add(
+                voidChildren(rewrite, reader.children(placed.data, placed.end), (child) =>
+                    REMOVED_IN_INFO.has(child.id),
+                ),
+            );
         } else if (element.id === ID.seekHead) {
             add(
-                voidChildren(reader.children(placed.data, placed.end), (child) =>
-                    seekTargetsRemoved(bytes, reader, child),
+                voidChildren(rewrite, reader.children(placed.data, placed.end), (child) =>
+                    seekTargetsRemoved(scan, child),
                 ),
             );
         } else if (element.id === ID.tracks) {
-            const tracks = scanTracks(bytes, reader, placed);
+            const tracks = scanTracks(scan, placed);
             add(tracks.edits);
             found.size = found.size ?? tracks.size;
         }
         cursor.at = end;
     }
-    add(voidRuns(found.removed));
+    add(voidRuns(rewrite, found.removed));
     return { edits: found.edits, size: found.size };
 }
 
@@ -282,6 +323,7 @@ function scanSegment(
 export function scanWebm(bytes: Uint8Array): VideoScan {
     try {
         const reader = elementReader(bytes);
+        const scan: Scan = { bytes, reader, rewrite: rewriter() };
         const header = reader.read(0, bytes.length);
         if (header.id !== ID.ebml || header.size === null || header.size > bytes.length - header.data) {
             return fail('undecodable', BROKEN);
@@ -307,11 +349,13 @@ export function scanWebm(bytes: Uint8Array): VideoScan {
             const end = element.size === null ? bytes.length : element.data + element.size;
             if (end > bytes.length) throw new Malformed();
             if (element.id === ID.segment) {
-                const segment = scanSegment(bytes, reader, element.data, end);
+                const segment = scanSegment(scan, element.data, end);
                 for (const edit of segment.edits) found.edits.push(edit);
                 found.size = found.size ?? segment.size;
                 found.segments += 1;
-            } else if (element.id !== ID.void || element.size === null) throw new Malformed();
+            } else if (element.id === ID.void && element.size !== null) {
+                for (const edit of scan.rewrite.blanked({ ...element, end })) found.edits.push(edit);
+            } else throw new Malformed();
             cursor.at = end;
         }
         if (found.segments === 0) return fail('undecodable', BROKEN);
