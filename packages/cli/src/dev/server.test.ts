@@ -170,6 +170,84 @@ describe('createDevServer', () => {
     });
 });
 
+describe('createDevServer（world.yaml の隣の素材）', () => {
+    const root = mkdtempSync(join(tmpdir(), 'ubichill-world-assets-'));
+    const dev = { current: undefined as DevServer | undefined, origin: '' };
+    const video = Buffer.from(Array.from({ length: 1000 }, (_, i) => i % 256));
+
+    beforeAll(async () => {
+        writeFileSync(join(root, 'world.html'), '<html><head></head></html>');
+        mkdirSync(join(root, 'default.assets', 'art'), { recursive: true });
+        writeFileSync(join(root, 'default.assets', 'art', 'hill.svg'), '<svg/>');
+        writeFileSync(join(root, 'default.assets', 'loop.webm'), video);
+        writeFileSync(join(root, 'secret.txt'), 'secret');
+        dev.current = createDevServer({
+            state: () => initialGenerationState('r'),
+            diagnostics: () => [],
+            goPort: () => undefined,
+            worldDist: root,
+            worldAssetsDir: join(root, 'default.assets'),
+            onReconfigure: () => {},
+        });
+        dev.origin = await listen(dev.current.server);
+    });
+    afterAll(async () => {
+        await dev.current?.close();
+        rmSync(root, { recursive: true, force: true });
+    });
+
+    const get = (path: string, init?: RequestInit) => fetch(`${dev.origin}${path}`, init);
+
+    it('素材の世代は問わずに今のファイルを配り、キャッシュさせない', async () => {
+        for (const generation of ['g1', 'g2']) {
+            const res = await get(`/__ubichill/world/${generation}/default.assets/art/hill.svg`);
+            expect(res.status).toBe(200);
+            expect(res.headers.get('content-type')).toBe('image/svg+xml');
+            expect(res.headers.get('cache-control')).toBe('no-store');
+            expect(await res.text()).toBe('<svg/>');
+        }
+        const head = await get('/__ubichill/world/g1/default.assets/loop.webm', { method: 'HEAD' });
+        expect(head.headers.get('content-length')).toBe('1000');
+        expect(head.headers.get('accept-ranges')).toBe('bytes');
+    });
+
+    it('Range には 206 で一部を返し、外を指す範囲は 416', async () => {
+        const part = await get('/__ubichill/world/g1/default.assets/loop.webm', { headers: { Range: 'bytes=10-19' } });
+        expect(part.status).toBe(206);
+        expect(part.headers.get('content-range')).toBe('bytes 10-19/1000');
+        expect(part.headers.get('content-type')).toBe('video/webm');
+        expect(Buffer.from(await part.arrayBuffer())).toEqual(video.subarray(10, 20));
+        const outside = await get('/__ubichill/world/g1/default.assets/loop.webm', {
+            headers: { Range: 'bytes=2000-' },
+        });
+        expect(outside.status).toBe(416);
+        expect(outside.headers.get('content-range')).toBe('bytes */1000');
+    });
+
+    it('別のワールドの素材の置き場所・無いファイル・ディレクトリ・置き場所の外は 404', async () => {
+        for (const path of [
+            '/__ubichill/world/g1/other.assets/art/hill.svg',
+            '/__ubichill/world/g1/default.assets/missing.svg',
+            '/__ubichill/world/g1/default.assets/art',
+        ]) {
+            expect((await get(path)).status, path).toBe(404);
+        }
+    });
+
+    it('ワールドが無い（mod から合成した）ときは素材の URL は全部 404', async () => {
+        const bare = createDevServer({
+            state: () => initialGenerationState('r'),
+            diagnostics: () => [],
+            goPort: () => undefined,
+            worldDist: root,
+            onReconfigure: () => {},
+        });
+        const origin = await listen(bare.server);
+        expect((await fetch(`${origin}/__ubichill/world/g1/default.assets/art/hill.svg`)).status).toBe(404);
+        await bare.close();
+    });
+});
+
 describe('absolutizeLock', () => {
     it('相対の baseUrl にだけオリジンを付け、外部の mod の baseUrl は変えない', () => {
         const entry = fakeMod('pen').lockEntry;

@@ -1,4 +1,5 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { signWorld } from '@ubichill/shared';
@@ -51,16 +52,11 @@ describe('ubichill verify <world.yaml>（署名が今の内容に対して有効
     const dir = { path: '' };
     const world = () => join(dir.path, 'w.yaml');
     const sig = () => join(dir.path, 'w.sig.json');
-    const writeSigned = async (author: string) => {
+    const writeSigned = async (author: string, worldYaml = VALID_WORLD_YAML) => {
         const key = await importSigningKey(await generateSigningKeyPkcs8());
-        const signature = await signWorld(
-            { definition: yaml.parse(VALID_WORLD_YAML), lock: null },
-            key,
-            webWorldCrypto,
-            {
-                author,
-            },
-        );
+        const signature = await signWorld({ definition: yaml.parse(worldYaml), lock: null }, key, webWorldCrypto, {
+            author,
+        });
         writeFileSync(sig(), JSON.stringify(signature));
     };
 
@@ -108,6 +104,42 @@ describe('ubichill verify <world.yaml>（署名が今の内容に対して有効
         writeFileSync(sig(), JSON.stringify(withoutAuthor));
         await runVerifyWorld([world()], silentLogger);
         expect(process.exitCode).toBe(1);
+    });
+
+    it('署名が有効でも、隣の素材のファイルが spec.assets のハッシュと合わなければ不合格（署名が守るのはハッシュだけ）', async () => {
+        const sri = (text: string) => `sha256-${createHash('sha256').update(text).digest('base64')}`;
+        const drive = `${'A'.repeat(42)}g.webp`;
+        const withAssets = VALID_WORLD_YAML.replace(
+            'apiVersion: ubichill.com/v1alpha1',
+            'apiVersion: ubichill.com/v1alpha2',
+        )
+            .replace('  displayName: A', '  displayName: A\n  thumbnail: asset:t.png')
+            .replace(
+                '  initialEntities: []',
+                [
+                    `  assets:\n    t.png: ${sri('PNG')}\n    ${drive}: sha256-${'A'.repeat(42)}g=`,
+                    '  initialEntities:',
+                    '    - id: d',
+                    '      transform: { x: 0, y: 0 }',
+                    '      components:',
+                    `        - { type: core:image, data: { src: "asset:${drive}" } }`,
+                ].join('\n'),
+            );
+        writeFileSync(world(), withAssets);
+        await writeSigned('youkan@ubichill.com', withAssets);
+        mkdirSync(join(dir.path, 'w.assets'));
+        writeFileSync(join(dir.path, 'w.assets', 't.png'), 'PNG');
+        // 手元に無いドライブの素材（中身は本体にある）は確かめない
+        await runVerifyWorld([world()], silentLogger);
+        expect(process.exitCode).toBeUndefined();
+
+        writeFileSync(join(dir.path, 'w.assets', 't.png'), 'edited');
+        const { logger, entries } = recordingLogger();
+        await runVerifyWorld([world()], logger);
+        expect(process.exitCode).toBe(1);
+        expect(entries).toEqual([
+            { level: 'error', message: expect.stringContaining(`中身が違う: ${join(dir.path, 'w.assets', 't.png')}`) },
+        ]);
     });
 
     it('YAML 以外を渡したら使い方を示す', async () => {

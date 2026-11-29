@@ -29,7 +29,7 @@ import {
     saveCredential,
 } from './credentials.ts';
 import { listDirsOnDisk, modVersionDirs } from './modLayout.ts';
-import { confirmEnvironment, publish } from './publish.ts';
+import { assertServerAssets, confirmEnvironment, publish } from './publish.ts';
 import { publishMods, type SignedMod } from './publishMods.ts';
 import {
     listedModIds,
@@ -252,6 +252,9 @@ export async function runPublish(argv: string[], term: Terminal): Promise<void> 
         fs: {
             readText: (path: string) => (existsSync(path) ? readFileSync(path, 'utf-8') : undefined),
             writeText: (path: string, text: string) => writeFileSync(path, text, 'utf-8'),
+            readBytes: (path: string) =>
+                statSync(path, { throwIfNoEntry: false })?.isFile() ? readFileSync(path) : undefined,
+            writeBytes: (path: string, bytes: Uint8Array) => writeFileSync(path, bytes),
             mkdir: (path: string) => mkdirSync(path, { recursive: true }),
         },
         request: (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown) =>
@@ -348,13 +351,16 @@ export async function runPublish(argv: string[], term: Terminal): Promise<void> 
         }
     }
     for (const worldPath of worldPaths) {
+        // 本体に置けない素材なら、install で YAML を書き直す前に止める
+        if (argValue(argv, 'out') === undefined && existsSync(worldPath))
+            assertServerAssets(yaml.parse(readFileSync(worldPath, 'utf-8')));
         if (!argv.includes('--no-install')) {
-            // mod を固定する（install と同じ）。署名は下でログインしたアカウントで行う
+            // mod と素材のハッシュを固定する（install と同じ）。署名は下でログインしたアカウントで行う
             const passthrough = argv.filter(
                 (a) => a.startsWith('--mods-dir=') || a.startsWith('--base-url=') || a === '--accept-capabilities',
             );
             await runInstall([worldPath, ...passthrough], term, { reuseExisting: true });
-            if (process.exitCode) throw new Error(`${worldPath}: mod を固定できなかったので公開しません`);
+            if (process.exitCode) throw new Error(`${worldPath}: mod・素材を固定できなかったので公開しません`);
         }
         await publish(deps, {
             worldPath,

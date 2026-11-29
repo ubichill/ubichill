@@ -1,8 +1,9 @@
+import { createHash } from 'node:crypto';
 import type { WorldSigningKey } from '@ubichill/shared';
 import { silentLogger } from '@ubichill/terminal';
 import { describe, expect, it } from 'vitest';
 import yaml from 'yaml';
-import { confirmEnvironment, type PublishDeps, publish } from './publish.ts';
+import { assertServerAssets, confirmEnvironment, type PublishDeps, publish, unpublishableReason } from './publish.ts';
 import { RegistrationError } from './registerWorks.ts';
 
 const key: WorldSigningKey = { publicKey: 'K'.repeat(43), sign: async () => 'S'.repeat(86) };
@@ -29,6 +30,7 @@ spec:
 function fakeDeps(
     files: Record<string, string>,
     handler: (method: string, path: string, body: unknown) => { status: number; body: Record<string, unknown> },
+    binaries: Record<string, Uint8Array> = {},
 ) {
     const requests: Array<{ method: string; path: string; body: unknown }> = [];
     const deps: PublishDeps = {
@@ -36,6 +38,10 @@ function fakeDeps(
             readText: (p) => files[p],
             writeText: (p, t) => {
                 files[p] = t;
+            },
+            readBytes: (p) => binaries[p],
+            writeBytes: (p, b) => {
+                binaries[p] = b;
             },
             mkdir: () => undefined,
         },
@@ -48,8 +54,19 @@ function fakeDeps(
         parseYaml: (t) => yaml.parse(t) as unknown,
         log: silentLogger,
     };
-    return { deps, requests, files };
+    return { deps, requests, files, binaries };
 }
+
+const sri = (bytes: Uint8Array) => `sha256-${createHash('sha256').update(bytes).digest('base64')}`;
+const HILL = new TextEncoder().encode('<svg>hill</svg>');
+/** 手元の素材（<名前>.assets/hill.svg）をサムネイルに使うワールド */
+const assetWorldYaml = (integrity = sri(HILL)) =>
+    worldYaml
+        .replace('apiVersion: ubichill.com/v1alpha1', 'apiVersion: ubichill.com/v1alpha2')
+        .replace(
+            '  thumbnail: https://example.com/thumbnail.png',
+            `  thumbnail: asset:hill.svg\n  assets:\n    hill.svg: ${integrity}`,
+        );
 
 describe('publish（本体へ）', () => {
     it('手元の組（yaml・lock・作者付きの署名）をそのまま 1 回の PUT で送る（手元に対応を記録しない）', async () => {
@@ -191,6 +208,99 @@ describe('publish（外部ホスト向け --out）', () => {
                 requireRegistration: true,
             }),
         ).rejects.toThrow(RegistrationError);
+    });
+});
+
+describe('publish（ワールドに含めた素材）', () => {
+    it('--out は素材を <dir>/<名前>.assets/ に書き出す', async () => {
+        const { deps, files, binaries } = fakeDeps(
+            { 'worlds/w.yaml': assetWorldYaml() },
+            () => ({ status: 500, body: {} }),
+            { 'worlds/w.assets/hill.svg': HILL },
+        );
+        await publish(deps, { worldPath: 'worlds/w.yaml', credential, outDir: 'dist' });
+        expect(files['dist/w.yaml']).toBe(assetWorldYaml());
+        expect(binaries['dist/w.assets/hill.svg']).toEqual(HILL);
+    });
+
+    it('書き出し先が元の場所なら素材を写さない（CI の publish worlds/*.yaml --out=worlds）', async () => {
+        const { deps, binaries } = fakeDeps({ 'worlds/w.yaml': assetWorldYaml() }, () => ({ status: 500, body: {} }), {
+            'worlds/w.assets/hill.svg': HILL,
+        });
+        const writes: string[] = [];
+        const writeBytes = deps.fs.writeBytes;
+        deps.fs.writeBytes = (path, bytes) => {
+            writes.push(path);
+            writeBytes(path, bytes);
+        };
+        await publish(deps, { worldPath: 'worlds/w.yaml', credential, outDir: 'worlds/' });
+        expect(writes).toEqual([]);
+        expect(binaries['worlds/w.assets/hill.svg']).toEqual(HILL);
+    });
+
+    it('素材の中身が spec.assets のハッシュと違う・ファイルが無いなら、何も書き出さずに止める', async () => {
+        const cases: Array<[Record<string, Uint8Array>, RegExp]> = [
+            [
+                { 'worlds/w.assets/hill.svg': new TextEncoder().encode('edited') },
+                /ハッシュと合いません.*ubichill install/s,
+            ],
+            [{}, /素材のファイルがありません: worlds\/w\.assets\/hill\.svg/],
+        ];
+        for (const [binaries, error] of cases) {
+            const { deps, files } = fakeDeps(
+                { 'worlds/w.yaml': assetWorldYaml() },
+                () => ({ status: 500, body: {} }),
+                binaries,
+            );
+            await expect(publish(deps, { worldPath: 'worlds/w.yaml', credential, outDir: 'dist' })).rejects.toThrow(
+                error,
+            );
+            expect(Object.keys(files)).toEqual(['worlds/w.yaml']);
+        }
+    });
+
+    it('手元の素材を含むワールドは本体へ送らず、--out を案内する', async () => {
+        const { deps, requests } = fakeDeps({ 'w.yaml': assetWorldYaml() }, () => ({ status: 200, body: {} }), {
+            'w.assets/hill.svg': HILL,
+        });
+        const failure = publish(deps, { worldPath: 'w.yaml', credential });
+        await expect(failure).rejects.toThrow(/--out で外部ホストに置いてください/);
+        await expect(failure).rejects.toThrow(/素材 hill\.svg はこのサーバーに置けません/);
+        expect(requests).toEqual([]);
+    });
+
+    it('エディタで上げた素材（ドライブのファイル名とハッシュが合う）だけなら本体へ送れる', async () => {
+        const hash = `${'A'.repeat(42)}g`;
+        const yamlText = assetWorldYaml(`sha256-${hash}=`).replaceAll('hill.svg', `${hash}.webp`);
+        const { deps, requests } = fakeDeps({ 'w.yaml': yamlText }, () => ({
+            status: 200,
+            body: { url: 'https://ubichill.com/api/v1/authors/youkan/worlds/my-world.yaml' },
+        }));
+        await publish(deps, { worldPath: 'w.yaml', credential });
+        expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual(['PUT /api/v1/worlds']);
+    });
+
+    it('assertServerAssets: install で YAML を書き直す前に、手元の素材の参照で止める', () => {
+        expect(() =>
+            assertServerAssets(yaml.parse(worldYaml.replace('https://example.com/thumbnail.png', 'asset:t.png'))),
+        ).toThrow(/素材 t\.png は手元のファイルです/);
+        expect(() =>
+            assertServerAssets(
+                yaml.parse(worldYaml.replace('https://example.com/thumbnail.png', `asset:${'A'.repeat(42)}g.webp`)),
+            ),
+        ).not.toThrow();
+        expect(() => assertServerAssets(yaml.parse(worldYaml))).not.toThrow();
+    });
+
+    it('spec.assets に無い参照・古い apiVersion は署名する前に止め、install を案内する', () => {
+        const stale = assetWorldYaml().replace(/ {2}assets:\n.*\n/, '');
+        expect(unpublishableReason({ definition: yaml.parse(stale), lock: null })).toMatch(
+            /素材 hill\.svg が spec\.assets にありません.*ubichill install/,
+        );
+        const oldVersion = assetWorldYaml().replace('v1alpha2', 'v1alpha1');
+        expect(unpublishableReason({ definition: yaml.parse(oldVersion), lock: null })).toMatch(
+            /^ワールドの定義が正しくありません: apiVersion/,
+        );
     });
 });
 

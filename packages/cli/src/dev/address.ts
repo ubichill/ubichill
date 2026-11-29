@@ -72,3 +72,10 @@ export function devOrigins(urls: DevUrls, port: number): string[] {
     const shown = [urls.local, ...urls.network].flatMap((url) => (url ? [new URL(url).origin] : []));
     return [...new Set([...fixed, ...shown])];
 }
+
+/**
+ * ワールドの URL（素材の URL もここから決まる）に使うオリジン。素材の URL は部屋の定義に入って全員に配られるので、
+ * ほかの機械からも開けるときは LAN の URL にする（この機械からも届く）。手元だけなら localhost。
+ */
+export const worldOrigin = (urls: DevUrls, port: number): string =>
+    new URL(urls.network[0] ?? urls.local ?? `http://localhost:${port}/`).origin;

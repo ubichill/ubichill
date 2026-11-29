@@ -24,7 +24,7 @@ export {
     webWorldCrypto,
 } from './worldCrypto.ts';
 
-// `runInstall`/`runUpdate`（Node専用: fs/path依存）はメインバーレルからは export しない
+// `runInstall`/`runUpdate`・ワールドの素材（Node専用: fs/path依存）はメインバーレルからは export しない
 // （frontend が @ubichill/loader を import した際に node:fs がバンドルへ混入し、ブラウザで
 // クラッシュするため。CLI からは `@ubichill/loader/install-dependencies` /
-// `@ubichill/loader/update-dependencies` のサブパスで直接 import する）。
+// `@ubichill/loader/update-dependencies` / `@ubichill/loader/world-assets` のサブパスで直接 import する）。

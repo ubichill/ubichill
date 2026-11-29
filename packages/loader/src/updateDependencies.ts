@@ -4,6 +4,7 @@
  * ロックを再生成する（`ubichill update`）。
  *
  * `source.version: 'latest'`（と省略）の mod は現行最新で lock を作り直し、その版を YAML に書いて固定する。
+ * ワールドに含めた素材のハッシュ（spec.assets）と apiVersion も、install と同じく今のファイルから書き直す。
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -24,8 +25,9 @@ import type { Logger } from '@ubichill/terminal';
 import yaml from 'yaml';
 import { buildWorldLock, createDependencyAwareLockEntryGetter, resolveLatestVersion } from './buildWorldLock.ts';
 import { resolvePackage } from './packages.ts';
+import { describeMissingAssets, readWorldAssets, withWorldAssets } from './worldAssets.ts';
 import { writeWorldFiles } from './worldFiles.ts';
-import { pinWorldYaml } from './worldPins.ts';
+import { pinWorldYaml, writeWorldAssetsYaml } from './worldPins.ts';
 
 function argValue(argv: string[], name: string): string | undefined {
     const hit = argv.find((a) => a.startsWith(`--${name}=`));
@@ -53,7 +55,11 @@ export async function runUpdate(argv: string[], log: Logger): Promise<void> {
     }
 
     const raw = readFileSync(worldPath, 'utf-8');
-    const def = WorldDefinitionSchema.parse(yaml.parse(raw));
+    const written: unknown = yaml.parse(raw);
+    // スキーマは spec.assets に無い参照を断るので、素材を入れてから検証する
+    const assets = readWorldAssets(worldPath, written);
+    if (assets.missing.length > 0) throw new Error(describeMissingAssets(worldPath, assets.missing));
+    const def = WorldDefinitionSchema.parse(withWorldAssets(written, assets.update));
     const modsDir = argValue(argv, 'mods-dir')
         ? resolve(argValue(argv, 'mods-dir') as string)
         : join(process.cwd(), 'mods');
@@ -101,7 +107,7 @@ export async function runUpdate(argv: string[], log: Logger): Promise<void> {
         bumps.push(`${dep.name}: ${dep.source.version} → ${latest}`);
     }
 
-    const parsed = WorldDefinitionSchema.parse(doc.toJS());
+    const parsed = WorldDefinitionSchema.parse(withWorldAssets(doc.toJS(), assets.update));
     const next = {
         ...parsed,
         spec: {
@@ -139,11 +145,14 @@ export async function runUpdate(argv: string[], log: Logger): Promise<void> {
     writeWorldFiles([
         {
             path: worldPath,
-            text: pinWorldYaml(
-                JSON.stringify(yaml.parse(raw)) === JSON.stringify(doc.toJS()) ? raw : String(doc),
-                lock,
-                PROTOCOL_VERSION,
-                Object.fromEntries(localBumps),
+            text: writeWorldAssetsYaml(
+                pinWorldYaml(
+                    JSON.stringify(written) === JSON.stringify(doc.toJS()) ? raw : String(doc),
+                    lock,
+                    PROTOCOL_VERSION,
+                    Object.fromEntries(localBumps),
+                ),
+                assets.update,
             ),
             expected: raw,
         },

@@ -18,7 +18,7 @@
  *   ubichill ci create --name=<表示名> [--server=<url>] [--device]
  *   ubichill publish <world.yaml>... [--server=<url>] [--out=<dir>] [--public-url=<url>] [--require-registration] [--no-install] [--accept-capabilities]
  *   ubichill publish <mods のビルド出力>... [--server=<url>] [--public-url=<url>] [--check-public] [--require-registration]   mod の配布物に署名する
- *   ubichill world build <world.yaml> [--id=<instanceId>] [--max-users=<n>] [--out=<path>]   Go に渡す定義 JSON を作る
+ *   ubichill world build <world.yaml> [--id=<instanceId>] [--max-users=<n>] [--world-url=<url>] [--out=<path>]   Go に渡す定義 JSON を作る
  *   ubichill dev     [world.yaml] [--port=<n>] [--host[=<addr>]] [--mods-dir=<dir>] [--max-users=<n>]   手元の mod を本番と同じ Go で動かす開発サーバー
  *
  * どのコマンドにも `--debug`（または env UBICHILL_DEBUG=1）を付けられる。ログを詳しくし、失敗にスタックトレースを付ける。

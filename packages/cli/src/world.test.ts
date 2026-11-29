@@ -45,6 +45,31 @@ describe('buildInstanceDefinition', () => {
         );
     });
 
+    it('--world-url を渡すと、含めた素材をその隣（<名前>.assets/）から読む。省略時は手元のファイルの URL', () => {
+        const withAsset = `
+apiVersion: ubichill.com/v1alpha2
+kind: World
+metadata: { name: home, version: 1.0.0 }
+spec:
+  displayName: Home
+  assets:
+    hill.svg: sha256-${'A'.repeat(43)}=
+  initialEntities:
+    - id: hill
+      transform: { x: 0, y: 0 }
+      components:
+        - { type: "core:image", data: { src: "asset:hill.svg" } }
+`;
+        const srcOf = (worldUrl?: string) =>
+            buildInstanceDefinition({ worldPath: '/w/home.yaml', worldText: withAsset, worldUrl }).snapshot.entities[0]
+                ?.data;
+        expect(srcOf('https://worlds.example/home.yaml')).toMatchObject({
+            src: 'https://worlds.example/home.assets/hill.svg',
+        });
+        expect(srcOf()).toMatchObject({ src: 'file:///w/home.assets/hill.svg' });
+        expect(() => srcOf('file:///w/home.yaml')).toThrow('--world-url は http(s) の URL です');
+    });
+
     it('mod を使わないワールドは lock が無くても作れる', () => {
         const empty = worldText.replace(/ {2}dependencies:[\s\S]*$/, '  initialEntities: []\n');
         expect(buildInstanceDefinition({ worldPath: '/w/e.yaml', worldText: empty }).snapshot.entities).toEqual([]);

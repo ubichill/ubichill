@@ -20,7 +20,8 @@ import {
 import type { Logger } from '@ubichill/terminal';
 import yaml from 'yaml';
 
-const USAGE = 'usage: ubichill world build <world.yaml> [--id=<instanceId>] [--max-users=<n>] [--out=<path>]';
+const USAGE =
+    'usage: ubichill world build <world.yaml> [--id=<instanceId>] [--max-users=<n>] [--world-url=<url>] [--out=<path>]';
 
 /** Go の InstanceDefinition が受け付ける範囲（protocol/instance/openapi.json）。 */
 const MAX_USERS_LIMIT = 1000;
@@ -34,6 +35,11 @@ export interface WorldBuildInput {
     lockText?: string;
     id?: string;
     maxUsers?: number;
+    /**
+     * ワールドを配る URL（`<名前>.assets/` を隣に置く場所）。含めた素材の URL をここから決める。
+     * 省略時は手元のファイルの URL（file://）で、含めた素材はブラウザから読めない。
+     */
+    worldUrl?: string;
 }
 
 /**
@@ -41,7 +47,10 @@ export interface WorldBuildInput {
  * lock に無い mod を参照していれば throw する。
  */
 export function buildInstanceDefinition(input: WorldBuildInput): InstanceDefinition {
-    const url = pathToFileURL(input.worldPath).href;
+    if (input.worldUrl !== undefined && !/^https?:\/\//.test(input.worldUrl)) {
+        throw new Error('--world-url は http(s) の URL です');
+    }
+    const url = input.worldUrl ?? pathToFileURL(input.worldPath).href;
     const parsedLock = input.lockText === undefined ? undefined : ModLockSchema.parse(JSON.parse(input.lockText));
     const world = definitionToResolved(
         yaml.parse(input.worldText),
@@ -89,6 +98,7 @@ export async function runWorld(argv: string[], log: Logger): Promise<void> {
         lockText: existsSync(lockPath) ? readFileSync(lockPath, 'utf-8') : undefined,
         id: argValue(rest, 'id'),
         maxUsers: maxUsersArg === undefined ? undefined : Number(maxUsersArg),
+        worldUrl: argValue(rest, 'world-url'),
     });
     const json = `${JSON.stringify(definition, null, 2)}\n`;
     const out = argValue(rest, 'out');
