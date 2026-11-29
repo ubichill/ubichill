@@ -1,0 +1,15 @@
+{
+  "id": "sky",
+  "version": "1.0.0",
+  "manifestIntegrity": "sha256-JJB3OW7qI2uM41Td2vE1wWs2B3yIMPisM2gcvmpZj90=",
+  "components": {
+    "sky:starry": {
+      "workerUrl": "./starry/index.8e5c873c.js",
+      "integrity": "sha256-jlyHPB+3Dlz54kq9uX3HFb+H7TksmV341i2/yrtwVTk=",
+      "capabilities": [
+        "scene:read",
+        "surface:draw"
+      ]
+    }
+  }
+}

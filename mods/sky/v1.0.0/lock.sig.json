@@ -1,0 +1,12 @@
+{
+  "format": "ubichill-signature",
+  "version": 2,
+  "kind": "mod",
+  "alg": "ed25519",
+  "publicKey": "PUlU51o_Sch92myux0fHEFuRJSxUbKiN9GC54o1fKW0",
+  "author": "ubichill@ubichill.com",
+  "subject": "sky",
+  "subjectVersion": "1.0.0",
+  "contentHash": "sha256-lQLeuI189bju30rzouHIUJu7l6x8gfDjyCFhPz5n+zM=",
+  "signature": "E9GYkdg7oBHeeQPmAZOcxw25_2ldW2MsKqykUWzBK4twU2b59HxyWWriysX_yDPIKd_FUjODdK_hJKHLqHGBCA"
+}

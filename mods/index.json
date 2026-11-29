@@ -54,6 +54,22 @@
     ]
   },
   {
+    "id": "sky",
+    "name": "sky",
+    "version": "1.0.0",
+    "components": [
+      "sky:starry"
+    ],
+    "versions": [
+      {
+        "version": "1.0.0",
+        "components": [
+          "sky:starry"
+        ]
+      }
+    ]
+  },
+  {
     "id": "wasm-demo",
     "name": "wasm-demo",
     "version": "1.0.2",

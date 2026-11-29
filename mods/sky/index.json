@@ -1,0 +1,18 @@
+[
+  {
+    "id": "sky",
+    "name": "sky",
+    "version": "1.0.0",
+    "components": [
+      "sky:starry"
+    ],
+    "versions": [
+      {
+        "version": "1.0.0",
+        "components": [
+          "sky:starry"
+        ]
+      }
+    ]
+  }
+]
