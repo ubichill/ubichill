@@ -90,11 +90,26 @@ describe('definitionToResolved', () => {
         expect(plain.environment).not.toHaveProperty('backgroundParallax');
     });
 
-    it('背景の動画は http(s) だけ、背景の視差は 0〜1 だけ、Entity の視差は 0〜3 だけ', () => {
+    it('つなぎ目の秒数は動画があるときだけ写し、0 は書かなかったのと同じにする', () => {
+        const resolve = (environment: Record<string, unknown>) =>
+            definitionToResolved(definition({ environment }), url, source).environment;
+        expect(resolve({ backgroundVideo: 'https://example.com/a.mp4', backgroundVideoFade: 1 })).toMatchObject({
+            backgroundVideoFade: 1,
+        });
+        expect(resolve({ backgroundVideo: 'https://example.com/a.mp4', backgroundVideoFade: 0 })).not.toHaveProperty(
+            'backgroundVideoFade',
+        );
+        // 動画を外した後に残った秒数は配らない
+        expect(resolve({ backgroundVideoFade: 1 })).not.toHaveProperty('backgroundVideoFade');
+    });
+
+    it('背景の動画は http(s) だけ、つなぎ目は 0〜3 秒だけ、背景の視差は 0〜1 だけ、Entity の視差は 0〜3 だけ', () => {
         const invalid = (spec: Record<string, unknown>) => () => validateWorldDefinition(definition(spec), url);
         expect(invalid({ environment: { backgroundVideo: 'javascript:alert(1)' } })).toThrow();
         expect(invalid({ environment: { backgroundParallax: 1.5 } })).toThrow();
         expect(invalid({ environment: { backgroundParallax: -0.1 } })).toThrow();
+        expect(invalid({ environment: { backgroundVideoFade: -1 } })).toThrow();
+        expect(invalid({ environment: { backgroundVideoFade: 3.5 } })).toThrow();
         const entityWith = (parallax: number) => ({
             initialEntities: [{ id: 'a', transform: { x: 0, y: 0 }, components: [{ type: 'core:image', parallax }] }],
         });

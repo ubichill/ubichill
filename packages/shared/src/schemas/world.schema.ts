@@ -186,12 +186,16 @@ const BackgroundImageUrl = z
 /** Entity の視差（`parallax`）に入れられる範囲。 */
 export const PARALLAX_RANGE = { min: 0, max: 3 } as const;
 
+/** 背景の動画のつなぎ目を消す秒数の上限（長いと最後のコマが止まって見える） */
+export const BACKGROUND_VIDEO_FADE_MAX = 3;
+
 export const WorldEnvironmentSchema = z.object({
     backgroundColor: HexColor.default('#F0F8FF'),
     // 既定値を持たせない（足す前のワールドの解釈を変えない）。無ければ背景は色だけ
     backgroundImage: BackgroundImageUrl.optional(),
     backgroundImageFit: z.enum(BACKGROUND_IMAGE_FITS).optional(),
     backgroundVideo: BackgroundImageUrl.optional(),
+    backgroundVideoFade: z.number().min(0).max(BACKGROUND_VIDEO_FADE_MAX).optional(),
     /** 背景がスクロールで動く速さ。1（省略時）はワールドといっしょ、0 は画面に固定 */
     backgroundParallax: z.number().min(0).max(1).optional(),
     worldSize: z

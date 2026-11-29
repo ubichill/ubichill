@@ -16,7 +16,8 @@ interface WorldInfoFormProps {
 
 /**
  * コントロールパネルの「ワールド情報」タブの中身。
- * displayName / 名前（URL）/ description / thumbnail / capacity / worldSize / 背景色。版は公開のたびに自動で上がるので出さない。
+ * displayName / 名前（URL）/ description / thumbnail / capacity。版は公開のたびに自動で上がるので出さない。
+ * ワールドの大きさと背景は環境の欄（EnvironmentInspector。エディタの右）で変える。
  *
  * 編集は親の definition を直接更新する（即時反映・ローカル）。サーバーへの保存は
  * 「閉じる」「Cmd/Ctrl+S」で行う。公開設定・mod 管理はそれぞれ別タブの責務。
@@ -27,10 +28,6 @@ export function WorldInfoForm({ definition, onChange, onShootThumbnail }: WorldI
     const onUpdateMetadata = (patch: Partial<WorldDefinition['metadata']>) =>
         onChange({ ...definition, metadata: { ...definition.metadata, ...patch } });
     const spec = definition.spec;
-    const env = spec.environment ?? {
-        backgroundColor: '#F0F8FF',
-        worldSize: { width: 2000, height: 1500 },
-    };
 
     return (
         <div className={css({ display: 'flex', flexDirection: 'column', gap: '5' })}>
@@ -130,160 +127,9 @@ export function WorldInfoForm({ definition, onChange, onShootThumbnail }: WorldI
                         />
                     </Field>
                 </div>
-                <div className={css({ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '4' })}>
-                    <Field label="ワールド幅">
-                        <input
-                            type="number"
-                            min={100}
-                            name="world-size-width"
-                            value={env.worldSize?.width ?? 2000}
-                            onChange={(e) =>
-                                onUpdateSpec({
-                                    environment: {
-                                        ...env,
-                                        worldSize: {
-                                            ...(env.worldSize ?? { width: 2000, height: 1500 }),
-                                            width: Number.parseInt(e.target.value, 10) || 100,
-                                        },
-                                    },
-                                })
-                            }
-                            className={inputStyle}
-                        />
-                    </Field>
-                    <Field label="ワールド高さ">
-                        <input
-                            type="number"
-                            min={100}
-                            name="world-size-height"
-                            value={env.worldSize?.height ?? 1500}
-                            onChange={(e) =>
-                                onUpdateSpec({
-                                    environment: {
-                                        ...env,
-                                        worldSize: {
-                                            ...(env.worldSize ?? { width: 2000, height: 1500 }),
-                                            height: Number.parseInt(e.target.value, 10) || 100,
-                                        },
-                                    },
-                                })
-                            }
-                            className={inputStyle}
-                        />
-                    </Field>
-                </div>
-                <Field label="背景色">
-                    <div className={css({ display: 'flex', gap: '8px', alignItems: 'center' })}>
-                        <input
-                            type="color"
-                            name="world-bgColor-picker"
-                            value={env.backgroundColor ?? '#F0F8FF'}
-                            onChange={(e) =>
-                                onUpdateSpec({
-                                    environment: { ...env, backgroundColor: e.target.value.toUpperCase() },
-                                })
-                            }
-                            className={css({
-                                width: '48px',
-                                height: '36px',
-                                borderRadius: '8px',
-                                border: '1px solid',
-                                borderColor: 'border',
-                                cursor: 'pointer',
-                            })}
-                        />
-                        <input
-                            type="text"
-                            name="world-bgColor"
-                            value={env.backgroundColor ?? '#F0F8FF'}
-                            onChange={(e) => onUpdateSpec({ environment: { ...env, backgroundColor: e.target.value } })}
-                            pattern="^#[0-9A-Fa-f]{6}$"
-                            className={inputStyle}
-                        />
-                    </div>
-                </Field>
-                <Field label="背景の画像">
-                    <WorldAssetField
-                        accept="image"
-                        name="world-bgImage"
-                        label="背景の画像の URL"
-                        value={env.backgroundImage ?? ''}
-                        onChange={(next) =>
-                            onUpdateSpec({ environment: { ...env, backgroundImage: next.trim() || undefined } })
-                        }
-                    />
-                    {env.backgroundImage && (
-                        <select
-                            name="world-bgImageFit"
-                            aria-label="背景の画像の敷き方"
-                            value={env.backgroundImageFit ?? 'cover'}
-                            onChange={(e) =>
-                                onUpdateSpec({
-                                    environment: {
-                                        ...env,
-                                        backgroundImageFit: e.target.value === 'tile' ? 'tile' : 'cover',
-                                    },
-                                })
-                            }
-                            className={inputStyle}
-                        >
-                            <option value="cover">ワールドいっぱいに広げる</option>
-                            <option value="tile">元の大きさで並べる</option>
-                        </select>
-                    )}
-                </Field>
-                <Field label="背景の動画">
-                    <WorldAssetField
-                        accept="video"
-                        name="world-bgVideo"
-                        label="背景の動画の URL"
-                        value={env.backgroundVideo ?? ''}
-                        onChange={(next) =>
-                            onUpdateSpec({ environment: { ...env, backgroundVideo: next.trim() || undefined } })
-                        }
-                    />
-                </Field>
-                {(env.backgroundImage || env.backgroundVideo) && (
-                    <Field label="背景の動き">
-                        <select
-                            name="world-bgParallax"
-                            aria-label="スクロールしたときの背景の動き"
-                            value={String(backgroundParallaxPreset(env.backgroundParallax))}
-                            onChange={(e) => {
-                                const value = Number(e.target.value);
-                                onUpdateSpec({
-                                    environment: { ...env, backgroundParallax: value === 1 ? undefined : value },
-                                });
-                            }}
-                            className={inputStyle}
-                        >
-                            {BACKGROUND_PARALLAX_PRESETS.map((preset) => (
-                                <option key={preset.value} value={preset.value}>
-                                    {preset.label}
-                                </option>
-                            ))}
-                        </select>
-                    </Field>
-                )}
             </div>
         </div>
     );
-}
-
-/** 背景の視差の見本。数を打たせず、遠さで選ぶ。 */
-const BACKGROUND_PARALLAX_PRESETS = [
-    { value: 1, label: 'ワールドといっしょに動く' },
-    { value: 0.5, label: '少し遠く（ゆっくり動く）' },
-    { value: 0.2, label: '遠く（ほとんど動かない）' },
-    { value: 0, label: '画面に固定' },
-] as const;
-
-/** 保存された値に一番近い見本（手で書いた中途半端な値も選択肢のどれかに見せる）。 */
-function backgroundParallaxPreset(value: number | undefined): number {
-    const target = value ?? 1;
-    return BACKGROUND_PARALLAX_PRESETS.reduce((best, preset) =>
-        Math.abs(preset.value - target) < Math.abs(best.value - target) ? preset : best,
-    ).value;
 }
 
 const inputStyle = css({

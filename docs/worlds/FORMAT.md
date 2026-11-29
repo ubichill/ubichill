@@ -31,6 +31,7 @@ spec:
     backgroundImage: https://.../bg.webp  # 任意（http(s) の URL）
     backgroundImageFit: cover # 任意。cover（既定・広さいっぱいに広げる）か tile（元の大きさで並べる）
     backgroundVideo: https://.../bg.mp4   # 任意（http(s) の URL）。音なしでくり返す。画像より手前
+    backgroundVideoFade: 1    # 任意（0〜3 秒）。最後から最初に戻るとき、最後のコマをこの秒数で消す（つなぎ目の飛びを隠す）。0（既定）はそのまま戻る
     backgroundParallax: 1     # 任意（0〜1）。背景がスクロールで動く速さ。1（既定）はワールドといっしょ、0 は画面に固定
     worldSize: { width: 2000, height: 1500 }
   initialEntities: []       # 後述（既定 []）

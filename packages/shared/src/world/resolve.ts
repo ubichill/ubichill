@@ -186,6 +186,7 @@ export function mapToResolved(
                 ? { backgroundImage: env.backgroundImage, backgroundImageFit: env.backgroundImageFit ?? 'cover' }
                 : {}),
             ...(env.backgroundVideo ? { backgroundVideo: env.backgroundVideo } : {}),
+            ...(env.backgroundVideo && env.backgroundVideoFade ? { backgroundVideoFade: env.backgroundVideoFade } : {}),
             ...(env.backgroundParallax !== undefined ? { backgroundParallax: env.backgroundParallax } : {}),
         },
         capacity: def.spec.capacity,

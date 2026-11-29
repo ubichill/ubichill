@@ -101,6 +101,7 @@ export function EditorPreview({
             backgroundImage: env?.backgroundImage,
             backgroundImageFit: env?.backgroundImageFit,
             backgroundVideo: env?.backgroundVideo,
+            backgroundVideoFade: env?.backgroundVideoFade,
             backgroundParallax: env?.backgroundParallax,
         }),
         [
@@ -109,6 +110,7 @@ export function EditorPreview({
             env?.backgroundImage,
             env?.backgroundImageFit,
             env?.backgroundVideo,
+            env?.backgroundVideoFade,
             env?.backgroundParallax,
         ],
     );

@@ -229,6 +229,8 @@ export interface WorldEnvironmentData {
     backgroundImageFit?: 'cover' | 'tile';
     /** 背景の動画（http(s) の URL。音なし・くり返し）。画像より手前に描く */
     backgroundVideo?: string;
+    /** 背景の動画の最後から最初へ戻るとき、最後のコマを何秒かけて消すか（つなぎ目をなめらかにする）。省略・0 はそのまま戻る */
+    backgroundVideoFade?: number;
     /**
      * 背景（画像・動画）がスクロールで動く速さ。1 はワールドといっしょに動き（省略時。足す前の見た目）、0 は画面に固定。
      */
