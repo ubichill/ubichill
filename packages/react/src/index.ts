@@ -25,6 +25,7 @@ export {
 export { ErrorBoundary } from './components/ErrorBoundary';
 export type { HoldState } from './components/HoldContext';
 export { HoldProvider, useHold } from './components/HoldContext';
+export { ModHostServicesProvider } from './components/ModHostServicesContext';
 export { ModUIMount } from './components/ModUIMount';
 export type {
     PermissionContextValue,
@@ -54,6 +55,8 @@ export { useWorld, WorldContext, WorldProvider } from './hooks/useWorld';
 export { collectColliders, useWorldSimulation } from './hooks/useWorldSimulation';
 export type { InstanceGrant, ResolveInstance } from './lib/instanceSocket';
 export { InstanceJoinRejected } from './lib/instanceSocket';
+export type { ReadFeed } from './lib/modFeed';
+export type { TravelToInstance } from './lib/modPortal';
 export {
     createMediaOutputStore,
     DEFAULT_MEDIA_OUTPUT,

@@ -98,6 +98,18 @@ describe('detectCapabilities（Ubi API の静的検出）', () => {
         expect(detectCapabilities('Ubi.media.play("t");')).toContain('media:control');
     });
 
+    it('Ubi.feed → feed:read、Ubi.portal → portal:travel（どちらも safe）', () => {
+        expect(detectCapabilities('await Ubi.feed.read("instances.lively");')).toEqual(['feed:read']);
+        expect(detectCapabilities('await Ubi.portal.open(id);')).toEqual(['portal:travel']);
+        // 似た名前の別の API では付けない
+        expect(detectCapabilities('Ubi.feedback(); Ubi.portals;')).toEqual([]);
+        expect(getCapabilityRisk('feed:read')).toBe('safe');
+        expect(getCapabilityRisk('portal:travel')).toBe('safe');
+        expect(buildAllowedCommands(['feed:read']).has('FEED_READ')).toBe(true);
+        expect(buildAllowedCommands(['feed:read']).has('PORTAL_TRAVEL')).toBe(false);
+        expect(COMMAND_TO_CAPABILITY.PORTAL_TRAVEL).toBe('portal:travel');
+    });
+
     it('Ubi API を使わないコードは空配列を返す', () => {
         expect(detectCapabilities('const x = 1 + 2; console.log(x);')).toEqual([]);
     });

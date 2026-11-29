@@ -29,7 +29,11 @@ export type RuntimeFeature =
     /** `Ubi.canvas` のストロークの `mode: 'erase'` と `Ubi.canvas.replaceStrokes`。古い Host は消しゴムを描き足しとして描き、描き直しを捨てる */
     | 'canvas:erase'
     /** `Ubi.surface`（Component の箱に描く面）。古い Host には `Ubi.surface` 自体が無い */
-    | 'surface';
+    | 'surface'
+    /** `Ubi.feed`（本体が配る公開の情報を読む）。古い Host には `Ubi.feed` 自体が無い。読めない画面かは `read` の失敗で分かる */
+    | 'feed'
+    /** `Ubi.portal`（ほかのインスタンスへ移るかを尋ねる）。古い Host には `Ubi.portal` 自体が無い */
+    | 'portal';
 
 export type RuntimeModule = {
     /** Host のプロトコル版（`PROTOCOL_VERSION`）。 */
@@ -66,6 +70,8 @@ const HOST_FEATURE_PROTOCOL: Partial<Record<RuntimeFeature, number>> = {
     'media:surface': 6,
     'canvas:erase': 7,
     surface: 8,
+    feed: 9,
+    portal: 9,
 };
 
 function validates(webAssembly: typeof WebAssembly | undefined, bytes: Uint8Array<ArrayBuffer>): boolean {

@@ -13,6 +13,7 @@ import { useMemo, useRef } from 'react';
 import { css } from '@/styled-system/css';
 import { Z_INDEX } from '@/styles/layers';
 import { EntityRenderer } from './EntityRenderer';
+import { ModHostServicesBridge } from './ModHostServicesBridge';
 import { useModRegistry } from './ModRegistryContext';
 import { useSpawnScroll } from './useSpawnScroll';
 import { useScrollVariables, WorldBackdrop, WorldBackground } from './WorldBackdrop';
@@ -32,7 +33,9 @@ export const WorldStage: React.FC = () => {
     return (
         <RideProvider>
             <HoldProvider>
-                <InstanceSurface />
+                <ModHostServicesBridge>
+                    <InstanceSurface />
+                </ModHostServicesBridge>
             </HoldProvider>
         </RideProvider>
     );

@@ -10,14 +10,18 @@
  */
 import {
     CommandType,
+    FEED_READ_TIMEOUT_MS,
     FETCH_LIMITS,
     type ModGuestCommand,
     type ModWorkerMessage,
     normalizeFetchLimits,
+    PORTAL_TRAVEL_TIMEOUT_MS,
     UbiError,
     UbiErrorCode,
 } from '@ubichill/shared';
+import { checkFeedRead } from './feedRead';
 import { abortedFetchResult } from './fetchHandler';
+import { checkPortalTravel } from './portalTravel';
 import type { HostHandlers, HostSurfaceContext } from './types';
 
 /** RPC タイムアウトを型で判別するための専用エラー（文字列マッチをやめるため）。 */
@@ -223,6 +227,45 @@ export async function dispatchCommand<TPayloadMap extends Record<string, unknown
                 return await raceWithAbort(issue, signal, () => {
                     throw abortError(signal);
                 });
+            } finally {
+                ctx.closeRequest(command.id);
+            }
+        }
+        case CommandType.FEED_READ: {
+            const request = checkFeedRead(command.payload);
+            if (!request.ok) throw new UbiError(request.code, request.message);
+            if (!handlers.onFeedRead) {
+                throw new UbiError(UbiErrorCode.FEED_UNAVAILABLE, 'この Host はフィードに対応していません');
+            }
+            const signal = ctx.openRequest(command.id, FEED_READ_TIMEOUT_MS);
+            try {
+                return await raceWithAbort(handlers.onFeedRead(request.name, request.limit, { signal }), signal, () => {
+                    throw new UbiError(
+                        UbiErrorCode.FEED_READ_FAILED,
+                        `フィード ${request.name} を時間内に読めませんでした`,
+                    );
+                });
+            } finally {
+                ctx.closeRequest(command.id);
+            }
+        }
+        case CommandType.PORTAL_TRAVEL: {
+            const request = checkPortalTravel(command.payload);
+            if (!request.ok) throw new UbiError(request.code, request.message);
+            if (!handlers.onPortalTravel) {
+                throw new UbiError(UbiErrorCode.PORTAL_UNAVAILABLE, 'この Host はほかのインスタンスへ移れません');
+            }
+            // 確かめる画面は閉じられないので、待つのをやめても画面と Host の流れはそのまま残る
+            const signal = ctx.openRequest(command.id, PORTAL_TRAVEL_TIMEOUT_MS);
+            try {
+                await raceWithAbort(
+                    handlers.onPortalTravel(request.instanceId, { label: request.label }),
+                    signal,
+                    () => {
+                        throw new UbiError(UbiErrorCode.RPC_TIMEOUT, '確かめる画面の答えを待つのをやめました');
+                    },
+                );
+                return undefined;
             } finally {
                 ctx.closeRequest(command.id);
             }

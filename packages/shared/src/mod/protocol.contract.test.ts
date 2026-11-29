@@ -20,6 +20,16 @@ describe('Host ⇔ Worker のプロトコルの契約', () => {
     it('今の定義は、契約の最新の版と一致する（変えたら PROTOCOL_VERSION を上げて契約に版を足す）', () => {
         expect(protocolContractProblems(current, PROTOCOL_CONTRACTS)).toEqual([]);
     });
+
+    it('v9 は v8 に FEED_READ と PORTAL_TRAVEL を足しただけ（消した名前・増えたイベントは無い）', () => {
+        const v8 = PROTOCOL_CONTRACTS.find((c) => c.version === 8);
+        const v9 = PROTOCOL_CONTRACTS.find((c) => c.version === 9);
+        if (!v8 || !v9) throw new Error('v8・v9 の契約がありません');
+        expect(v9.commands.filter((c) => !v8.commands.includes(c)).sort()).toEqual(['FEED_READ', 'PORTAL_TRAVEL']);
+        expect(v8.commands.filter((c) => !v9.commands.includes(c))).toEqual([]);
+        expect(v9.events).toEqual(v8.events);
+        expect(v9.inputEvents).toEqual(v8.inputEvents);
+    });
 });
 
 describe('protocolContractProblems', () => {

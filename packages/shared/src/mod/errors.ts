@@ -7,7 +7,7 @@
  *   - Worker 側: `catch (e) { if (e instanceof UbiError && e.code === UbiErrorCode.FETCH_DOMAIN_NOT_ALLOWED) ... }`
  *   - Host 側  : RPC レスポンスや診断レポートに code を載せて返す
  *
- * カテゴリ接頭辞でグルーピングしている (FETCH_ / RPC_ / CAPABILITY_ / WORKER_ / PERF_ / RESOURCE_)。
+ * カテゴリ接頭辞でグルーピングしている (FETCH_ / RPC_ / CAPABILITY_ / FEED_ / PORTAL_ / WORKER_ / PERF_ / RESOURCE_)。
  */
 
 export const UbiErrorCode = {
@@ -58,6 +58,22 @@ export const UbiErrorCode = {
     IDENTITY_UNAVAILABLE: 'IDENTITY_UNAVAILABLE',
     /** 宛先がサービスのオリジン（https://example.com）になっていない */
     IDENTITY_AUDIENCE_INVALID: 'IDENTITY_AUDIENCE_INVALID',
+
+    // ── feed (Ubi.feed) ──
+    /** この画面ではフィードを読めない（world.html など、本体の情報を持たない画面） */
+    FEED_UNAVAILABLE: 'FEED_UNAVAILABLE',
+    /** mod が読めないフィード（知らない名前・個人のフィード） */
+    FEED_NOT_ALLOWED: 'FEED_NOT_ALLOWED',
+    /** フィードを読めなかった（通信の失敗・時間切れ。少し待てば読めることがある） */
+    FEED_READ_FAILED: 'FEED_READ_FAILED',
+
+    // ── portal (Ubi.portal) ──
+    /** この画面ではほかのインスタンスへ移れない（world.html・エディタのプレビュー） */
+    PORTAL_UNAVAILABLE: 'PORTAL_UNAVAILABLE',
+    /** 行き先がこのサーバーのインスタンスの ID の形になっていない */
+    PORTAL_INVALID_INSTANCE: 'PORTAL_INVALID_INSTANCE',
+    /** 前の頼みの確かめる画面が出ている・終わったばかり（確かめる画面を続けて出さない） */
+    PORTAL_BUSY: 'PORTAL_BUSY',
 
     // ── runtime ──
     /** 実行環境（ブラウザ・Host）がその機能を持たない */

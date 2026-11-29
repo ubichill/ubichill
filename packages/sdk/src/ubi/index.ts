@@ -20,6 +20,8 @@ import type { EntityModule } from './entity';
 import { createEntityModule } from './entity';
 import type { EventModule } from './event';
 import { createEventModule } from './event';
+import type { FeedModule } from './feed';
+import { createFeedModule } from './feed';
 import type { GripModule } from './grip';
 import { createGripModule } from './grip';
 import type { IdentityModule } from './identity';
@@ -28,6 +30,8 @@ import type { MediaModule } from './media';
 import { createMediaModule } from './media';
 import type { PlayerModule } from './player';
 import { createPlayerModule } from './player';
+import type { PortalModule } from './portal';
+import { createPortalModule } from './portal';
 import { createReadTracker } from './reactiveTracking';
 import type { RideModule } from './ride';
 import { createRideModule } from './ride';
@@ -107,6 +111,8 @@ type PendingRequest = {
  *   Ubi.asset.*     — 同梱アセット・WASM（integrity 照合つき）
  *   Ubi.runtime.*   — 実行環境の能力判定（WASM の機能・Host の版）
  *   Ubi.identity.*  — 外部サービスへの身元証明（サービストークン）
+ *   Ubi.feed.*      — 本体が配る公開の情報（にぎわっているインスタンスなど）を読む
+ *   Ubi.portal.*    — 見る人にほかのインスタンスへ移るかを尋ねる（本体が確かめる画面を出す）
  *   Ubi.fetch(url)  — HTTP（ユーザーが許可したドメインのみ。バイナリ・取り消し対応）
  *   Ubi.registerSystem(fn) — ECS System 登録
  *   Ubi.log(msg, level)
@@ -180,6 +186,10 @@ export class UbiSDK {
     public readonly runtime: RuntimeModule;
     /** 外部サービスへの身元証明。`token(audience)` でそのサービス専用の短命なトークンを受け取る。 */
     public readonly identity: IdentityModule;
+    /** 本体が配るフィード。`read('instances.lively')` で今にぎわっているインスタンスを読む（公開の情報だけ）。 */
+    public readonly feed: FeedModule;
+    /** ほかのインスタンスへの案内。`open(instanceId)` で本体が確かめる画面を出し、見る人が選べば移る。 */
+    public readonly portal: PortalModule;
     /** @internal Ubi.state / Ubi.entity の実装で使用。modからは Ubi.entity 経由で操作する。 */
     private readonly _world: WorldModule;
 
@@ -233,6 +243,8 @@ export class UbiSDK {
         this.identity = createIdentityModule((cmd, rpcOptions) =>
             this._rpc(cmd, { timeoutMs: UbiSDK.FETCH_RPC_TIMEOUT_MS, ...rpcOptions }),
         );
+        this.feed = createFeedModule(rpc);
+        this.portal = createPortalModule(rpc);
         this.runtime = createRuntimeModule(() => this._hostProtocolVersion, {
             webAssembly: globalThis.WebAssembly,
             sharedArrayBuffer: (globalThis as { SharedArrayBuffer?: unknown }).SharedArrayBuffer,

@@ -13,6 +13,8 @@ import type {
     ComponentInstance,
     EmitRoute,
     EntityPatchPayload,
+    FeedItem,
+    FeedName,
     FetchOptions,
     FetchResult,
     InputFrameEvent,
@@ -57,6 +59,17 @@ export type HostHandlers<TPayloadMap extends Record<string, unknown> = Record<st
     onMessage?: (msg: ModWorkerMessage<TPayloadMap>) => void;
     /** Worker が Ubi.identity.token() を呼んだときに発火する。失敗は UbiError を投げる。 */
     onIdentityToken?: (audience: string, context: { signal: AbortSignal }) => Promise<RpcIdentityTokenResult>;
+    /**
+     * Worker が Ubi.feed.read() を呼んだときに発火する。name・limit は確かめた値（mod が読める公開のフィード・1〜上限）。
+     * 読めないときは UbiError（`FEED_UNAVAILABLE`・`FEED_READ_FAILED`）を投げる。context.signal は取り消し・制限時間・Worker 破棄で abort される。
+     */
+    onFeedRead?: (name: FeedName, limit: number, context: { signal: AbortSignal }) => Promise<readonly FeedItem[]>;
+    /**
+     * Worker が Ubi.portal.open() を呼んだときに発火する。本体の確かめる画面を出し、移らずに流れが終わったら解決する。
+     * instanceId はこのサーバーのインスタンスの ID の形を確かめたもの、label は画面に出せる形に整えたもの（無ければ null）。
+     * 続けて頼まれたら UbiError（`PORTAL_BUSY`）、移れない画面なら `PORTAL_UNAVAILABLE` を投げる。
+     */
+    onPortalTravel?: (instanceId: string, options: { label: string | null }) => Promise<void>;
     onReady?: () => void;
     /** Worker の初期化が失敗したとき (構文エラー等) に発火。Host はローディングを終了する */
     onInitFailed?: (error: string) => void;

@@ -235,6 +235,106 @@ describe('dispatchCommand: IDENTITY_TOKEN', () => {
     });
 });
 
+describe('dispatchCommand: FEED_READ', () => {
+    const command = (id: string, payload: unknown) => ({ type: CommandType.FEED_READ, id, payload }) as ModGuestCommand;
+
+    it('確かめた名前と収めた件数で onFeedRead を呼び、結果を返す', async () => {
+        const items = [{ id: 'room-1' }];
+        const onFeedRead = vi.fn(async () => items as never);
+        const result = await dispatchCommand(
+            command('f1', { name: 'instances.lively', limit: 999 }),
+            makeCtx({ onFeedRead }),
+        );
+        expect(result).toBe(items);
+        expect(onFeedRead).toHaveBeenCalledWith('instances.lively', 20, { signal: expect.any(AbortSignal) });
+    });
+
+    it('知らない名前は onFeedRead を呼ばずに FEED_NOT_ALLOWED（Object.prototype の名前でも）', async () => {
+        const onFeedRead = vi.fn(async () => []);
+        for (const name of ['instances.secret', 'constructor', 42, undefined]) {
+            await expect(dispatchCommand(command('f2', { name }), makeCtx({ onFeedRead }))).rejects.toMatchObject({
+                code: 'FEED_NOT_ALLOWED',
+            });
+        }
+        expect(onFeedRead).not.toHaveBeenCalled();
+    });
+
+    it('ハンドラーが無い Host では FEED_UNAVAILABLE', async () => {
+        await expect(dispatchCommand(command('f3', { name: 'instances.lively' }), makeCtx({}))).rejects.toMatchObject({
+            code: 'FEED_UNAVAILABLE',
+        });
+    });
+
+    it('時間内に読めなければ FEED_READ_FAILED で返し、リクエストを閉じる', async () => {
+        // AbortSignal.timeout は偽の時計で進まないので、制限時間の signal を手で切る
+        const timer = new AbortController();
+        const opened: { id: string; timeoutMs: number }[] = [];
+        const closed: string[] = [];
+        const ctx = makeCtx(
+            { onFeedRead: () => new Promise<never>(() => {}) },
+            {
+                openRequest: (id, timeoutMs) => {
+                    opened.push({ id, timeoutMs });
+                    return timer.signal;
+                },
+                closeRequest: (id) => closed.push(id),
+            },
+        );
+        const pending = dispatchCommand(command('f4', { name: 'instances.lively' }), ctx);
+        timer.abort(new DOMException('時間切れ', 'TimeoutError'));
+        await expect(pending).rejects.toMatchObject({ code: 'FEED_READ_FAILED' });
+        expect(opened).toEqual([{ id: 'f4', timeoutMs: 15_000 }]);
+        expect(closed).toEqual(['f4']);
+    });
+});
+
+describe('dispatchCommand: PORTAL_TRAVEL', () => {
+    const command = (id: string, payload: unknown) =>
+        ({ type: CommandType.PORTAL_TRAVEL, id, payload }) as ModGuestCommand;
+
+    it('確かめた ID と整えた名前で onPortalTravel を呼び、流れが終わったら undefined で返す', async () => {
+        const onPortalTravel = vi.fn(async () => {});
+        const result = await dispatchCommand(
+            command('p1', { instanceId: 'room_1-A', label: '  夜の\n丘  ' }),
+            makeCtx({ onPortalTravel }),
+        );
+        expect(result).toBeUndefined();
+        expect(onPortalTravel).toHaveBeenCalledWith('room_1-A', { label: '夜の 丘' });
+    });
+
+    it('ほかのサーバーの住所・パス・URL は onPortalTravel を呼ばずに PORTAL_INVALID_INSTANCE', async () => {
+        const onPortalTravel = vi.fn(async () => {});
+        for (const instanceId of ['room@b.example', '../admin', 'https://evil.example/', '', 'a'.repeat(65), 7]) {
+            await expect(
+                dispatchCommand(command('p2', { instanceId }), makeCtx({ onPortalTravel })),
+            ).rejects.toMatchObject({ code: 'PORTAL_INVALID_INSTANCE' });
+        }
+        expect(onPortalTravel).not.toHaveBeenCalled();
+    });
+
+    it('ハンドラーが無い Host では PORTAL_UNAVAILABLE', async () => {
+        await expect(dispatchCommand(command('p3', { instanceId: 'room-1' }), makeCtx({}))).rejects.toMatchObject({
+            code: 'PORTAL_UNAVAILABLE',
+        });
+    });
+
+    it('答えを待っている間に CMD_ABORT されたら待つのをやめ、リクエストを残さない', async () => {
+        const requests = createHostRequests();
+        const ctx = makeCtx(
+            { onPortalTravel: () => new Promise<never>(() => {}) },
+            {
+                openRequest: (id, timeoutMs) => requests.open(id, timeoutMs),
+                closeRequest: (id) => requests.close(id),
+                abortRequest: (id) => requests.abort(id),
+            },
+        );
+        const pending = dispatchCommand(command('p4', { instanceId: 'room-1' }), ctx);
+        await dispatchCommand({ type: CommandType.CMD_ABORT, payload: { requestId: 'p4' } } as ModGuestCommand, ctx);
+        await expect(pending).rejects.toMatchObject({ code: 'RPC_TIMEOUT' });
+        expect(requests.size).toBe(0);
+    });
+});
+
 describe('withRpcTimeout', () => {
     it('解決した RPC の timer は残さない（秒に数千回送る mod でも timer が溜まらない）', async () => {
         vi.useFakeTimers();

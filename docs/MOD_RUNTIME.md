@@ -112,6 +112,7 @@ Ubi.runtime.require('wasm'); // 使えなければ UNSUPPORTED_FEATURE の UbiEr
 | `media:surface` | `component: 'core:media'` の参照を `Ubi.media.*` の描画先にする（古い Host は描かない） | Host のプロトコル版（v6 以上） |
 | `canvas:erase` | `Ubi.canvas` の消しゴム（`mode: 'erase'`）と `replaceStrokes` | Host のプロトコル版（v7 以上） |
 | `surface` | `Ubi.surface`（Component の箱に描く面。OffscreenCanvas） | Host のプロトコル版（v8 以上） |
+| `feed` / `portal` | `Ubi.feed`（本体が配る公開の情報を読む）・`Ubi.portal`（ほかのインスタンスへ移るかを尋ねる） | Host のプロトコル版（v9 以上） |
 
 古い Host には `Ubi.runtime` 自体が無い。古い Host でも動かしたい mod は `Ubi.runtime?.supports(...)` と書く。
 
@@ -241,6 +242,26 @@ mod が Component の箱に Canvas（2D・WebGL・WebGL2）で描くための面
 
 止める合図に従わず `setTimeout` で描き続ける mod は止められない（Host にできるのは Worker を止めることだけ）。
 古い Host（v7 以前）には `Ubi.surface` 自体が無いので、古い Host でも動かしたい mod は `Ubi.runtime?.supports('surface')` で確かめる。
+
+---
+
+## フィードと移る案内（`Ubi.feed`・`Ubi.portal`）
+
+フィードの決まり（名前・公開と個人・件数の上限）は [design/feeds.md](./design/feeds.md)、API は [API.md](./API.md) の「Ubi.feed・Ubi.portal」。
+ここは Host が Worker の頼みをどう扱うか。
+
+| 決めたこと | 理由 |
+| --- | --- |
+| 名前・件数・行き先の ID は sandbox が確かめてから Host のアプリに渡す（`FEED_READ` は知らない名前と個人のフィードを断り、件数を 1〜上限に収める。`PORTAL_TRAVEL` はこのサーバーのインスタンスの ID の形だけを通し、名前から改行・制御文字・向きを変える文字を除いて 60 文字までにする） | Worker は信頼しない。アプリ（フィードの読む口・移り方）は確かめた値だけを受け取る |
+| 読む口・移り方は `@ubichill/react` の `ModHostServicesProvider` でアプリから受け取る。無い画面（world.html）・渡さない口（エディタの移り方）は `FEED_UNAVAILABLE`・`PORTAL_UNAVAILABLE` で断る | API の場所・確かめる画面・画面の移り方はアプリが決める（`ServiceTokenProvider` と同じ形）。world.html は SNS を持たない |
+| 読む口の失敗の中身は mod に渡さず `FEED_READ_FAILED` にする。結果は写しを渡す | 通信先の URL など、mod に要らない情報を渡さない。本体は結果を使い回すので、同じ配列を渡さない |
+| 権限 `feed:read` は safe | 読めるのは公開の情報（だれに見せてもよい）だけ。mod は読んだものを共有の状態・外へ流せるので、個人のフィードは権限があっても読ませない |
+| 権限 `portal:travel` は safe。移るのは本体の確かめる画面で見る人が選んだときだけ | mod が勝手に人を動かせない。確かめる画面の名前は本体が引いた行き先のワールドの名前を先に出し、引けないときだけ mod の `label` を出す（名前を偽って誘わせない） |
+| 確かめる画面はページに 1 つ（どの mod でも、出ている間は `PORTAL_BUSY`）。同じ mod（作者＋mod の ID。Worker がいくつあっても 1 つ）は、前の流れが終わってから 3 秒は頼めない | 断られてすぐ出し直す mod・Worker をいくつも並べる mod に、確かめる画面を続けて出させない |
+| `PORTAL_TRAVEL` は 10 分待つ。待つのをやめても確かめる画面は閉じない | 見る人が答えるまで待つ（既定の RPC は 10 秒）。移り方は取り消せないので、画面は答えが出るまで残る |
+| 移ったら応答しない（流れの後に今のインスタンスの接続が閉じていたら、Worker が止まるまで待つ） | 移る流れは今のインスタンスを出てから終わり、Worker が止まるのはその後の描画。その間に応答すると、mod が「移らなかった」と読んでしまう。応答しなければ「解決した = 移らなかった」と読める |
+
+同じ mod が 3 秒ごとに頼み続けることは止めない（見る人はその mod の権限を外すか、インスタンスを出られる）。
 
 ---
 

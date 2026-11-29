@@ -22,6 +22,8 @@ export const CMD_TO_HANDLER = {
     [CommandType.CANVAS_COMMIT_STROKE]: 'onCanvasCommitStroke',
     [CommandType.CANVAS_REPLACE_STROKES]: 'onCanvasReplaceStrokes',
     [CommandType.SURFACE_OPEN]: 'onSurfaceOpen',
+    [CommandType.FEED_READ]: 'onFeedRead',
+    [CommandType.PORTAL_TRAVEL]: 'onPortalTravel',
     [CommandType.MEDIA_LOAD]: 'onMediaLoad',
     [CommandType.MEDIA_PLAY]: 'onMediaPlay',
     [CommandType.MEDIA_PAUSE]: 'onMediaPause',

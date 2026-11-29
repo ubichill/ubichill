@@ -37,7 +37,8 @@
 //     名前は増えていないが、古い Host はこれらを黙って捨てるので版を上げる（mod は Ubi.runtime.supports で確かめる）。
 // v7: CanvasStrokeData に任意の mode（'draw' | 'erase'）、CANVAS_REPLACE_STROKES（永続レイヤーの描き直し）を追加。
 // v8: 描く面（SURFACE_OPEN で OffscreenCanvas を受け取り、EVT_SURFACE_STATE で大きさ・止める合図・位置を受ける）を追加。
-export const PROTOCOL_VERSION = 8;
+// v9: フィードを読む FEED_READ（Ubi.feed）と、見る人にほかのインスタンスへ移るかを尋ねる PORTAL_TRAVEL（Ubi.portal）を追加。
+export const PROTOCOL_VERSION = 9;
 
 /**
  * これ未満のバージョンで作られた mod とは互換性がない下限。
@@ -120,6 +121,15 @@ function clampLimit(value: number | undefined, fallback: number, max: number): n
     return Math.min(value, max);
 }
 
+/** Host が Ubi.feed.read を待つ時間。過ぎたら FEED_READ_FAILED で返す（SDK はこれより少し長く待つ）。 */
+export const FEED_READ_TIMEOUT_MS = 15_000;
+
+/**
+ * Ubi.portal.open で、見る人が確かめる画面に答えるのを待つ時間。過ぎたら Host は待つのをやめる
+ * （画面は閉じない。SDK はこれより少し長く待つ）。
+ */
+export const PORTAL_TRAVEL_TIMEOUT_MS = 600_000;
+
 /** mod が指定した timeoutMs / maxBytes を {@link FETCH_LIMITS} の範囲に収める（Host と SDK で同じ値を使う）。 */
 export function normalizeFetchLimits(options?: { timeoutMs?: number; maxBytes?: number }): {
     timeoutMs: number;
@@ -162,6 +172,10 @@ export const CommandType = {
     CANVAS_REPLACE_STROKES: 'CANVAS_REPLACE_STROKES',
     // surface
     SURFACE_OPEN: 'SURFACE_OPEN',
+    // feed（本体が配る公開の情報を読む）
+    FEED_READ: 'FEED_READ',
+    // portal（見る人にほかのインスタンスへ移るかを尋ねる。インスタンスの `portal:open`（ポータルを置く）とは別）
+    PORTAL_TRAVEL: 'PORTAL_TRAVEL',
     // media
     MEDIA_LOAD: 'MEDIA_LOAD',
     MEDIA_PLAY: 'MEDIA_PLAY',
