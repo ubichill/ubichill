@@ -128,7 +128,7 @@ export interface CommandContext<TPayloadMap extends Record<string, unknown> = Re
     abortRequest(id: string): void;
     /** mod に同梱したアセットを integrity 照合のうえ読む。 */
     loadAsset(path: string, signal: AbortSignal): Promise<ArrayBuffer>;
-    /** 描く面を開く権利を取る（1 つの Worker に 1 つ。2 回目は UbiError）。開けなかったら release で返す。 */
+    /** 描く面を置く権利を取る（置いてある面は 1 つ。頼み直されたら前の面を片付ける）。開けなかったら release で返す。 */
     claimSurface(): { context: HostSurfaceContext; release(): void };
 }
 

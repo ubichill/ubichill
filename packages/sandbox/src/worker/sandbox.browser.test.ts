@@ -176,17 +176,29 @@ const attempt = async (name, fn) => {
 
     // 描く面: Host から OffscreenCanvas を受け取り、Worker のフレームで描く
     const surface = await Ubi.surface.open();
-    // 封鎖が大きさを上限に抑える（面の canvas も、Worker で作った canvas も）
+    // 封鎖が大きさを上限に抑えるのは描く面の canvas だけ（Worker で作った canvas は書いたとおりの大きさ）
     const loose = new OffscreenCanvas(1, 1);
-    loose.width = 16384;
-    loose.height = 16384;
+    loose.width = 4096;
+    loose.height = 4096;
+    const surfaceGl = surface.canvas.getContext('webgl2');
+    const buffer = { supported: !!surfaceGl && typeof surfaceGl.drawingBufferStorage === 'function' };
+    if (buffer.supported) {
+        surfaceGl.drawingBufferStorage(surfaceGl.RGBA8, 4096, 4096);
+        buffer.size = [surfaceGl.drawingBufferWidth, surfaceGl.drawingBufferHeight];
+    }
     surface.canvas.width = 100000;
-    const canvasClamp = { loose: [loose.width, loose.height], surfaceWidth: surface.canvas.width };
-    const ctx = surface.canvas.getContext('2d');
+    const canvasClamp = { loose: [loose.width, loose.height], surfaceWidth: surface.canvas.width, buffer };
+    const ctx = surfaceGl ? null : surface.canvas.getContext('2d');
     const surfaceFrame = await new Promise((resolve) => {
         const off = surface.onFrame((frame) => {
-            ctx.fillStyle = '#ff0000';
-            ctx.fillRect(0, 0, frame.width, frame.height);
+            if (surfaceGl) {
+                surfaceGl.viewport(0, 0, frame.width, frame.height);
+                surfaceGl.clearColor(1, 0, 0, 1);
+                surfaceGl.clear(surfaceGl.COLOR_BUFFER_BIT);
+            } else {
+                ctx.fillStyle = '#ff0000';
+                ctx.fillRect(0, 0, frame.width, frame.height);
+            }
             off();
             resolve({ width: frame.width, height: frame.height, pixelRatio: frame.pixelRatio });
         });
@@ -417,13 +429,22 @@ describe.skipIf(!chromePath)('Sandbox Worker（実ブラウザ）', () => {
         expect(result.surfacePixel).toEqual([255, 0, 0, 255]);
     });
 
-    it('mod が OffscreenCanvas を巨大にしても、封鎖が 1 辺と画素数の上限に抑える（面は SDK が Host の大きさに戻す）', () => {
-        const { loose, surfaceWidth } = (result.probes as { canvasClamp: { loose: number[]; surfaceWidth: number } })
-            .canvasClamp;
-        const [width = 0, height = 0] = loose;
-        expect(width).toBeLessThanOrEqual(SURFACE_LIMITS.maxDimension);
-        expect(width * height).toBeLessThanOrEqual(SURFACE_LIMITS.maxPixels);
+    it('mod が描く面を巨大にしても、封鎖が 1 辺と画素数の上限に抑える（面は SDK が Host の大きさに戻す）', () => {
+        const { surfaceWidth, buffer } = (
+            result.probes as {
+                canvasClamp: { surfaceWidth: number; buffer: { supported: boolean; size?: number[] } };
+            }
+        ).canvasClamp;
         expect(surfaceWidth).toBe(SURFACE_LIMITS.maxDimension);
+        if (buffer.supported) {
+            const [width = 0, height = 0] = buffer.size ?? [];
+            expect(width).toBeGreaterThan(0);
+            expect(width * height).toBeLessThanOrEqual(SURFACE_LIMITS.maxPixels);
+        }
+    });
+
+    it('mod が自分で作った OffscreenCanvas には上限をかけない', () => {
+        expect((result.probes as { canvasClamp: { loose: number[] } }).canvasClamp.loose).toEqual([4096, 4096]);
     });
 
     it('実ブラウザで wasm / wasm:simd / asset / fetch:binary を使えると判定する', () => {

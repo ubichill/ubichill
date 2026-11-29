@@ -20,6 +20,10 @@ export const u16 = (n: number): number[] => [(n >>> 8) & 255, n & 255];
 export const u32 = (n: number): number[] => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
 export const u64 = (n: number): number[] => [...u32(Math.floor(n / 2 ** 32)), ...u32(n >>> 0)];
 
+/** count 個の 32 ビットの数の表（大きな表を引数に広げずに作る） */
+export const u32Table = (count: number, value: (n: number) => number): Uint8Array =>
+    Uint8Array.from({ length: count * 4 }, (_, k) => (value(Math.floor(k / 4)) >>> (24 - (k % 4) * 8)) & 255);
+
 /** 中に bytes を含むか（消したはずの文字が残っていないか確かめる） */
 export const contains = (haystack: Uint8Array, needle: string): boolean =>
     Buffer.from(haystack).includes(Buffer.from(needle));
@@ -78,19 +82,50 @@ export const mdhd = (created = 0x55555555) =>
 export const hdlr = (handler: string, name = 'SecretCam Handler') =>
     fullBox('hdlr', 0, u32(0), handler, new Array(12).fill(0), name, [0]);
 
-/** 標本の表。chunks は各 chunk の場所、runs は stsc の（最初の chunk, chunk ごとの標本の数）、sizes は標本の大きさ */
+/**
+ * 映像の標本の記述（VisualSampleEntry）。compressor は compressorname に入れる名前（先頭の 1 バイトが長さ、合わせて 32 バイト）
+ */
+export function visualSampleEntry(
+    type: string,
+    options: { width: number; height: number; compressor: string; children?: Uint8Array[] },
+): Uint8Array {
+    return box(
+        type,
+        new Array(6).fill(0),
+        u16(1),
+        new Array(16).fill(0),
+        u16(options.width),
+        u16(options.height),
+        u32(0x480000),
+        u32(0x480000),
+        u32(0),
+        u16(1),
+        [options.compressor.length],
+        options.compressor,
+        new Array(31 - options.compressor.length).fill(0),
+        u16(0x18),
+        u16(0xffff),
+        ...(options.children ?? []),
+    );
+}
+
+/**
+ * 標本の表。chunks は各 chunk の場所、runs は stsc の（最初の chunk, chunk ごとの標本の数）、sizes は標本の大きさ、
+ * sampleEntries は stsd の中の標本の記述
+ */
 export function stbl(table: {
     chunks: number[];
     runs: Array<[number, number]>;
     sizes: number[];
     wide?: boolean;
+    sampleEntries?: Uint8Array[];
 }): Uint8Array {
     const offsets = table.wide
         ? fullBox('co64', 0, u32(table.chunks.length), ...table.chunks.map(u64))
         : fullBox('stco', 0, u32(table.chunks.length), ...table.chunks.map(u32));
     return box(
         'stbl',
-        fullBox('stsd', 0, u32(0)),
+        fullBox('stsd', 0, u32(table.sampleEntries?.length ?? 0), ...(table.sampleEntries ?? [])),
         fullBox('stts', 0, u32(0)),
         fullBox(
             'stsc',

@@ -1,4 +1,4 @@
-import { CommandType, HostEventType, UbiErrorCode } from '@ubichill/shared';
+import { CommandType, HostEventType, UbiError, UbiErrorCode } from '@ubichill/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_EMIT_DATA_BYTES } from './commandDispatch';
 import { ModHostManager } from './ModHostManager';
@@ -179,17 +179,35 @@ describe('ModHostManager: 描く面', () => {
         expect(worker.transfers[index]).toEqual([canvas]);
     });
 
-    it('2 回目は RESOURCE_LIMIT_EXCEEDED で断り、Host には 1 回しか置かせない', async () => {
-        const onSurfaceOpen = vi.fn(() => ({ canvas: new FakeOffscreenCanvas() as OffscreenCanvas, state }));
+    it('頼み直されたら前の面を片付けてから置き直す（応答を受け取り損ねた open() を開き直せる。面は常に 1 つ）', async () => {
+        const contexts: HostSurfaceContext[] = [];
+        const onSurfaceOpen = vi.fn((context: HostSurfaceContext) => {
+            // 置き直すときは、新しい面を置く前に前の面が片付いている
+            expect(contexts.every((previous) => previous.signal.aborted)).toBe(true);
+            contexts.push(context);
+            return { canvas: new FakeOffscreenCanvas() as OffscreenCanvas, state };
+        });
         const worker = start({ capabilities: ['surface:draw'], handlers: { onSurfaceOpen } });
         worker.send(open('r1'));
         worker.send(open('r2'));
         await flush();
-        expect(onSurfaceOpen).toHaveBeenCalledTimes(1);
+        expect(onSurfaceOpen).toHaveBeenCalledTimes(2);
         expect(rpcResponses(worker)).toEqual([
             expect.objectContaining({ id: 'r1', success: true }),
-            expect.objectContaining({ id: 'r2', success: false, errorCode: UbiErrorCode.RESOURCE_LIMIT_EXCEEDED }),
+            expect.objectContaining({ id: 'r2', success: true }),
         ]);
+        const [first, second] = contexts;
+        expect(first?.signal.aborted).toBe(true);
+        expect(second?.signal.aborted).toBe(false);
+
+        // 片付けた面の状態は送らない
+        first?.sendState({ ...state, activity: 'paused' });
+        second?.sendState({ ...state, width: 300 });
+        const surfaceEvents = worker.posted.filter((m) => (m as { type?: string }).type === 'EVT_SURFACE_STATE');
+        expect(surfaceEvents).toEqual([{ type: 'EVT_SURFACE_STATE', payload: { ...state, width: 300 } }]);
+
+        for (const manager of managers.splice(0)) manager.destroy();
+        expect(second?.signal.aborted).toBe(true);
     });
 
     it('Host が開けなかった（例外）ときは権利を返し、次の open() で開ける', async () => {
@@ -209,13 +227,21 @@ describe('ModHostManager: 描く面', () => {
             expect.objectContaining({ id: 'r1', success: false, errorCode: UbiErrorCode.RPC_HANDLER_ERROR }),
             expect.objectContaining({ id: 'r2', success: true }),
         ]);
-        // 開けた後の 3 回目は断る
-        worker.send(open('r3'));
-        await flush();
-        expect(rpcResponses(worker).at(-1)).toMatchObject({
-            id: 'r3',
-            errorCode: UbiErrorCode.RESOURCE_LIMIT_EXCEEDED,
+    });
+
+    it('Host が今だけ置けないと断った code（RPC_HANDLER_ERROR）はそのまま返し、開けなかった面の signal も片付ける', async () => {
+        const contexts: HostSurfaceContext[] = [];
+        const onSurfaceOpen = vi.fn((context: HostSurfaceContext) => {
+            contexts.push(context);
+            throw new UbiError(UbiErrorCode.RPC_HANDLER_ERROR, '描く面を置く場所がまだありません');
         });
+        const worker = start({ capabilities: ['surface:draw'], handlers: { onSurfaceOpen } });
+        worker.send(open('r1'));
+        await flush();
+        expect(rpcResponses(worker)).toEqual([
+            expect.objectContaining({ id: 'r1', success: false, errorCode: UbiErrorCode.RPC_HANDLER_ERROR }),
+        ]);
+        expect(contexts[0]?.signal.aborted).toBe(true);
     });
 
     it('surface:draw を宣言していなければ開かせない', async () => {

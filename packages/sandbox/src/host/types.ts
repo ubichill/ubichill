@@ -31,9 +31,9 @@ import type { TickMetric } from './modDiagnostics';
 
 export type { EmitRoute, EmitScope, FetchOptions, FetchResult, ResolvedRef } from '@ubichill/shared';
 
-/** 描く面を開いた Host に、Manager が渡すもの。面は Worker と同じだけ生きる。 */
+/** 描く面を開いた Host に、Manager が渡すもの。面は Worker と同じだけ生きる（頼み直されたら置き直す）。 */
 export interface HostSurfaceContext {
-    /** Worker を止める（destroy）と abort する。置いた `<canvas>` と監視を片付けるのに使う。 */
+    /** Worker を止めた（destroy）とき・面を置き直すときに abort する。置いた `<canvas>` と監視を片付けるのに使う。 */
     readonly signal: AbortSignal;
     /** 面の状態（大きさ・止める合図・画面上の位置）が変わったら Worker に送る。 */
     sendState(state: SurfaceState): void;
@@ -89,7 +89,8 @@ export type HostHandlers<TPayloadMap extends Record<string, unknown> = Record<st
     onCanvasReplaceStrokes?: (targetId: string, strokes: CanvasStrokeData[]) => void;
     /**
      * Worker が Ubi.surface.open() を呼んだときに発火する。Component の箱に `<canvas>` を置いて OffscreenCanvas を返す。
-     * 使えない環境では UbiError を投げる。1 つの Worker につき 1 回までしか呼ばれない。
+     * 使えない環境では `UNSUPPORTED_FEATURE`、今は置けないだけ（置く場所がまだ無い等）なら SDK が頼み直せる
+     * `RPC_HANDLER_ERROR` の UbiError を投げる。頼み直されたときは、前の面の `signal` を abort してから呼ぶ。
      */
     onSurfaceOpen?: (context: HostSurfaceContext) => HostSurfaceOpened;
     /** Worker が Ubi.media.load() を呼んだときに発火する */

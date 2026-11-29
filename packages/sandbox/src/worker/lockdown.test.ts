@@ -1,6 +1,7 @@
 import vm from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
 import { CODEGEN_FORBIDDEN_MESSAGE, findLockdownLeaks, lockdownGlobalScope } from './lockdown';
+import { markSurfaceCanvas } from './surfaceCanvasLimit';
 
 /**
  * ブラウザの Worker と同じく、fetch 等を self ではなくプロトタイプ側に置いた偽の self を別 realm に作る。
@@ -40,9 +41,19 @@ function createWorkerRealm() {
             scope.BroadcastChannel = function BroadcastChannel() {};
             scope.Function = Function;
             scope.eval = eval;
-            // GPU の名前を返す偽の WebGL（WebGL2 も同じ形で、プロトタイプは別）
+            // GPU の名前を返す偽の WebGL（WebGL2 も同じ形で、プロトタイプは別）。canvas を渡して作る
             const makeWebGl = (label) => {
-                function Context() {}
+                function Context(canvas) {
+                    this._canvas = canvas;
+                }
+                Object.defineProperty(Context.prototype, 'canvas', {
+                    get() { return this._canvas; },
+                    enumerable: false,
+                    configurable: true,
+                });
+                Context.prototype.drawingBufferStorage = function drawingBufferStorage(format, width, height) {
+                    calls.push(label + ':buffer:' + format + ':' + width + 'x' + height);
+                };
                 Context.prototype.getExtension = function getExtension(name) {
                     calls.push(label + ':ext:' + name);
                     return { name };
@@ -289,17 +300,30 @@ describe('lockdownGlobalScope: WebGL から端末を見分けさせない', () =
     });
 });
 
-describe('lockdownGlobalScope: OffscreenCanvas の大きさの上限', () => {
+describe('lockdownGlobalScope: 描く面の canvas の大きさの上限', () => {
     type FakeCanvas = { width: number; height: number };
-    const canvas = (realm: ReturnType<typeof createWorkerRealm>, width: number, height: number): FakeCanvas => {
+    type FakeGl = { drawingBufferStorage(format: number, width: number, height: number): void };
+    type Realm = ReturnType<typeof createWorkerRealm>;
+    const RGBA8 = 0x8058;
+    const canvas = (realm: Realm, width: number, height: number): FakeCanvas => {
         const OffscreenCanvas = realm.scope.OffscreenCanvas as new (w: number, h: number) => FakeCanvas;
         return new OffscreenCanvas(width, height);
+    };
+    /** Host から移された描く面の canvas（sandbox.worker.ts が SURFACE_OPEN の応答で覚えるのと同じ）。 */
+    const surfaceCanvas = (realm: Realm, width: number, height: number): FakeCanvas => {
+        const c = canvas(realm, width, height);
+        markSurfaceCanvas(c);
+        return c;
+    };
+    const context = (realm: Realm, name: string, target: FakeCanvas): FakeGl => {
+        const Context = realm.scope[name] as new (canvas: FakeCanvas) => FakeGl;
+        return new Context(target);
     };
 
     it('1 辺の上限を超える値は上限にする', () => {
         const realm = createWorkerRealm();
         lockdown(realm);
-        const c = canvas(realm, 64, 1);
+        const c = surfaceCanvas(realm, 64, 1);
         c.width = 16384;
         expect(c.width).toBe(CANVAS_LIMITS.maxDimension);
     });
@@ -307,7 +331,7 @@ describe('lockdownGlobalScope: OffscreenCanvas の大きさの上限', () => {
     it('両辺を大きくしても、画素数は上限に収まる（後から伸ばした辺を切り詰める）', () => {
         const realm = createWorkerRealm();
         lockdown(realm);
-        const c = canvas(realm, 64, 32);
+        const c = surfaceCanvas(realm, 64, 32);
         c.width = 16384;
         c.height = 16384;
         expect(c.width * c.height).toBeLessThanOrEqual(CANVAS_LIMITS.maxPixels);
@@ -317,7 +341,7 @@ describe('lockdownGlobalScope: OffscreenCanvas の大きさの上限', () => {
     it('上限の中の値・縮める値・文字列の数はそのまま通す', () => {
         const realm = createWorkerRealm();
         lockdown(realm);
-        const c = canvas(realm, 1, 1);
+        const c = surfaceCanvas(realm, 1, 1);
         c.width = 3840;
         c.height = 2160;
         expect([c.width, c.height]).toEqual([3840, 2160]);
@@ -329,14 +353,30 @@ describe('lockdownGlobalScope: OffscreenCanvas の大きさの上限', () => {
     it('数でない・負の値は元のとおり TypeError（黙って上限にしない）', () => {
         const realm = createWorkerRealm();
         lockdown(realm);
-        const c = canvas(realm, 1, 1);
-        // 偽の setter は別の realm の TypeError を投げるので、メッセージで見る
-        expect(() => {
-            c.width = Number.NaN;
-        }).toThrow('EnforceRange');
-        expect(() => {
-            c.height = -1;
-        }).toThrow('EnforceRange');
+        for (const c of [surfaceCanvas(realm, 1, 1), canvas(realm, 1, 1)]) {
+            // 偽の setter は別の realm の TypeError を投げるので、メッセージで見る
+            expect(() => {
+                c.width = Number.NaN;
+            }).toThrow('EnforceRange');
+            expect(() => {
+                c.height = -1;
+            }).toThrow('EnforceRange');
+        }
+    });
+
+    it('mod が自分で作った canvas には上限をかけず、書く順で大きさが変わらない', () => {
+        const realm = createWorkerRealm();
+        lockdown(realm);
+        const widthFirst = canvas(realm, 1, 1);
+        widthFirst.width = 4096;
+        widthFirst.height = 4096;
+        const heightFirst = canvas(realm, 1, 1);
+        heightFirst.height = 4096;
+        heightFirst.width = 4096;
+        expect([widthFirst.width, widthFirst.height]).toEqual([4096, 4096]);
+        expect([heightFirst.width, heightFirst.height]).toEqual([4096, 4096]);
+        widthFirst.width = 16384;
+        expect(widthFirst.width).toBe(16384);
     });
 
     it('差し替えた setter は書き戻せない', () => {
@@ -344,9 +384,69 @@ describe('lockdownGlobalScope: OffscreenCanvas の大きさの上限', () => {
         lockdown(realm);
         const prototype = (realm.scope.OffscreenCanvas as { prototype: object }).prototype;
         expect(Reflect.defineProperty(prototype, 'width', { set: () => {} })).toBe(false);
-        const c = canvas(realm, 1, 1);
+        const c = surfaceCanvas(realm, 1, 1);
         c.width = 100_000;
         expect(c.width).toBe(CANVAS_LIMITS.maxDimension);
+    });
+
+    it('描く面の drawingBufferStorage は、WebGL1・WebGL2 とも両辺を縦横比を保って上限に抑える', () => {
+        const realm = createWorkerRealm();
+        lockdown(realm);
+        const surface = surfaceCanvas(realm, 64, 32);
+        for (const name of ['WebGLRenderingContext', 'WebGL2RenderingContext']) {
+            const gl = context(realm, name, surface);
+            gl.drawingBufferStorage(RGBA8, 4096, 4096);
+            gl.drawingBufferStorage(RGBA8, 640, 360);
+        }
+        expect(realm.calls).toEqual([
+            'gl1:buffer:32856:2880x2880',
+            'gl1:buffer:32856:640x360',
+            'gl2:buffer:32856:2880x2880',
+            'gl2:buffer:32856:640x360',
+        ]);
+    });
+
+    it('drawingBufferStorage は GLsizei に直してから比べる（2^32 を足した値・引いた値で上限をすり抜けない）', () => {
+        const realm = createWorkerRealm();
+        lockdown(realm);
+        const gl = context(realm, 'WebGL2RenderingContext', surfaceCanvas(realm, 64, 32));
+        gl.drawingBufferStorage(RGBA8, 2 ** 32 + 100_000, 16);
+        gl.drawingBufferStorage(RGBA8, -(2 ** 32) + 100_000, 16);
+        gl.drawingBufferStorage(RGBA8, -1, 16);
+        expect(realm.calls).toEqual([
+            'gl2:buffer:32856:8192x16',
+            'gl2:buffer:32856:8192x16',
+            // 負の値は元の関数に任せる（INVALID_VALUE）
+            'gl2:buffer:32856:-1x16',
+        ]);
+    });
+
+    it('自分で作った canvas の drawingBufferStorage はそのまま通す', () => {
+        const realm = createWorkerRealm();
+        lockdown(realm);
+        context(realm, 'WebGL2RenderingContext', canvas(realm, 1, 1)).drawingBufferStorage(RGBA8, 4096, 4096);
+        expect(realm.calls).toEqual(['gl2:buffer:32856:4096x4096']);
+    });
+
+    it('描く面かどうかは封鎖の時点の canvas の getter で見る（mod が後から canvas を偽っても抑える）', () => {
+        const realm = createWorkerRealm();
+        lockdown(realm);
+        const loose = canvas(realm, 1, 1);
+        const gl = context(realm, 'WebGL2RenderingContext', surfaceCanvas(realm, 64, 32));
+        Object.defineProperty(gl, 'canvas', { get: () => loose });
+        const prototype = (realm.scope.WebGL2RenderingContext as { prototype: object }).prototype;
+        Object.defineProperty(prototype, 'canvas', { get: () => loose });
+        gl.drawingBufferStorage(RGBA8, 4096, 4096);
+        expect(realm.calls).toEqual(['gl2:buffer:32856:2880x2880']);
+    });
+
+    it('差し替えた drawingBufferStorage は書き戻せない', () => {
+        const realm = createWorkerRealm();
+        lockdown(realm);
+        const prototype = (realm.scope.WebGL2RenderingContext as { prototype: object }).prototype;
+        expect(Reflect.set(prototype, 'drawingBufferStorage', () => {})).toBe(false);
+        context(realm, 'WebGL2RenderingContext', surfaceCanvas(realm, 64, 32)).drawingBufferStorage(RGBA8, 8192, 8192);
+        expect(realm.calls).toEqual(['gl2:buffer:32856:2880x2880']);
     });
 });
 
@@ -364,6 +464,7 @@ describe('findLockdownLeaks', () => {
                 'eval',
                 'webgl:getExtension',
                 'webgl:getParameter',
+                'webgl:drawingBufferStorage',
                 'canvas:width',
                 'canvas:height',
             ]),

@@ -59,7 +59,8 @@ function trackPosition(canvas: HTMLCanvasElement, notify: ((rect: SurfaceRect) =
 }
 
 /**
- * `container` に面を置いて OffscreenCanvas を返す。片付けは `context.signal`（Worker の終わり）で行う。
+ * `container` に面を置いて OffscreenCanvas を返す。片付けは `context.signal`（Worker の終わり・置き直し）で行う。
+ * 失敗の code は SDK が頼み直すかを決める: 何度でも同じ失敗は `UNSUPPORTED_FEATURE`、今だけの失敗は `RPC_HANDLER_ERROR`。
  */
 export function openModSurface(
     container: HTMLElement | null,
@@ -72,7 +73,8 @@ export function openModSurface(
             'このブラウザは描く面（OffscreenCanvas）に対応していません',
         );
     }
-    if (!container) throw new UbiError(UbiErrorCode.UNSUPPORTED_FEATURE, '描く面を置く場所がありません');
+    // 箱の DOM が付け外しの途中なだけなので、頼み直せば置ける
+    if (!container) throw new UbiError(UbiErrorCode.RPC_HANDLER_ERROR, '描く面を置く場所がまだありません');
     if (context.signal.aborted) throw new UbiError(UbiErrorCode.UNSUPPORTED_FEATURE, 'mod は止まっています');
 
     const surfaceId = `surface-${surfaceSequence.next++}`;

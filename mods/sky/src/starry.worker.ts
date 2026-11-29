@@ -112,6 +112,11 @@ function startWebGl(surface: Surface, gl: WebGL2RenderingContext, seed: number):
 }
 
 async function start(): Promise<void> {
+    // 古い Host（v7 以前）には Ubi.surface 自体が無い。描く場所が無いので何もしない（ワールドのほかの部分は動く）
+    if (!(Ubi.runtime?.supports('surface') ?? false)) {
+        Ubi.log('この Host は描く面（Ubi.surface）に対応していないので、星空を描きません', 'warn');
+        return;
+    }
     const self = Ubi.componentInstanceId;
     if (self) {
         const entity = await Ubi.entity.get(self).catch(() => null);

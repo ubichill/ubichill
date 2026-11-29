@@ -151,6 +151,7 @@ export function ComponentCard({
                     <ComponentTransformEditor
                         component={component}
                         componentIndex={componentIndex}
+                        viewKind={viewKind}
                         onChange={onChange}
                     />
                     <ComponentDataEditor
@@ -179,10 +180,12 @@ type TransformOverride = NonNullable<EntityComponentDef['transform']>;
 function ComponentTransformEditor({
     component,
     componentIndex,
+    viewKind,
     onChange,
 }: {
     component: EntityComponentDef;
     componentIndex: number;
+    viewKind: ComponentCardProps['viewKind'];
     onChange: (updater: (prev: InitialEntity) => InitialEntity) => void;
 }) {
     const override = component.transform;
@@ -256,11 +259,13 @@ function ComponentTransformEditor({
                     </select>
                 </label>
             )}
-            {overlayMode === null && (
+            {/* canvas で描く mod・見た目の無い Component には視差が効かないので出さない */}
+            {overlayMode === null && viewKind !== 'canvas' && viewKind !== 'logic' && (
                 // biome-ignore lint/a11y/noLabelWithoutControl: NumberInput が input を内包している
                 <label className={css({ display: 'flex', flexDirection: 'column', gap: '1' })}>
                     <span className={css({ fontSize: '11px', color: 'textMuted' })}>
-                        視差（1 はワールドと同じ・0 に近いほど奥・1 より大きいと手前。見た目だけで当たり判定は動かない）
+                        視差（1 はワールドと同じ・0 に近いほど奥・1
+                        より大きいと手前。見た目だけで当たり判定は動かない。子の Entity には引き継がない）
                     </span>
                     <NumberInput
                         value={component.parallax ?? 1}

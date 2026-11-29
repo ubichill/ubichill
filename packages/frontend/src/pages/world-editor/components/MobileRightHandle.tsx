@@ -6,7 +6,7 @@ interface MobileRightHandleProps {
 
 /**
  * モバイル専用: 画面右端に表示する細いタブ。押すとインスペクタ drawer が開く。
- * エンティティが選択されている時だけ表示する想定。md 以上では非表示。
+ * 何も選んでいなくても出す（右の欄は、選んだ Entity か、何も選んでいなければ環境を出す）。md 以上では非表示。
  */
 export function MobileRightHandle({ onClick }: MobileRightHandleProps) {
     return (

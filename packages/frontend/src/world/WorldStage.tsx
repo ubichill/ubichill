@@ -15,7 +15,7 @@ import { Z_INDEX } from '@/styles/layers';
 import { EntityRenderer } from './EntityRenderer';
 import { useModRegistry } from './ModRegistryContext';
 import { useSpawnScroll } from './useSpawnScroll';
-import { useScrollVariables, WorldBackdrop } from './WorldBackdrop';
+import { useScrollVariables, WorldBackdrop, WorldBackground } from './WorldBackdrop';
 import { splitByLayer } from './worldLayers';
 
 const FALLBACK_ENTITY: ComponentInstance = {
@@ -129,6 +129,7 @@ const InstanceSurface: React.FC = () => {
                         minHeight: '100%',
                     }}
                 >
+                    <WorldBackground environment={environment} />
                     {renderEntities}
                     {singletonWorkerMods.map((mod) => {
                         const def = mod as WorkerModDefinition;

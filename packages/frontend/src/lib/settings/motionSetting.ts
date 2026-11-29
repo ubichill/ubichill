@@ -43,15 +43,26 @@ export function createMotionStore(env: {
         for (const listener of listeners) listener();
     };
     const onSystemChange = () => publish(compute(state.current.setting));
+    /** 購読が無い間は OS の変化を聞いていないので、読むときに今の値へ合わせる（同じ値なら同じものを返す） */
+    const refresh = () => {
+        const next = compute(state.current.setting);
+        if (next.reduced !== state.current.reduced) state.current = next;
+    };
 
     return {
-        get: (): MotionState => state.current,
+        get: (): MotionState => {
+            if (listeners.size === 0) refresh();
+            return state.current;
+        },
         set(setting: MotionSetting) {
             env.write(setting);
             publish(compute(setting));
         },
         subscribe(listener: () => void): () => void {
-            if (listeners.size === 0) env.media?.addEventListener('change', onSystemChange);
+            if (listeners.size === 0) {
+                refresh();
+                env.media?.addEventListener('change', onSystemChange);
+            }
             listeners.add(listener);
             return () => {
                 listeners.delete(listener);
