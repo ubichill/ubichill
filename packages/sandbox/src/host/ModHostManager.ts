@@ -74,7 +74,8 @@ export class ModHostManager<TPayloadMap extends Record<string, unknown> = Record
     private eventQueue: { event: ModHostEvent; transfer: Transferable[] }[] = [];
     /** Worker と同じだけ生きるもの（描く面）の後片付けの合図。destroy で abort する。 */
     private readonly _lifetime = new AbortController();
-    private _surfaceClaimed = false;
+    /** 今置いてある描く面の後片付けの合図。置き直す・開けなかった・Worker を止めると abort する。 */
+    private _surface: AbortController | null = null;
     /** capability ゲート（許可判定を委譲）。 */
     private readonly _gate: CapabilityGate;
     /** on-demand 認可モードか（拒否時のエラーコード区別に使う）。 */
@@ -366,22 +367,29 @@ export class ModHostManager<TPayloadMap extends Record<string, unknown> = Record
         }
     }
 
+    /**
+     * 描く面を置く権利を取る。置いてある面は常に 1 つで、頼み直されたら前の面を片付けてから置き直す。
+     * SDK は開けた面を覚えていて、頼み直すのは前の応答を受け取れなかったとき（Worker 側のタイムアウト・
+     * 初期化前のキューからの取りこぼし）だけ。前の面は Worker に届いていないので、断ると二度と開けなくなる。
+     */
     private _claimSurface(): { context: HostSurfaceContext; release(): void } {
-        if (this._surfaceClaimed) {
-            throw new UbiError(UbiErrorCode.RESOURCE_LIMIT_EXCEEDED, '描く面は 1 つの Component に 1 つまでです');
-        }
-        this._surfaceClaimed = true;
+        this._surface?.abort();
+        const surface = new AbortController();
+        this._surface = surface;
+        if (this._lifetime.signal.aborted) surface.abort();
+        const { signal } = surface;
         return {
             context: {
-                signal: this._lifetime.signal,
+                signal,
                 sendState: (state) => {
-                    if (!this._lifetime.signal.aborted) {
+                    if (!signal.aborted) {
                         this.sendEvent({ type: HostEventType.EVT_SURFACE_STATE, payload: state });
                     }
                 },
             },
             release: () => {
-                this._surfaceClaimed = false;
+                if (this._surface === surface) this._surface = null;
+                surface.abort();
             },
         };
     }
@@ -448,6 +456,7 @@ export class ModHostManager<TPayloadMap extends Record<string, unknown> = Record
         }
         this._requests.abortAll();
         this._lifetime.abort();
+        this._surface?.abort();
         this.worker.terminate();
         unregisterWorker(this._instanceKey);
     }

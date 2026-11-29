@@ -1,6 +1,7 @@
 import { UbiError, UbiErrorCode } from '@ubichill/shared/mod/errors';
 import type { SurfaceState } from '@ubichill/shared/mod/types';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { UbiSDK } from '../index';
 import type { RpcFn } from '../types';
 import { createSurfaceModule, type SurfaceFrame } from '.';
 
@@ -95,7 +96,7 @@ describe('Ubi.surface.open', () => {
         expect(a).toBe(b);
         expect(a.canvas).toBe(canvas);
         expect(rpc).toHaveBeenCalledTimes(1);
-        expect(rpc).toHaveBeenCalledWith({ type: 'SURFACE_OPEN', payload: {} });
+        expect(rpc).toHaveBeenCalledWith({ type: 'SURFACE_OPEN', payload: {} }, { timeoutMs: 60_000 });
     });
 
     it('Host が面を返さなければ（古い・壊れた Host）失敗にする', async () => {
@@ -109,20 +110,24 @@ describe('Ubi.surface.open', () => {
         expect((error as UbiError).code).toBe(UbiErrorCode.UNSUPPORTED_FEATURE);
     });
 
-    it('一時的な失敗（タイムアウト・Host の例外）のあとは、もう一度呼べば頼み直す', async () => {
+    it('一時的な失敗（タイムアウト・Host の例外・置く場所がまだ無い・コマンドの上限）のあとは、もう一度呼べば頼み直す', async () => {
         const { canvas } = fakeCanvas(800, 600);
         const rpc = vi
             .fn()
             .mockRejectedValueOnce(new UbiError(UbiErrorCode.RPC_TIMEOUT, 'timeout'))
             .mockRejectedValueOnce(new Error('handler threw'))
+            .mockRejectedValueOnce(new UbiError(UbiErrorCode.RPC_HANDLER_ERROR, '置く場所がまだありません'))
+            .mockRejectedValueOnce(new UbiError(UbiErrorCode.RESOURCE_LIMIT_EXCEEDED, '1 tick の上限'))
             .mockResolvedValue({ canvas, state: baseState });
         const surfaces = createSurfaceModule({ rpc: rpc as unknown as RpcFn, supported: () => true, log: vi.fn() });
         await expect(surfaces.open()).rejects.toMatchObject({ code: UbiErrorCode.RPC_TIMEOUT });
         await expect(surfaces.open()).rejects.toThrow('handler threw');
+        await expect(surfaces.open()).rejects.toMatchObject({ code: UbiErrorCode.RPC_HANDLER_ERROR });
+        await expect(surfaces.open()).rejects.toMatchObject({ code: UbiErrorCode.RESOURCE_LIMIT_EXCEEDED });
         const surface = await surfaces.open();
         expect(surface.canvas).toBe(canvas);
         expect(await surfaces.open()).toBe(surface);
-        expect(rpc).toHaveBeenCalledTimes(3);
+        expect(rpc).toHaveBeenCalledTimes(5);
     });
 
     it.each([UbiErrorCode.UNSUPPORTED_FEATURE, UbiErrorCode.CAPABILITY_DENIED, UbiErrorCode.CAPABILITY_NOT_DECLARED])(
@@ -142,6 +147,52 @@ describe('Ubi.surface.open', () => {
         const surface = await surfaces.open();
         expect(surface.activity).toBe('paused');
         expect(surface.width).toBe(100);
+    });
+});
+
+describe('Ubi.surface.open の待ち時間（UbiSDK）', () => {
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    /** 本物の UbiSDK。Host への送信を記録し、応答を流し込める。 */
+    function harness() {
+        const sent: { type: string; id?: string }[] = [];
+        const sdk = new UbiSDK((cmd) => {
+            sent.push(cmd as { type: string; id?: string });
+        });
+        sdk._setHostProtocolVersion(8);
+        const respond = (id: string, data: unknown) =>
+            sdk._dispatchEvent({ type: 'EVT_RPC_RESPONSE', id, success: true, data });
+        const openId = () => sent.find((cmd) => cmd.type === 'SURFACE_OPEN')?.id ?? '';
+        return { sdk, sent, respond, openId };
+    }
+
+    it('既定の 10 秒を過ぎても待ち、遅れて届いた面を受け取る（最上位で open() のあと長く止まる mod）', async () => {
+        vi.useFakeTimers();
+        const { sdk, sent, respond, openId } = harness();
+        const opening = sdk.surface.open();
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(sent.some((cmd) => cmd.type === 'CMD_ABORT')).toBe(false);
+
+        const { canvas } = fakeCanvas(800, 600);
+        respond(openId(), { canvas, state: baseState });
+        expect((await opening).canvas).toBe(canvas);
+    });
+
+    it('それでも応答が届かなければ RPC_TIMEOUT で失敗し、もう一度呼べば頼み直す', async () => {
+        vi.useFakeTimers();
+        const { sdk, sent, respond } = harness();
+        const opening = sdk.surface.open().catch((error: unknown) => error);
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(await opening).toMatchObject({ code: UbiErrorCode.RPC_TIMEOUT });
+
+        const retry = sdk.surface.open();
+        const ids = sent.filter((cmd) => cmd.type === 'SURFACE_OPEN').map((cmd) => cmd.id);
+        expect(ids).toHaveLength(2);
+        const { canvas } = fakeCanvas(800, 600);
+        respond(ids[1] ?? '', { canvas, state: baseState });
+        expect((await retry).canvas).toBe(canvas);
     });
 });
 

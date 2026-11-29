@@ -10,6 +10,7 @@
  *
  * 対象のオブジェクトと組み込みのプロトタイプは引数で受け取る（別 realm で検証できるようにするため）。
  */
+import { type CanvasLimits, clampCanvasSide, clampCanvasSize, isSurfaceCanvas, toGlSizei } from './surfaceCanvasLimit';
 
 /** 通信・永続化・スクリプト読み込み・他コンテキストとの通信の入口。すべて Host の Ubi API を経由させる。 */
 export const BLOCKED_GLOBALS = [
@@ -58,19 +59,15 @@ const GENERIC_PARAMETERS = new Map<number, string>([
 ]);
 const WEBGL_CONTEXTS = ['WebGLRenderingContext', 'WebGL2RenderingContext'] as const;
 const WEBGL_GUARDED_METHODS = ['getExtension', 'getSupportedExtensions', 'getParameter'] as const;
+/** 描画バッファの大きさを canvas と別に決める WebGL のメソッド（canvas の大きさの上限をすり抜けさせない）。 */
+const WEBGL_BUFFER_METHOD = 'drawingBufferStorage';
 const concealedExtensions = new Set(CONCEALED_WEBGL_EXTENSIONS.map((name) => name.toLowerCase()));
 /** 差し替えた WebGL のメソッド。封鎖が効いているかをここで確かめる。 */
-const gpuGuards = new WeakSet<object>();
+const webGlGuards = new WeakSet<object>();
 
 const CANVAS_SIZE_KEYS = ['width', 'height'] as const;
 /** 差し替えた OffscreenCanvas の width / height の setter。 */
 const canvasGuards = new WeakSet<object>();
-
-/** OffscreenCanvas の大きさの上限（描く面の上限と同じ値を渡す）。 */
-export interface CanvasLimits {
-    readonly maxDimension: number;
-    readonly maxPixels: number;
-}
 
 export const CODEGEN_FORBIDDEN_MESSAGE =
     '[Sandbox] 文字列からのコード生成は禁止されています。動的なコードは WASM 上の VM で実行してください。';
@@ -92,7 +89,7 @@ export interface LockdownOptions {
     /** 封鎖後の `self.postMessage`（mod が直接呼んだときの警告など）。 */
     postMessageStub: (...args: unknown[]) => void;
     functionPrototypes: FunctionPrototypes;
-    /** mod が OffscreenCanvas の大きさを書き換えても、ここまでに抑える。 */
+    /** mod が描く面の canvas の大きさを書き換えても、ここまでに抑える（surfaceCanvasLimit.ts）。 */
     canvasLimits: CanvasLimits;
 }
 
@@ -152,7 +149,7 @@ function guardWebGlMethod(key: (typeof WEBGL_GUARDED_METHODS)[number], original:
                     const generic = GENERIC_PARAMETERS.get(value);
                     return generic !== undefined ? generic : original.call(this, value);
                 };
-    gpuGuards.add(guarded);
+    webGlGuards.add(guarded);
     return guarded;
 }
 
@@ -181,7 +178,7 @@ function offscreenCanvasPrototype(scope: object): object | null {
     return typeof prototype === 'object' && prototype !== null ? prototype : null;
 }
 
-/** 元の getter（もう一方の辺を読むのに使う）。 */
+/** 封鎖の時点の getter（mod が後から書き換えても、これを使う）。 */
 function originalGetter(prototype: object, key: string): ((this: unknown) => unknown) | undefined {
     const level = prototypeChain(prototype).find((l) => hasOwn(l, key));
     return level
@@ -190,9 +187,11 @@ function originalGetter(prototype: object, key: string): ((this: unknown) => unk
 }
 
 /**
- * OffscreenCanvas の width / height の setter を、1 辺と画素数の上限に抑える。描く面の canvas はページに合成されるので、
- * mod が `canvas.width = 16384` と書くと巨大な描画バッファができてタブが落ちうる。上限は Host が面に決める値と同じ。
- * 縮めるのはいつでもでき、伸ばすときだけ「もう一方の辺 × この辺」が画素数の上限に収まるよう切り詰める。
+ * 描く面の canvas の width / height の setter を、1 辺と画素数の上限に抑える（{@link clampCanvasSide}）。
+ * mod が自分で作った OffscreenCanvas はそのまま通す。`new OffscreenCanvas(w, h)` の大きさも抑えない:
+ * ページに合成されないうえ、上限は事故を防ぐためのもので、わざと巨大な資源を作る mod は ArrayBuffer やテクスチャでも同じことが
+ * できる。コンストラクタを包むと `instanceof` や移せるもの（transfer）の扱いを壊しうるので包まない。
+ * 描く面の canvas を `structuredClone` などで移し替えると、移した先の canvas には上限がかからない（わざとする操作なので許す）。
  */
 function guardCanvasSize(scope: object, limits: CanvasLimits): void {
     const prototype = offscreenCanvasPrototype(scope);
@@ -204,15 +203,17 @@ function guardCanvasSize(scope: object, limits: CanvasLimits): void {
             const set = descriptor?.set as ((this: unknown, value: unknown) => void) | undefined;
             if (!descriptor || !set || canvasGuards.has(set)) continue;
             const guarded = function setCanvasSize(this: unknown, value: unknown): void {
+                if (!isSurfaceCanvas(this)) {
+                    set.call(this, value);
+                    return;
+                }
                 const requested = Number(value);
                 // 数でない・負の値は元の setter に任せる（EnforceRange で TypeError になる）
                 if (!Number.isFinite(requested) || requested < 0) {
                     set.call(this, requested);
                     return;
                 }
-                const other = Number(otherGet?.call(this)) || 1;
-                const max = Math.max(1, Math.min(limits.maxDimension, Math.floor(limits.maxPixels / other)));
-                set.call(this, Math.min(requested, max));
+                set.call(this, clampCanvasSide(requested, Number(otherGet?.call(this)) || 0, limits));
             };
             canvasGuards.add(guarded);
             Object.defineProperty(level, key, {
@@ -223,6 +224,37 @@ function guardCanvasSize(scope: object, limits: CanvasLimits): void {
             });
         }
     }
+}
+
+/**
+ * `drawingBufferStorage(format, width, height)` は canvas の大きさと別に描画バッファを作るので、描く面のコンテキストでは
+ * 両辺を一度に上限へ抑える（{@link clampCanvasSize}）。描く面かどうかは封鎖の時点の `canvas` の getter で見る。
+ */
+function guardDrawingBufferStorage(level: object, original: Method, limits: CanvasLimits): Method {
+    const canvasGet = originalGetter(level, 'canvas');
+    const canvasOf = (context: unknown): unknown => {
+        try {
+            return canvasGet?.call(context);
+        } catch {
+            // コンテキストでない this。元の関数が同じく TypeError を投げる
+            return undefined;
+        }
+    };
+    const guarded: Method = function drawingBufferStorage(
+        this: unknown,
+        format: unknown,
+        width: unknown,
+        height: unknown,
+    ) {
+        if (!isSurfaceCanvas(canvasOf(this))) return original.call(this, format, width, height);
+        const size = { width: toGlSizei(width), height: toGlSizei(height) };
+        // 負の値は元の関数に任せる（INVALID_VALUE）
+        if (size.width < 0 || size.height < 0) return original.call(this, format, size.width, size.height);
+        const clamped = clampCanvasSize(size, limits);
+        return original.call(this, format, clamped.width, clamped.height);
+    };
+    webGlGuards.add(guarded);
+    return guarded;
 }
 
 /** チェーン上で `key` を自前で持つ段すべてに `valueFor(level)` を定義する。 */
@@ -254,13 +286,24 @@ export function lockdownGlobalScope(scope: object, options: LockdownOptions): vo
     for (const key of WEBGL_GUARDED_METHODS) {
         for (const level of webGlLevels(scope, key)) {
             const original = Object.getOwnPropertyDescriptor(level, key)?.value;
-            if (gpuGuards.has(original)) continue;
+            if (webGlGuards.has(original)) continue;
             freezeProperty(
                 level,
                 key,
                 typeof original === 'function' ? guardWebGlMethod(key, original as Method) : undefined,
             );
         }
+    }
+    for (const level of webGlLevels(scope, WEBGL_BUFFER_METHOD)) {
+        const original = Object.getOwnPropertyDescriptor(level, WEBGL_BUFFER_METHOD)?.value;
+        if (webGlGuards.has(original)) continue;
+        freezeProperty(
+            level,
+            WEBGL_BUFFER_METHOD,
+            typeof original === 'function'
+                ? guardDrawingBufferStorage(level, original as Method, options.canvasLimits)
+                : undefined,
+        );
     }
     guardCanvasSize(scope, options.canvasLimits);
 
@@ -291,9 +334,13 @@ export function findLockdownLeaks(scope: object, functionPrototypes: FunctionPro
     const leakedCodegen = (['eval', 'Function'] as const).filter((key) =>
         chain.some((level) => hasOwn(level, key) && !isCodegenStub(Object.getOwnPropertyDescriptor(level, key)?.value)),
     );
-    const leakedGpu = WEBGL_GUARDED_METHODS.filter((key) =>
-        webGlLevels(scope, key).some((level) => !gpuGuards.has(Object.getOwnPropertyDescriptor(level, key)?.value)),
-    ).map((key) => `webgl:${key}`);
+    const leakedWebGl = [...WEBGL_GUARDED_METHODS, WEBGL_BUFFER_METHOD]
+        .filter((key) =>
+            webGlLevels(scope, key).some(
+                (level) => !webGlGuards.has(Object.getOwnPropertyDescriptor(level, key)?.value),
+            ),
+        )
+        .map((key) => `webgl:${key}`);
     const canvasPrototype = offscreenCanvasPrototype(scope);
     const leakedCanvas = canvasPrototype
         ? CANVAS_SIZE_KEYS.filter((key) =>
@@ -303,7 +350,7 @@ export function findLockdownLeaks(scope: object, functionPrototypes: FunctionPro
               ),
           ).map((key) => `canvas:${key}`)
         : [];
-    return [...leakedGlobals, ...leakedConstructors, ...leakedCodegen, ...leakedGpu, ...leakedCanvas];
+    return [...leakedGlobals, ...leakedConstructors, ...leakedCodegen, ...leakedWebGl, ...leakedCanvas];
 }
 
 function isCodegenStub(fn: unknown): boolean {
