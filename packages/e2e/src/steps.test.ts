@@ -96,6 +96,41 @@ describe('runSteps', () => {
     });
 });
 
+describe('runSteps の skip', () => {
+    it('理由のある段は走らせずに飛ばし、理由を残す。全体の成否は変えず、次の段へ進む', async () => {
+        const skipped = vi.fn(async (n: number) => n + 100);
+        const steps: Step<number>[] = [
+            { name: '要るものが無い', skip: 'パスワードがありません', run: skipped },
+            { name: '次', run: async (n) => n + 1 },
+        ];
+        const outcome = await runSteps(steps, 0, { now: clock() });
+        expect(skipped).not.toHaveBeenCalled();
+        expect(outcome.passed).toBe(true);
+        expect(outcome.context).toBe(1);
+        expect(outcome.results[0]).toEqual({
+            name: '要るものが無い',
+            status: 'skipped',
+            ms: 0,
+            reason: 'パスワードがありません',
+        });
+    });
+
+    it('前の段が落ちていれば、skip の理由より「前が落ちた」を優先する（理由は付けない）', async () => {
+        const steps: Step<number>[] = [
+            { name: '壊れる', run: () => Promise.reject(new Error('x')) },
+            { name: '要るものが無い', skip: 'パスワードがありません', run: async (n) => n },
+        ];
+        const outcome = await runSteps(steps, 0);
+        expect(outcome.results[1]).toEqual({ name: '要るものが無い', status: 'skipped', ms: 0 });
+    });
+
+    it('空の理由でも飛ばす（undefined だけが「走らせる」）', async () => {
+        const run = vi.fn(async (n: number) => n);
+        await runSteps([{ name: 'a', skip: '', run }], 0);
+        expect(run).not.toHaveBeenCalled();
+    });
+});
+
 describe('formatResult', () => {
     it('失敗は理由を複数行でも字下げして出す', () => {
         expect(formatResult({ name: 'x', status: 'failed', ms: 5, error: '1行目\n2行目' })).toBe(
@@ -105,5 +140,11 @@ describe('formatResult', () => {
 
     it('飛ばした段は時間を出さない', () => {
         expect(formatResult({ name: 'y', status: 'skipped', ms: 0 })).toBe('  SKIP  y');
+    });
+
+    it('飛ばした理由は失敗の理由と同じく次の行に出す', () => {
+        expect(formatResult({ name: 'y', status: 'skipped', ms: 0, reason: '無いので飛ばしました' })).toBe(
+            '  SKIP  y\n       無いので飛ばしました',
+        );
     });
 });

@@ -9,6 +9,8 @@ export interface StepResult {
     readonly status: StepStatus;
     readonly ms: number;
     readonly error?: string;
+    /** 飛ばした理由（Step の skip。前の段が落ちて飛ばしたときは無い） */
+    readonly reason?: string;
 }
 
 export interface Step<C> {
@@ -17,6 +19,8 @@ export interface Step<C> {
     /** 前の段が落ちても走らせる（後片付け） */
     readonly always?: boolean;
     readonly timeoutMs?: number;
+    /** 理由があれば走らせずに飛ばす（要るものが渡されていない段。全体の成否は変えない） */
+    readonly skip?: string;
 }
 
 export interface StepsOutcome<C> {
@@ -44,6 +48,11 @@ export async function runSteps<C>(
             onResult(skipped);
             return { ...state, results: [...state.results, skipped] };
         }
+        if (step.skip !== undefined) {
+            const skipped: StepResult = { name: step.name, status: 'skipped', ms: 0, reason: step.skip };
+            onResult(skipped);
+            return { ...state, results: [...state.results, skipped] };
+        }
         const startedAt = now();
         const outcome = await withTimeout(step.run(state.context), step.timeoutMs ?? defaultTimeoutMs).then(
             (context) => ({ context, error: undefined }),
@@ -65,8 +74,9 @@ export async function runSteps<C>(
 export function formatResult(result: StepResult): string {
     const label = { passed: 'PASS', failed: 'FAIL', skipped: 'SKIP' }[result.status];
     const time = result.status === 'skipped' ? '' : ` (${result.ms}ms)`;
-    const error = result.error ? `\n       ${result.error.replaceAll('\n', '\n       ')}` : '';
-    return `  ${label}  ${result.name}${time}${error}`;
+    const detail = result.error ?? result.reason;
+    const lines = detail ? `\n       ${detail.replaceAll('\n', '\n       ')}` : '';
+    return `  ${label}  ${result.name}${time}${lines}`;
 }
 
 /** 最初に落ちた段（無ければ undefined）。CI のコメントに「どこで落ちたか」を出すのに使う。 */

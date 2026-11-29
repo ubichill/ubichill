@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { newRunId, SMOKE_MARK, smokeAccount } from './account.ts';
+import { newRunId, OFFICIAL_EMAIL_DEFAULT, officialAccount, SMOKE_MARK, smokeAccount } from './account.ts';
 
 const HANDLE_PATTERN = /^[a-z0-9_]{3,30}$/;
 
@@ -47,5 +47,32 @@ describe('newRunId', () => {
     it('同じ時刻でも乱数が違えば別の ID', () => {
         const now = Date.UTC(2026, 9, 18);
         expect(newRunId(now, () => 0.1)).not.toBe(newRunId(now, () => 0.2));
+    });
+});
+
+describe('officialAccount', () => {
+    it.each([{}, { SMOKE_OFFICIAL_PASSWORD: '' }, { SMOKE_OFFICIAL_PASSWORD: '  \n' }])(
+        'パスワードが無い・空（CI で Secret が無いとき）なら undefined（%j）',
+        (env) => {
+            expect(officialAccount(env)).toBeUndefined();
+        },
+    );
+
+    it('メールの既定は ubichill@ubichill.com で、前後の空白は落とす', () => {
+        expect(officialAccount({ SMOKE_OFFICIAL_PASSWORD: ' secret \n' })).toMatchObject({
+            email: OFFICIAL_EMAIL_DEFAULT,
+            password: 'secret',
+            handle: 'ubichill',
+        });
+        expect(OFFICIAL_EMAIL_DEFAULT).toBe('ubichill@ubichill.com');
+    });
+
+    it('SMOKE_OFFICIAL_EMAIL で変えられる（空なら既定）', () => {
+        expect(
+            officialAccount({ SMOKE_OFFICIAL_PASSWORD: 'p', SMOKE_OFFICIAL_EMAIL: 'admin@example.com' })?.email,
+        ).toBe('admin@example.com');
+        expect(officialAccount({ SMOKE_OFFICIAL_PASSWORD: 'p', SMOKE_OFFICIAL_EMAIL: ' ' })?.email).toBe(
+            OFFICIAL_EMAIL_DEFAULT,
+        );
     });
 });

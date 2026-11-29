@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { newRunId } from './account.ts';
+import { newRunId, officialAccount } from './account.ts';
 import { runApiSmoke } from './apiSmoke.ts';
 import { firstFailureOfPlaywright, type SuiteReport, summarize } from './report.ts';
 import { firstFailure, formatResult } from './steps.ts';
@@ -12,6 +12,8 @@ import { resolveTarget, type SmokeTarget } from './target.ts';
 
 const USAGE = `使い方: pnpm smoke <画面の URL> [--api=<API の URL>] [--suite=all|api|browser] [--world=default]
                   [--report=<json>] [--artifacts=<dir>]
+  環境変数: SMOKE_OFFICIAL_PASSWORD（公式アカウントで管理者の API を確かめる。無ければ飛ばす）、
+            SMOKE_OFFICIAL_EMAIL（既定 ubichill@ubichill.com）
   例: pnpm smoke https://pr-123.ubichill.com
       pnpm smoke http://localhost:3000            （API は http://localhost:3001 とみなす）
       pnpm smoke http://localhost:3200 --api=http://localhost:3201 --suite=api`;
@@ -62,6 +64,7 @@ async function apiSuite(target: SmokeTarget, runId: string, worldId: string): Pr
         target,
         runId,
         worldId,
+        official: officialAccount(process.env),
         onResult: (result) => console.log(formatResult(result)),
     });
     const failed = firstFailure(outcome.results);

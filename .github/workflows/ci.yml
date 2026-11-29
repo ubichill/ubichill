@@ -478,8 +478,8 @@ jobs:
       github.event.pull_request.user.login != 'dependabot[bot]' &&
       contains(github.event.pull_request.labels.*.name, 'preview')
     runs-on: ubuntu-latest
-    # 立ち上がりを待つ 15 分 + スモーク（目安 2〜4 分）
-    timeout-minutes: 30
+    # 立ち上がりを待つ 15 分 + ブラウザの OS の依存（ミラーが落ちていると最長 10 分）+ スモーク（目安 2〜4 分、最長 10 分）
+    timeout-minutes: 40
     permissions:
       contents: read
       pull-requests: write
@@ -527,24 +527,49 @@ jobs:
           # Playwright の版は packages/e2e/package.json で固定している
           key: playwright-${{ runner.os }}-${{ hashFiles('packages/e2e/package.json') }}
 
-      # chromium の headless shell だけを入れる（フルの chromium・ほかのブラウザは入れない）
-      - name: Use Ubuntu archive mirrors
-        if: steps.wait.outputs.deployed == 'true'
-        # Azure のミラーが DNS 障害になるとブラウザの OS 依存を入れられない。Ubuntu 公式の配布先を使う。
-        run: |
-          if [ -f /etc/apt/apt-mirrors.txt ]; then
-            printf '%s\n' 'https://archive.ubuntu.com/ubuntu/' 'https://security.ubuntu.com/ubuntu/' | sudo tee /etc/apt/apt-mirrors.txt > /dev/null
-          fi
-
+      # chromium の headless shell だけを入れる（フルの chromium・ほかのブラウザは入れない）。
+      # 入らなければスモークは走れないので止める（CDN から。Playwright が配布先を順に試す）
       - name: Install Playwright chromium
         if: steps.wait.outputs.deployed == 'true'
-        run: pnpm --filter @ubichill/e2e exec playwright install --with-deps --only-shell chromium
+        run: pnpm --filter @ubichill/e2e exec playwright install --only-shell chromium
+
+      # Azure のミラー（DNS 障害）も Ubuntu 公式（接続できない）も落ちたことがある。一覧を置き換えず、元の行の後ろに
+      # 公式を足す（mirror+file は取れなかったミラーから次へ移る）
+      - name: Add Ubuntu archive mirrors
+        if: steps.wait.outputs.deployed == 'true'
+        run: |
+          list=/etc/apt/apt-mirrors.txt
+          [ -f "$list" ] || exit 0
+          { cat "$list"; printf '%s\n' https://archive.ubuntu.com/ubuntu/ https://security.ubuntu.com/ubuntu/; } |
+            awk 'NF { url = $1; sub(/\/$/, "", url); if (!seen[url]++) print }' > "$RUNNER_TEMP/apt-mirrors.txt"
+          sudo cp "$RUNNER_TEMP/apt-mirrors.txt" "$list"
+          cat "$list"
+
+      # OS の依存（apt）。ミラーに届かないと 1 回に数分かかって落ちるので、時間を区切って間を空けて試し直し、
+      # それでも入らなければ警告だけにして進む（ランナーには Chrome の依存がほぼ入っていて、多くはそのまま動く。
+      # 足りなければスモークのブラウザの段が起動できずに落ちて分かる）
+      - name: Install Playwright OS dependencies
+        if: steps.wait.outputs.deployed == 'true'
+        run: |
+          for attempt in 1 2 3; do
+            # 前の試しを時間切れで止めたときの、途中で止まった dpkg を片付ける
+            if [ "$attempt" -gt 1 ]; then sudo dpkg --configure -a || true; fi
+            if timeout 180 pnpm --filter @ubichill/e2e exec playwright install-deps chromium-headless-shell; then
+              exit 0
+            fi
+            echo "ブラウザの OS の依存を入れられませんでした（${attempt} 回目）"
+            if [ "$attempt" -lt 3 ]; then sleep $((attempt * 20)); fi
+          done
+          echo "::warning::ブラウザの OS の依存を apt で入れられませんでした（ミラーに届かない）。入っている分のままスモークを走らせます"
 
       - name: Smoke test preview
         id: smoke
         if: steps.wait.outputs.deployed == 'true'
         continue-on-error: true
         timeout-minutes: 10
+        env:
+          # 公式アカウント（管理者）で管理者だけの API を確かめる。Secret が無ければ（空なら）その段は飛ばす
+          SMOKE_OFFICIAL_PASSWORD: ${{ secrets.PREVIEW_OFFICIAL_ACCOUNT_PASSWORD }}
         run: >
           pnpm smoke "https://pr-${PR_NUMBER}.ubichill.com"
           --report="$RUNNER_TEMP/smoke-report.json"

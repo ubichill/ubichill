@@ -1,6 +1,9 @@
 import { type SmokeAccount, smokeAccount } from './account.ts';
-import { type Fetch, isRecord, preview, register, requestJson, type Session, signIn } from './http.ts';
-import { connectInstance, expectSuccess, type InstanceSocket } from './instanceSocket.ts';
+import { adminSteps } from './adminSteps.ts';
+import { type ApiSmokeContext, need, type Participant } from './apiContext.ts';
+import { driveWorldSteps, homeAssetSteps } from './assetSteps.ts';
+import { type Fetch, isRecord, preview, register, requestJson, signIn } from './http.ts';
+import { connectInstance, expectSuccess } from './instanceSocket.ts';
 import { runSteps, type Step, type StepResult, type StepsOutcome } from './steps.ts';
 import { type SmokeTarget, socketUrl } from './target.ts';
 
@@ -8,27 +11,16 @@ import { type SmokeTarget, socketUrl } from './target.ts';
  * API と WebSocket の通し（ブラウザ不要）。
  * 2 人が登録・ログインし、同じ部屋に入って、カーソルと共有状態が相手に届くことを確かめる。
  * Go を複数 Pod にしたプレビューでは、2 人が別の Pod に繋がれば中継（#250）の通しにもなる。
+ * その後に、管理者の権限（adminSteps）・Home に含めた素材（homeAssetSteps）・ドライブとワールドの素材（driveWorldSteps）を確かめる。
  */
 export interface ApiSmokeOptions {
     readonly target: SmokeTarget;
     readonly runId: string;
     readonly worldId: string;
+    /** 公式アカウント（管理者）。無ければ管理者で読む段を飛ばす */
+    readonly official?: SmokeAccount;
     readonly fetchFn?: Fetch;
     readonly onResult?: (result: StepResult) => void;
-}
-
-interface Participant {
-    readonly account: SmokeAccount;
-    readonly session?: Session;
-    readonly socket?: InstanceSocket;
-    readonly userId?: string;
-}
-
-export interface ApiSmokeContext {
-    readonly commitHash?: string;
-    readonly alice: Participant;
-    readonly bob: Participant;
-    readonly instanceId?: string;
 }
 
 type Role = 'alice' | 'bob';
@@ -37,6 +29,7 @@ export function runApiSmoke({
     target,
     runId,
     worldId,
+    official,
     fetchFn = fetch,
     onResult,
 }: ApiSmokeOptions): Promise<StepsOutcome<ApiSmokeContext>> {
@@ -216,12 +209,10 @@ export function runApiSmoke({
                 return { ...context, instanceId: undefined };
             },
         },
+        ...adminSteps({ fetchFn, target }, official),
+        ...homeAssetSteps({ fetchFn, target }),
+        ...driveWorldSteps({ fetchFn, target }, runId),
     ];
 
     return runSteps(steps, initial, { onResult });
-}
-
-function need<T>(value: T | undefined, what: string): T {
-    if (value === undefined) throw new Error(`${what} がありません（前の段が終わっていません）`);
-    return value;
 }

@@ -2,6 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import { expect, type Page, test } from '@playwright/test';
 import { type SmokeAccount, smokeAccount } from '../account.ts';
 import { register } from '../http.ts';
+import { gradientPng } from '../media.ts';
 import { type ConsoleEntry, fatalConsoleEntries, formatConsole } from './consoleRules.ts';
 
 /**
@@ -9,12 +10,18 @@ import { type ConsoleEntry, fatalConsoleEntries, formatConsole } from './console
  * 紹介のページから登録し（そのままログインする）、ホームの部屋へ自動で入り、同梱 mod（pen）の Worker が動くことを確かめる。
  * パスワードでのログインは、2 つ目の試験（CLI の承認）で確かめる。
  * SMOKE_WORLD が既定のワールドでなければ、ホームをそのワールドに変えて `/` を開き直す（ホームの変更も確かめる）。
+ * 既定のワールド（公式の Home）なら、奥の層の星空（sky:starry）と、ワールドに含めた絵（core:image）の読み込みも確かめる。
+ * 3 つ目の試験は、ワールドのエディタの素材の欄から画像を上げて、ワールドに含める参照（asset:）が入ることを確かめる。
  */
 const origin = requiredEnv('SMOKE_ORIGIN');
 const apiOrigin = process.env.SMOKE_API_ORIGIN ?? origin;
 const runId = requiredEnv('SMOKE_RUN_ID');
 const DEFAULT_WORLD = 'default';
 const worldId = process.env.SMOKE_WORLD ?? DEFAULT_WORLD;
+/** sandbox の Worker が初期化を終えたときのログ（`[Sandbox:<Component の型>] 初期化完了`） */
+const SKY_READY = '[Sandbox:sky:starry] 初期化完了';
+/** エディタの素材の欄に入る、ドライブの画像の参照 */
+const DRIVE_IMAGE_REF = /^asset:[A-Za-z0-9_-]{43}\.webp$/;
 
 test.use({ baseURL: origin, screenshot: 'only-on-failure', trace: 'retain-on-failure' });
 
@@ -79,6 +86,39 @@ test('紹介のページから登録してそのままログインし、ホー�
                 .toBe(true);
         });
 
+        if (worldId === DEFAULT_WORLD) {
+            await test.step('Home の奥の層に星空（sky:starry）の描く面があり、絵（core:image）がすべて読み込まれる', async () => {
+                const backdrop = page.locator('[data-world-backdrop]');
+                await expect(backdrop, '奥の層（data-world-backdrop）がありません').toBeAttached({ timeout: 20_000 });
+                // sky:starry は Ubi.surface で開いた canvas（OffscreenCanvas を Worker に渡したもの）に描く。大きさが 0 でないこと
+                await expect(
+                    backdrop.locator('canvas').first(),
+                    '奥の層に描く面（canvas）が見えません。sky:starry が動いていないか、奥の層より前の版かもしれません',
+                ).toBeVisible({ timeout: 20_000 });
+                await expect
+                    .poll(() => consoleEntries.some((entry) => entry.text.includes(SKY_READY)), {
+                        message: 'sky:starry の Worker が初期化を終えていません',
+                        timeout: 15_000,
+                    })
+                    .toBe(true);
+                const images = page.locator('[data-image-surface] img');
+                await expect
+                    .poll(() => images.count(), {
+                        message: 'Home に core:image の絵がありません（素材をワールドに含める前の版かもしれません）',
+                        timeout: 15_000,
+                    })
+                    .toBeGreaterThan(0);
+                await expect
+                    .poll(() => images.evaluateAll(unloadedImageSources), {
+                        message: '読み込めていない絵があります（src の一覧）',
+                        timeout: 20_000,
+                    })
+                    .toEqual([]);
+                const skyErrors = consoleEntries.filter((entry) => entry.text.includes('星空を描けませんでした'));
+                expect(skyErrors, formatConsole(skyErrors)).toEqual([]);
+            });
+        }
+
         await test.step('署名・Worker のエラーがコンソールに出ていない', async () => {
             // 起動直後の非同期のエラーも拾うため、少し待ってから見る
             await page.waitForTimeout(2_000);
@@ -142,6 +182,56 @@ test('セッション取得が一時的に失敗しても、CLI 承認画面で�
     });
 });
 
+test('ワールドのエディタで背景の画像を上げると、欄にワールドに含める参照（asset:<hash>.webp）が入る', async ({
+    page,
+}) => {
+    const account = smokeAccount(runId, 'e');
+    const uploaded: string[] = [];
+    try {
+        await test.step('テスト用のアカウントを作ってログインする（API）', async () => {
+            await register(fetch, { origin, apiOrigin }, account);
+            const response = await page.request.post(new URL('/api/auth/sign-in/email', apiOrigin).toString(), {
+                headers: { origin },
+                data: { email: account.email, password: account.password },
+            });
+            expect(response.ok(), `ログインできません: ${response.status()}`).toBe(true);
+        });
+
+        await test.step('新しいワールドのエディタで、環境の「背景の画像」の欄から PNG を上げる', async () => {
+            await page.goto('/worlds/new');
+            const field = page.getByLabel('背景の画像の URL', { exact: true });
+            await expect(field, 'エディタの環境に「背景の画像」の欄がありません').toBeVisible({ timeout: 30_000 });
+            const chooser = page.waitForEvent('filechooser');
+            await field.locator('xpath=..').getByRole('button', { name: 'アップロード', exact: true }).click();
+            await (await chooser).setFiles({
+                name: 'smoke.png',
+                mimeType: 'image/png',
+                buffer: Buffer.from(gradientPng(8, 8)),
+            });
+            // 上げられなければ欄の下に理由（role=alert）が出る。出たらその文で落とす
+            const alert = field.locator('xpath=..').getByRole('alert');
+            await expect
+                .poll(
+                    async () => ((await alert.count()) > 0 ? `失敗: ${await alert.innerText()}` : field.inputValue()),
+                    {
+                        message: '欄にワールドに含める参照（asset:<hash>.webp）が入りません',
+                        timeout: 20_000,
+                    },
+                )
+                .toMatch(DRIVE_IMAGE_REF);
+            uploaded.push((await field.inputValue()).slice('asset:'.length));
+        });
+    } finally {
+        for (const file of uploaded) {
+            const response = await page.request.delete(
+                new URL(`/api/v1/assets/${encodeURIComponent(file)}`, apiOrigin).toString(),
+                { headers: { origin } },
+            );
+            if (!response.ok()) console.warn(`素材 ${file} を消せませんでした: ${response.status()}`);
+        }
+    }
+});
+
 /** 紹介のページの「ログイン」でダイアログを開く（開いていればそのまま）。 */
 async function openLogin(page: Page) {
     const dialog = page.getByRole('dialog', { name: 'ログイン' });
@@ -155,6 +245,13 @@ async function login(page: Page, account: SmokeAccount): Promise<void> {
     await dialog.getByLabel('メールアドレス').fill(account.email);
     await dialog.getByLabel('パスワード', { exact: true }).fill(account.password);
     await dialog.locator('form').getByRole('button', { name: 'ログイン', exact: true }).click();
+}
+
+/** 読み終わっていない・読めなかった <img> の src（ブラウザの中で走らせる） */
+function unloadedImageSources(images: Element[]): string[] {
+    return images
+        .filter((image) => !(image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0))
+        .map((image) => image.getAttribute('src') ?? '(src なし)');
 }
 
 function penHost(page: Page) {

@@ -34,3 +34,21 @@ export function newRunId(now: number, random: () => number): string {
         .padStart(4, '0');
     return `${time}${noise}`;
 }
+
+/** 公式アカウント（ID ubichill。公式ワールドの作者とサーバーの管理者を兼ねる）のログイン用メールの既定 */
+export const OFFICIAL_EMAIL_DEFAULT = 'ubichill@ubichill.com';
+
+/**
+ * 公式アカウントでログインする情報（環境変数から）。パスワード（SMOKE_OFFICIAL_PASSWORD）が無い・空なら undefined
+ * （CI は Secret が無いと空を渡す）。メールは SMOKE_OFFICIAL_EMAIL で変えられる（backend の OFFICIAL_ACCOUNT_EMAIL に合わせる）。
+ */
+export function officialAccount(env: Readonly<Record<string, string | undefined>>): SmokeAccount | undefined {
+    const password = env.SMOKE_OFFICIAL_PASSWORD?.trim();
+    if (!password) return undefined;
+    return {
+        email: env.SMOKE_OFFICIAL_EMAIL?.trim() || OFFICIAL_EMAIL_DEFAULT,
+        password,
+        displayName: 'Ubichill',
+        handle: 'ubichill',
+    };
+}
