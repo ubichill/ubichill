@@ -28,7 +28,7 @@ export type RuntimeFeature =
     | 'media:surface'
     /** `Ubi.canvas` のストロークの `mode: 'erase'` と `Ubi.canvas.replaceStrokes`。古い Host は消しゴムを描き足しとして描き、描き直しを捨てる */
     | 'canvas:erase'
-    /** `Ubi.surface`（Component の箱に描く面）。古い Host では `open()` が UNSUPPORTED_FEATURE で失敗する */
+    /** `Ubi.surface`（Component の箱に描く面）。古い Host には `Ubi.surface` 自体が無い */
     | 'surface';
 
 export type RuntimeModule = {

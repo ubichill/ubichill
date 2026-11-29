@@ -229,6 +229,9 @@ mod が Component の箱に Canvas（2D・WebGL・WebGL2）で描くための面
 | --- | --- |
 | Host が `<canvas>` を置き、`transferControlToOffscreen()` した OffscreenCanvas を RPC（`SURFACE_OPEN`）の応答で Worker に移す。manifest には書かない | 置くかどうか・いつ置くかは mod が決め、Host は頼まれたときだけ作る。権限のゲートを通る。manifest・lock の形を変えずに済む |
 | 1 つの Component に 1 つ | 今の使い道（背景・枠の中の絵）で足りる。状態に `surfaceId` を持たせてあり、増やすときは足すだけ |
+| 頼み直された（2 回目の `SURFACE_OPEN`）ら、Host は前の面を片付けて置き直す。断らない | SDK は開けた面を覚えていて、頼み直すのは前の応答を受け取れなかったとき（Worker 側のタイムアウト・初期化前のキューからの取りこぼし）だけ。前の面は Worker に届いていないので、断ると二度と開けなくなる。置いてある面は常に 1 つのまま |
+| `SURFACE_OPEN` は 60 秒待つ（既定の RPC は 10 秒） | Host はすぐ応答するが、応答は初期化の完了を待って届く。mod が最上位で `open()` を呼んだあと同期的に長く止まると、既定の 10 秒が先に切れる。待ち続けないのは、初期化前のキューがあふれて応答が捨てられたときに頼み直せるようにするため |
+| 失敗の code で頼み直すかを分ける: `UNSUPPORTED_FEATURE`（OffscreenCanvas を移せない）・`CAPABILITY_*` は何度呼んでも同じ失敗を返し、それ以外（`RPC_HANDLER_ERROR` の「置く場所がまだ無い」・`RPC_TIMEOUT`・1 tick のコマンドの上限の `RESOURCE_LIMIT_EXCEEDED`）は次の `open()` で頼み直す | 頼み直しても変わらない失敗で Host に頼み続けない。今だけの失敗を「対応していない」として覚えると、二度と開けなくなる |
 | 大きさ・止める合図・画面上の位置は Host が決め、変わったときだけ `EVT_SURFACE_STATE` で送る | GPU を食い続ける mod を Host が止められるようにする。描く処理は Worker で回し、毎フレームは何も送らない |
 | mod は上限の中でなら canvas の大きさを変えられる（半分の解像度で描くなど）。上限を超える値は Worker の封鎖が上限に抑える | 大きさを Host だけが決めても、mod は OffscreenCanvas の `width`・`height`・`drawingBufferStorage` で描画バッファを変えられる。上限を守らせるのは封鎖（`SURFACE_LIMITS` を Host と共有）。上限をかけるのは描く面の canvas だけ（ページに合成されるのはそれだけで、ほかの canvas の大きさを書く順で変えてしまわないように）。1 辺ずつ書くので、両辺を伸ばすと後に書いた辺が切り詰められる（SDK は縮める辺から書く）。比（devicePixelRatio は 2 まで）は Worker からは箱の大きさが分からないので、Host が決める既定の大きさでだけ守る |
 | 止めるかどうかは Host の 1 か所（`@ubichill/react` の `decideSurfaceActivity`・`motionPreference`）で決める | mod ごとに止め方が違うと止まらないものが残る。「動きを減らす」の利用者の設定は `motionPreference.connect(...)` でつなぐ |
@@ -237,7 +240,7 @@ mod が Component の箱に Canvas（2D・WebGL・WebGL2）で描くための面
 | 権限 `surface:draw` は safe | 描くのは自分の箱の中だけで外へ出ない（`ui:render` と同じ）。OffscreenCanvas は面が無くても Worker で作れるので、GPU から分かる情報はこの権限で増えない。増えるのは、動きを減らす設定か（`still`）・画面の倍率（2 まで）・タブが見えているか（CAPABILITIES.md にも書く） |
 
 止める合図に従わず `setTimeout` で描き続ける mod は止められない（Host にできるのは Worker を止めることだけ）。
-一時的に開けなかった（タイムアウト・Host の例外）ときは、`open()` をもう一度呼べば頼み直す。対応していない・権限が無いときは同じ失敗を返す。
+古い Host（v7 以前）には `Ubi.surface` 自体が無いので、古い Host でも動かしたい mod は `Ubi.runtime?.supports('surface')` で確かめる。
 
 ---
 

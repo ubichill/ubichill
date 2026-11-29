@@ -351,7 +351,8 @@ surface.onFrame((frame) => {
 | カーソル | Host の入力（ビューポートの座標）を、画面上の面の位置で面の座標に直す。面はポインタを受けないので、ワールドの後ろに置いても読める。回転した箱は考えない |
 
 - 毎フレームの描画は Worker の中で回す（`requestAnimationFrame`。Worker に無い環境では Host の tick で回す）。Host には何も送らない。
-- 古い Host（プロトコル v7 以前）・OffscreenCanvas の無いブラウザでは `open()` が `UNSUPPORTED_FEATURE` で失敗する（`Ubi.runtime.supports('surface')` で先に確かめられる）。
+- 古い Host（プロトコル v7 以前）には `Ubi.surface` 自体が無い。古い Host でも動かしたい mod は `Ubi.runtime?.supports('surface')` で確かめてから使う。
+- OffscreenCanvas を移せないブラウザでは `open()` が `UNSUPPORTED_FEATURE`、権限が無ければ `CAPABILITY_*` で失敗する（何度呼んでも同じ）。置く場所がまだ無い・タイムアウトなど一時的な失敗のあとは、もう一度呼べば開ける。
 - WebGL から GPU の名前を読む拡張（`WEBGL_debug_renderer_info`・`WEBGL_debug_shaders`）は無いことになっていて、`RENDERER` などは一般的な値を返す（[MOD_RUNTIME.md](./MOD_RUNTIME.md)）。
 
 ---
