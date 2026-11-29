@@ -21,7 +21,7 @@ spec:
     pines.svg: sha256-mt73OCfuoBNZEc7WGhg13/kCkZANWg0YFGxHenVn7i4=
     signpost.svg: sha256-4+0g1AE+Cz/RzR9qUElOEHBUUdBCZfhk5EoDI/Y3NCU=
     table.svg: sha256-+9DvLxexSiBmGdwCXx6n/jZCf5AsPo4Od9yKDR/feT8=
-    thumbnail.png: sha256-GROBGpLgiWomJGzpn0oegnLBopaTsdKmi1M7sQM64kY=
+    thumbnail.png: sha256-hjn542FtmqjccotltwokQhXMWxGabXvToTuYJnQFpBg=
   dependencies:
     - name: pen
       source:

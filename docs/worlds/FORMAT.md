@@ -205,7 +205,7 @@ spec:
   thumbnail: asset:thumbnail.png
   assets:                                   # パス → ハッシュ（SRI。ubichill install が書く）
     hill.svg: sha256-ew26f74S/CLEsP1/vZm56Jp/ILxzzdaKsQ8tC7L8YFM=
-    thumbnail.png: sha256-GROBGpLgiWomJGzpn0oegnLBopaTsdKmi1M7sQM64kY=
+    thumbnail.png: sha256-hjn542FtmqjccotltwokQhXMWxGabXvToTuYJnQFpBg=
   initialEntities:
     - id: hill
       transform: { x: 0, y: 1080, w: 2000, h: 520 }
