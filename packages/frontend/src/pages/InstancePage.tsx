@@ -16,6 +16,7 @@ import { useSession } from '@/lib/session';
 import { useBlocks } from '@/lib/social/blocks';
 import { blockedAuthorsOf, blockedIdsOf } from '@/lib/social/blocksState';
 import { dismissToast, pushToast } from '@/lib/toast';
+import { apiFeedReader } from '@/lib/worlds/feedsApi';
 import { createInstance, fetchInstance, fetchInstances, fetchWorld } from '@/lib/worlds/instancesApi';
 import { createPortalLookup, portalWorldRef } from '@/lib/worlds/portalDestination';
 import { canonicalRoomId, portalRoomPath } from '@/lib/worlds/portalPath';
@@ -41,6 +42,7 @@ const fetchRoomOrGone = (address: string, signal?: AbortSignal): Promise<Instanc
  * ポータルで入る部屋。入れなければトーストを出して null（今の部屋に残る）。
  * - ワールドに置くポータル: 行き先のワールドのパブリックの部屋（無ければ作る）
  * - 部屋へのポータル: その部屋を引き直して入れるか確かめる（ポータルの鍵は少し前に引いたもの）
+ * - このサーバーのインスタンス（フィード・mod）: 部屋へのポータルと同じだが、今いる部屋のサーバーで読み替えない
  */
 function portalRoom(
     goal: PortalGoal,
@@ -48,8 +50,8 @@ function portalRoom(
     viewerId: string,
     signal: AbortSignal,
 ): Promise<string | null> {
-    if (goal.kind === 'room') {
-        const room = roomPortalAddressFor(goal.room, currentRoom);
+    if (goal.kind === 'room' || goal.kind === 'instance') {
+        const room = goal.kind === 'instance' ? goal.id : roomPortalAddressFor(goal.room, currentRoom);
         return roomPortalRefusal(fetchRoomOrGone, room, viewerId, { signal }).then((refusal) => {
             if (signal.aborted) return null;
             if (!refusal) return room;
@@ -187,22 +189,27 @@ export function InstancePage() {
     // biome-ignore lint/correctness/useExhaustiveDependencies: id は部屋を移ったときに取り消すための合図
     useEffect(() => () => trips.cancel(), [id, trips]);
     const goThroughPortal = useCallback(
-        async (goal: PortalGoal, label: string, look?: { displayName: string; thumbnail?: string }) => {
+        async (
+            goal: PortalGoal,
+            label: string,
+            look?: { displayName: string; thumbnail?: string },
+        ): Promise<boolean> => {
             const signal = id && viewerId ? trips.begin() : null;
-            if (!id || !viewerId || !signal) return;
+            if (!id || !viewerId || !signal) return false;
             const checking: { toast: number | null } = { toast: null };
             try {
                 if (!(await confirm(`「${label}」へ移りますか？今のインスタンスから退出します。`)) || signal.aborted)
-                    return;
+                    return false;
                 checking.toast = pushToast('ポータルの先のインスタンスを確かめています', 'info', undefined, {
                     sticky: true,
                 });
                 const room = await portalRoom(goal, id, viewerId, signal);
-                if (!room || signal.aborted) return;
+                if (!room || signal.aborted) return false;
                 await leaveWorld();
-                if (signal.aborted) return;
+                if (signal.aborted) return false;
                 const state: InstanceEntryState | undefined = look ? { worldData: look } : undefined;
                 navigate(portalRoomPath(room), { state });
+                return true;
             } finally {
                 if (checking.toast !== null) dismissToast(checking.toast);
                 trips.end(signal);
@@ -216,6 +223,7 @@ export function InstancePage() {
         () =>
             createPortalLookup(fetchWorld, {
                 fetch: (room, signal) => fetchRoomOrGone(roomPortalAddressFor(room, id ?? ''), signal),
+                fetchHere: (instanceId, signal) => fetchRoomOrGone(instanceId, signal),
                 viewerId,
             }),
         [id, viewerId],
@@ -239,6 +247,7 @@ export function InstancePage() {
             onInstanceId={handleInstanceId}
             onPortal={goThroughPortal}
             portalLookup={portalLookup}
+            feedReader={apiFeedReader}
         >
             <InstanceHUD />
         </WorldView>

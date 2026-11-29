@@ -1,6 +1,8 @@
 import { useWorld } from '@ubichill/react';
 import { useMemo } from 'react';
 import { type EntityScript, portalConfirmName } from './entityButton';
+import { useCurrentInstanceId, useFeedReader } from './feedContext';
+import { PORTAL_FEED_LIMIT, planPortal } from './portalGoal';
 import { usePortalLookup, usePortalNavigation } from './portalNavigation';
 import { scrollWorldTo } from './scrollWorld';
 import { entityCenter } from './worldPlaces';
@@ -14,12 +16,15 @@ export function useScriptRunner() {
     const { entities, environment, pressSwitch } = useWorld();
     const go = usePortalNavigation();
     const lookup = usePortalLookup();
+    const reader = useFeedReader();
+    const here = useCurrentInstanceId();
     return useMemo(() => {
         const warpPoint = (target: string) => (target ? entityCenter(entities.values(), target) : null);
         const ready = (script: EntityScript): boolean => {
             if (script.kind === 'warp') return warpPoint(script.target) !== null;
             if (script.kind === 'switch') return script.ready;
-            return !!go && !!script.target;
+            // フィードの行き先は押したときに読む（空でも固定のワールドがあれば移れる）
+            return !!go && (!!script.target || (!!script.feed && !!reader));
         };
         const run = async (script: EntityScript, pressedName: string): Promise<void> => {
             if (!ready(script)) return;
@@ -28,11 +33,21 @@ export function useScriptRunner() {
                 if (point) scrollWorldTo(point, environment.worldSize);
             } else if (script.kind === 'switch') {
                 pressSwitch(script.id);
-            } else if (go && script.target) {
-                const target = script.target;
-                await go(target, await portalConfirmName({ label: script.label, target }, lookup, pressedName));
+            } else if (go) {
+                // 押したときのにぎわいで決める（出している行き先は数十秒前のものかもしれない）
+                const lively =
+                    script.feed && reader ? await reader(script.feed, PORTAL_FEED_LIMIT).catch(() => null) : null;
+                const plan = planPortal(script, lively, here);
+                if (!plan) return;
+                if (plan.via) {
+                    const look = { displayName: plan.via.worldName, thumbnail: plan.via.thumbnail };
+                    await go(plan.goal, script.label || plan.via.worldName, look);
+                } else {
+                    const target = plan.goal;
+                    await go(target, await portalConfirmName({ label: script.label, target }, lookup, pressedName));
+                }
             }
         };
         return { ready, run };
-    }, [entities, environment.worldSize, pressSwitch, go, lookup]);
+    }, [entities, environment.worldSize, pressSwitch, go, lookup, reader, here]);
 }

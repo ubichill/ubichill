@@ -25,6 +25,8 @@ const destinationOf = (world: WorldLook): PortalDestination => ({
 /** 部屋へのポータルの行き先を引く手段。部屋の詳細（無い・見る人に見えなければ null）と、満員の判定に使う見る人。 */
 export interface PortalRoomSource {
     fetch: (address: string, signal?: AbortSignal) => Promise<(RoomStatus & { world: WorldLook }) | null>;
+    /** このサーバーのインスタンスを ID で引く（今いる部屋のサーバーで読み替えない）。無ければ fetch を使う */
+    fetchHere?: (instanceId: string, signal?: AbortSignal) => Promise<(RoomStatus & { world: WorldLook }) | null>;
     viewerId: string | null;
 }
 
@@ -56,36 +58,51 @@ export function createPortalLookup(
     >();
     const lastRooms = new Map<string, PortalDestination | null>();
 
-    const loadRoom = (source: PortalRoomSource, room: string): Promise<PortalDestination | null> =>
-        withinTime((signal) => source.fetch(room, signal), timeoutMs)
+    const loadRoom = (
+        source: PortalRoomSource,
+        room: string,
+        fetchOne: PortalRoomSource['fetch'],
+        key: string,
+    ): Promise<PortalDestination | null> =>
+        withinTime((signal) => fetchOne(room, signal), timeoutMs)
             .then(
                 (found): PortalDestination | null =>
                     found && {
                         ...destinationOf(found.world),
                         ...(roomRefusal(found, source.viewerId) ? { locked: true } : {}),
                     },
-                () => (lastRooms.has(room) ? (lastRooms.get(room) ?? null) : UNKNOWN_ROOM),
+                () => (lastRooms.has(key) ? (lastRooms.get(key) ?? null) : UNKNOWN_ROOM),
             )
             .then((destination) => {
-                if (destination !== UNKNOWN_ROOM) lastRooms.set(room, destination);
+                if (destination !== UNKNOWN_ROOM) lastRooms.set(key, destination);
                 return destination;
             });
 
-    const lookupRoom = (source: PortalRoomSource, room: string): Promise<PortalDestination | null> => {
-        const entry = roomRequests.get(room);
+    // key は覚えておく名前（このサーバーのインスタンスは部屋の住所と取り違えないよう分ける）
+    const lookupRoom = (
+        source: PortalRoomSource,
+        room: string,
+        fetchOne: PortalRoomSource['fetch'] = source.fetch,
+        key: string = room,
+    ): Promise<PortalDestination | null> => {
+        const entry = roomRequests.get(key);
         if (entry && (!entry.settled || now() - entry.startedAt < ROOM_STATUS_TTL_MS)) return entry.pending;
         const startedAt = now();
-        const pending = loadRoom(source, room);
-        roomRequests.set(room, { startedAt, settled: false, pending });
+        const pending = loadRoom(source, room, fetchOne, key);
+        roomRequests.set(key, { startedAt, settled: false, pending });
         void pending.then(() => {
-            if (roomRequests.get(room)?.pending === pending)
-                roomRequests.set(room, { startedAt, settled: true, pending });
+            if (roomRequests.get(key)?.pending === pending)
+                roomRequests.set(key, { startedAt, settled: true, pending });
         });
         return pending;
     };
 
     return (goal) => {
         if (goal.kind === 'room') return rooms ? lookupRoom(rooms, goal.room) : Promise.resolve(null);
+        if (goal.kind === 'instance')
+            return rooms
+                ? lookupRoom(rooms, goal.id, rooms.fetchHere ?? rooms.fetch, `here:${goal.id}`)
+                : Promise.resolve(null);
         const key = portalWorldRef(goal);
         const cached = worlds.get(key);
         if (cached) return cached;

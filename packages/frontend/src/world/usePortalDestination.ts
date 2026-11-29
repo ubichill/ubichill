@@ -21,7 +21,7 @@ export function usePortalDestination(goal: PortalGoal | null): PortalDestination
     const key = goal ? JSON.stringify(goal) : '';
     const [found, setFound] = useState<{ key: string; destination: PortalDestination | null } | null>(null);
     const destination = found?.key === key ? found.destination : undefined;
-    const watching = goal?.kind === 'room' && needsRefresh(destination);
+    const watching = (goal?.kind === 'room' || goal?.kind === 'instance') && needsRefresh(destination);
     // biome-ignore lint/correctness/useExhaustiveDependencies: 行き先は key（中身）で比べる（goal は描くたびに作り直される）
     useEffect(() => {
         if (!lookup || !goal) return;

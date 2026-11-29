@@ -11,6 +11,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { appConsole, logConsole } from '../lib/console/consoleStore';
 import { CursorLayer } from './cursor/CursorLayer';
 import { acceptEntry, hasAcceptedEntry, unverifiedEntryKey, unverifiedEntryMessage } from './entryGate';
+import { CurrentInstanceProvider, type FeedReader, FeedReaderProvider } from './feedContext';
 import { InstanceLoadingScreen } from './InstanceLoadingScreen';
 import { type InstanceFailure, InstanceNotFoundError } from './instanceFailure';
 import { type LoadingLook, loadingLook } from './loadingLook';
@@ -67,6 +68,8 @@ export interface WorldViewProps {
     onPortal?: PortalNavigate;
     /** ポータルに出す行き先のワールドを引く（SNS だけ）。無ければポータルは名前と印だけ。 */
     portalLookup?: PortalLookup;
+    /** フィードを読む口（SNS だけ）。無ければフィードを行き先にしたポータル・mod の Ubi.feed は読めない。 */
+    feedReader?: FeedReader;
     /** 入室できたあとに重ねる UI（HUD など）。 */
     children?: ReactNode;
 }
@@ -88,6 +91,7 @@ export function WorldView({
     onInstanceId,
     onPortal,
     portalLookup,
+    feedReader,
     children,
 }: WorldViewProps) {
     const { isConnected, isConnecting, error, sessionReplaced, currentUser, joinWorld, leaveWorld } = useSocket();
@@ -238,7 +242,11 @@ export function WorldView({
                         <WorkerLoadingProvider onStatusChange={setWorkers}>
                             <PortalNavigationProvider value={onPortal ?? null}>
                                 <PortalLookupProvider value={portalLookup ?? null}>
-                                    <WorldStage />
+                                    <FeedReaderProvider value={feedReader ?? null}>
+                                        <CurrentInstanceProvider value={instanceId}>
+                                            <WorldStage />
+                                        </CurrentInstanceProvider>
+                                    </FeedReaderProvider>
                                 </PortalLookupProvider>
                             </PortalNavigationProvider>
                         </WorkerLoadingProvider>

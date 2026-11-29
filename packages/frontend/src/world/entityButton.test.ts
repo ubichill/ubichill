@@ -57,6 +57,7 @@ describe('entityScripts', () => {
                 id: 'door::3',
                 label: '',
                 target: { kind: 'share', path: '@alice/cafe' },
+                feed: null,
             },
         ]);
     });
@@ -67,8 +68,8 @@ describe('entityScripts', () => {
             part('door', 1, 'core:portal', { world: '@alice/cafe' }),
         ];
         expect(entityScripts(parts, 'door')).toEqual([
-            { kind: 'portal', id: 'door::0', label: '', target: null },
-            { kind: 'portal', id: 'door::1', label: '', target: { kind: 'share', path: '@alice/cafe' } },
+            { kind: 'portal', id: 'door::0', label: '', target: null, feed: null },
+            { kind: 'portal', id: 'door::1', label: '', target: { kind: 'share', path: '@alice/cafe' }, feed: null },
         ]);
     });
 
@@ -76,6 +77,14 @@ describe('entityScripts', () => {
         const [sw, portal] = entityScripts([part('d', 0, 'core:switch', {}), part('d', 1, 'core:portal', {})], 'd');
         expect(sw).toMatchObject({ kind: 'switch', ready: false });
         expect(portal).toMatchObject({ kind: 'portal', target: null });
+    });
+
+    it('行き先をフィードにしたポータルは、フィードの名前を持つ（固定のワールドは空でもよい）', () => {
+        const [lively] = entityScripts([part('d', 0, 'core:portal', { feed: 'instances.lively' })], 'd');
+        expect(lively).toMatchObject({ kind: 'portal', target: null, feed: 'instances.lively' });
+        // 知らないフィードの名前は schema が断るので、行き先の無いポータルになる
+        const [unknown] = entityScripts([part('d', 0, 'core:portal', { feed: 'instances.secret' })], 'd');
+        expect(unknown).toMatchObject({ kind: 'portal', target: null, feed: null });
     });
 });
 
@@ -86,6 +95,7 @@ const portal = (id: string): EntityScript => ({
     id,
     label: '',
     target: { kind: 'share', path: `@alice/${id}` },
+    feed: null,
 });
 const ids = (scripts: readonly EntityScript[]) => scripts.map((script) => script.id);
 
@@ -111,7 +121,7 @@ describe('planButtonPress', () => {
     });
 
     it('行き先が読めないポータルでも最初の 1 つとして数える（押せない 1 つ目の代わりに 2 つ目へ移らない）', () => {
-        const broken: EntityScript = { kind: 'portal', id: 'broken', label: '', target: null };
+        const broken: EntityScript = { kind: 'portal', id: 'broken', label: '', target: null, feed: null };
         expect(ids(planButtonPress([broken, portal('cafe')]))).toEqual(['broken']);
     });
 
@@ -143,7 +153,7 @@ describe('idleButtonScripts', () => {
         ];
         expect(idleButtonScripts(parts, 'door')).toEqual(['door::2']);
         expect(planButtonPress(entityScripts(parts, 'door'))).toEqual([
-            { kind: 'portal', id: 'door::1', label: '', target: null },
+            { kind: 'portal', id: 'door::1', label: '', target: null, feed: null },
         ]);
     });
 

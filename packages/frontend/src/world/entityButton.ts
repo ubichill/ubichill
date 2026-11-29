@@ -1,5 +1,6 @@
 import {
     CORE_COMPONENT_TYPES,
+    type FeedName,
     PortalDataSchema,
     type PortalTarget,
     parsePortalTarget,
@@ -17,7 +18,15 @@ type Part = Pick<ComponentInstance, 'id' | 'type' | 'data' | 'entityId'>;
 export type EntityScript =
     | { kind: 'warp'; id: string; label: string; target: string }
     | { kind: 'switch'; id: string; label: string; ready: boolean }
-    | { kind: 'portal'; id: string; label: string; target: PortalTarget | null };
+    | {
+          kind: 'portal';
+          id: string;
+          label: string;
+          /** 固定の行き先（feed があれば、フィードが空のときの行き先） */
+          target: PortalTarget | null;
+          /** 行き先を選ぶフィード（先頭のインスタンスへ移る） */
+          feed: FeedName | null;
+      };
 
 const entityOf = (part: Part): string => part.entityId ?? part.id;
 
@@ -61,6 +70,7 @@ export function entityScripts(parts: Iterable<Part>, entityId: string): EntitySc
                         id: part.id,
                         label: portal?.label.trim() ?? '',
                         target: portal ? parsePortalTarget(portal.world) : null,
+                        feed: portal?.feed || null,
                     },
                 ];
             }

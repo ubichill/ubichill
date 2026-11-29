@@ -281,12 +281,20 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
         // 行き先のサムネイルの丸い窓（幅いっぱい）と、その上の名前
         defaultTransform: { w: 180, h: 228 },
         dataFields: {
+            feed: {
+                type: 'enum',
+                options: ['', 'instances.lively'],
+                default: '',
+                optionLabels: { '': '決めたワールド', 'instances.lively': 'にぎわっているインスタンス' },
+                label: '行き先',
+                help: 'にぎわっているインスタンスにすると、今いちばん人の多いパブリックのインスタンスへ移ります（今いる所は除く）。だれもいなければ、下の行き先のワールドへ移ります。',
+            },
             world: {
                 type: 'string',
                 default: '',
                 placeholder: '@ID/名前',
                 label: '行き先のワールド',
-                help: 'ワールドのページの @ID/名前、このサーバーのワールドの ID、ワールドの URL のどれか。',
+                help: 'ワールドのページの @ID/名前、このサーバーのワールドの ID、ワールドの URL のどれか。行き先をにぎわっているインスタンスにしたときは、だれもいないときの行き先（空なら押せない）。',
             },
             label: {
                 type: 'string',

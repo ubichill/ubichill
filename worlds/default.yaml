@@ -149,6 +149,16 @@ spec:
             fit: contain
             alt: ""
             motion: flicker
+    # 行き先を決めないポータル。今いちばん人の多いパブリックのインスタンスへ移る（だれもいなければ押せない）
+    - id: lively-portal
+      tags: []
+      children: []
+      transform: { x: 1500, y: 975, z: 26, w: 230, h: 305, scale: 1, rotation: 0 }
+      components:
+        - type: core:portal
+          data:
+            feed: instances.lively
+            label: にぎわっている所へ
     # ペン置き場は画面に固定せず、机の上の家具として置く。
     # 重要: pen:tray:release は scope:'world' で全ペンへ配信され、タップされたトレイの x/y が
     # そのままペンの transform になる。同じワールドのペンとトレイは座標の基準（overlay の有無）までそろえる。
@@ -207,5 +217,5 @@ spec:
           data: {}
 metadata:
   name: default
-  version: 1.1.0
+  version: 1.2.0
 apiVersion: ubichill.com/v1alpha2
