@@ -16,7 +16,7 @@ Ubichill の約束ごと（プロトコル・データの形式・API）を、**
 
 | 形式 | 版 | 定義 | 置き場所 |
 | --- | --- | --- | --- |
-| ワールドの定義 | `apiVersion: ubichill.com/v1alpha1` | `shared/schemas/world.schema.ts` | `<world>.yaml` |
+| ワールドの定義 | `apiVersion: ubichill.com/v1alpha1` / `v1alpha2` | `shared/schemas/world.schema.ts`・`shared/world/assetRefs.ts` | `<world>.yaml`（含めた素材は `<world>.assets/`） |
 | mod の lock | `lockVersion: 1` / `2` | `shared/schemas/modLock.schema.ts` | `<world>.lock.json`（`v<版>/lock.json` はその 1 項目 `ModLockEntry`） |
 | mod の manifest（プレハブを含む） | 版なし（項目を足すだけ） | `shared/schemas/mod.schema.ts`（`ModVersionedManifestSchema`）・`shared/mod/prefab.ts` | `v<版>/manifest.json`（lock が hash で固定） |
 | mod の取得先（カタログの項目） | 版なし | `shared/mod/packageRef.ts`（`PackageDescriptorSchema`） | 作者のサーバーの `/api/v1/authors/:handle/mods/:id` |
@@ -32,6 +32,14 @@ Ubichill の約束ごと（プロトコル・データの形式・API）を、**
 - **版 2**: `{ lockVersion: 2, mods: {}, packages: { <modId>: ModLockEntry } }`。作者参照で追加した依存（`author` を持つ項目）が 1 つでもあれば版 2 で書く。
   旧 Host は `mods` だけを読むので、`mods` を空にして作者の照合を知らない Host では lock が無いものとして実行させない。
 - 読む側は両方を読み続ける（`lockedMods`）。版 2 で `mods` に項目がある、版 1 に `packages`・`author` がある lock は不正として拒否する。
+
+### ワールドの定義（v1alpha1・v1alpha2）
+
+- **v1alpha1**: 最初の形式。
+- **v1alpha2**: ワールドに含める素材（`spec.assets` と `asset:<パス>` の参照。中身は `<world>.assets/<パス>`）と、奥の層（`overlay: backdrop`）を足した。どちらも古い読む側が断る値なので版を上げた。
+- 書く側は、v1alpha2 で足したものを使うときだけ v1alpha2 で書く（`worldApiVersionFor`）。使わないワールドは v1alpha1 のままで、古いサーバーでも読める。
+- 読む側は両方を読み続ける。v1alpha2 のものを使う v1alpha1 の定義は不正として断る。知らない版は、新しい ubichill のワールドかもしれないと知らせて断る。
+- 古い読む側が読み飛ばせる項目（知らない項目を捨てて読むもの）を足すときは、版を上げない。
 
 ### 作者署名の形式（版 2）
 

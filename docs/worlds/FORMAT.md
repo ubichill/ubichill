@@ -1,4 +1,4 @@
-# ubichill ワールド定義フォーマット (`ubichill.com/v1alpha1`)
+# ubichill ワールド定義フォーマット (`ubichill.com/v1alpha1`・`v1alpha2`)
 
 これは**正確なフィールド定義（正準リファレンス）**。思想・全体像は [WORLD_AS_CODE.md](./WORLD_AS_CODE.md)。
 
@@ -22,15 +22,15 @@ metadata:
 spec:
   displayName: マイワールド    # 表示名（必須）
   description: 説明            # 任意
-  thumbnail: https://.../thumb.png  # 公開に必要（URL）。ワールドの一覧と、ほかのワールドのポータルに出る
+  thumbnail: https://.../thumb.png  # 公開に必要（URL か asset:<パス>）。ワールドの一覧と、ほかのワールドのポータルに出る
   capacity:
     default: 10             # 既定人数
     max: 20                 # 上限人数
   environment:              # 任意
     backgroundColor: "#F0F8FF"   # HEX
-    backgroundImage: https://.../bg.webp  # 任意（http(s) の URL）
+    backgroundImage: https://.../bg.webp  # 任意（http(s) の URL か asset:<パス>）
     backgroundImageFit: cover # 任意。cover（既定・広さいっぱいに広げる）か tile（元の大きさで並べる）
-    backgroundVideo: https://.../bg.mp4   # 任意（http(s) の URL）。音なしでくり返す。画像より手前
+    backgroundVideo: https://.../bg.mp4   # 任意（http(s) の URL か asset:<パス>）。音なしでくり返す。画像より手前
     backgroundVideoFade: 1    # 任意（0〜3 秒）。最後から最初に戻るとき、最後のコマをこの秒数で消す（つなぎ目の飛びを隠す）。0（既定）はそのまま戻る
     backgroundParallax: 1     # 任意（0〜1）。背景がスクロールで動く速さ。1（既定）はワールドといっしょ、0 は画面に固定
     worldSize: { width: 2000, height: 1500 }
@@ -186,9 +186,46 @@ Host が持つ Component。mod を読み込まずに使え、`dependencies` に�
       data: { target: welcome, label: "最初に戻る" }
 ```
 
+### ワールドに含める素材（`spec.assets`・`v1alpha2`）
+
+画像・動画は、外の URL を指す代わりにワールドに含められる。中身は YAML の隣の `<名前>.assets/` に置き（`.lock.json`・`.sig.json` と同じ並び）、定義はパスとハッシュを持つ。
+
+```
+worlds/
+  default.yaml
+  default.lock.json
+  default.assets/
+    hill.svg
+    thumbnail.png
+```
+
+```yaml
+apiVersion: ubichill.com/v1alpha2
+spec:
+  thumbnail: asset:thumbnail.png
+  assets:                                   # パス → ハッシュ（SRI。ubichill install が書く）
+    hill.svg: sha256-ew26f74S/CLEsP1/vZm56Jp/ILxzzdaKsQ8tC7L8YFM=
+    thumbnail.png: sha256-GROBGpLgiWomJGzpn0oegnLBopaTsdKmi1M7sQM64kY=
+  initialEntities:
+    - id: hill
+      transform: { x: 0, y: 1080, w: 2000, h: 520 }
+      components:
+        - type: core:image
+          data: { src: asset:hill.svg }
+```
+
+- 参照（`asset:<パス>`）を書ける場所: `thumbnail`・`environment.backgroundImage`・`environment.backgroundVideo`・`core:image` の `src`。mod の data には書けない（mod の約束は mod が決める）。
+- 読む側は、読んだワールドの URL から素材の URL を決める: `https://a.example/worlds/default.yaml` なら `https://a.example/worlds/default.assets/hill.svg`。作者は別の場所を指せない。同じ定義でも、配るサーバーごとに自分の素材を使う（本体の Home はどのサーバーでも自分の `default.assets/` を使う）。
+- パス: `<名前>.assets/` の中の相対パス（区切りは `/`）。`.`・`..`・空の区切り、`\`・`?`・`#`・`:`・`%`・空白は書けない。拡張子は小文字で、画像は `svg`・`webp`・`png`・`jpg`・`gif`・`avif`、動画は `mp4`・`webm`。背景の動画には動画、ほかの場所には画像だけ。
+- ハッシュは定義の中にあるので、作者の署名が素材の中身まで守る。参照した素材が `spec.assets` に無い定義は不正。
+- 書くのは手でなくてよい: 参照を書いて `ubichill install <world.yaml>` を実行すると、`<名前>.assets/` のファイルからハッシュを計算して `spec.assets` と `apiVersion` を書く。CI の `install --check` は、書いた値とファイルが食い違うと落ちる。`ubichill publish --out=<dir>` は素材も書き出す。
+- 本体（このサーバー）に置くワールドの素材は、ドライブの素材だけ（パスは `<hash>.<webp|mp4|webm>`）。エディタの欄で上げた・選んだ素材がこの形で入る。`ubichill publish`（本体へ）は、ドライブの形でない素材を含むワールドを断る（`--out` で外部ホストに置く）。
+- エディタでほかのワールドをコピーすると、含めた素材は元のワールドの隣の URL にする（このサーバーには中身が無いため）。
+- 本体が配る場所: `GET /api/v1/authors/:handle/worlds/:name.assets/<パス>`。リポジトリのワールドはファイルをハッシュで確かめてから配り、DB のワールドはドライブ（`/api/v1/assets/<hash>.<拡張子>`）へ回す。SVG は、スクリプトを動かさない指定（CSP の sandbox）を付けて配る。
+
 ### 素材の置き場所（ドライブ）
 
-エディタの画像・動画の欄の「アップロード」で、素材をこのサーバーに置ける（`POST /api/v1/assets`）。上げた素材は「ドライブから選ぶ」でほかのワールドでも使い回せる（設定の「ストレージ」と同じもの）。URL を直接入れてもよい。
+エディタの画像・動画の欄の「アップロード」で、素材をこのサーバーに置ける（`POST /api/v1/assets`）。上げた素材は「ドライブから選ぶ」でほかのワールドでも使い回せる（設定の「ストレージ」と同じもの）。どちらもワールドに含める参照（`asset:<hash>.<拡張子>`）として入る。URL を直接入れてもよい。
 
 - 画像: サーバーが作り直して配る（向きを直し・位置情報などのメタデータを消し・長い辺を 2048px に縮めた WebP）。送れるのは 10 MB までの JPEG・PNG・WebP・GIF・AVIF。GIF・動く WebP はコマを保った動く WebP にする（コマ 300 まで、全部のコマを合わせた画素数にも上限）。
 - 動画: MP4・WebM を変換せずに置く（1 本 50 MB まで。形式は中身で確かめる）。位置情報・作成日時などのメタデータは、同じ大きさの空き箱で上書きして消す。範囲を分けた読み込み（Range）に答える。MOV・MKV と、字幕・位置情報などのトラック（映像・音声でないもの）を消せない形の動画は受け付けない。
@@ -198,6 +235,17 @@ Host が持つ Component。mod を読み込まずに使え、`dependencies` に�
 - このサーバーのどのワールド（下書き・公開した版）にも使われていない素材は、上げてから 7 日たつと消える。ほかのサーバーや GitHub Pages に置いたワールドからの参照は数えない。同じものを上げ直せば同じ URL が戻る。ほかのサーバーのワールドで使うなら、設定の「ストレージ」で自動で消すのを止める。
 
 `thumbnail` は公開（作者の署名付きで出す）に必要。World Editor の公開・`ubichill publish`・本体の保存（署名付き）が、無ければ断る。下書きと署名の無い保存には求めない。読む側は、必要にする前に公開されたサムネイルの無いワールドも読む（一覧とポータルは印を出す）。16:9 で、真ん中に大事なものを置く（ポータルは真ん中を丸く切り取る）。
+
+## 形式の版（`apiVersion`）
+
+| 版 | 足したもの |
+| --- | --- |
+| `ubichill.com/v1alpha1` | 最初の形式 |
+| `ubichill.com/v1alpha2` | ワールドに含める素材（`spec.assets`・`asset:<パス>`）、奥の層（Component の `overlay: backdrop`） |
+
+- 書く側（エディタ・CLI）は、`v1alpha2` で足したものを使うときだけ `v1alpha2` と書く。使わないワールドは `v1alpha1` のままにし、古いサーバーでも読めるようにする（mod の lock の版 1・版 2 と同じ考え方）。
+- 読む側は両方を読む。`v1alpha2` のものを使うのに `v1alpha1` と書いた定義は不正。知らない版は「新しい ubichill のワールドかもしれない」と知らせて断る。
+- 項目を足すだけで古い読む側が読み飛ばせるもの（`backgroundVideo`・`parallax`・`core:image` の `motion` など）は、版を上げない。
 
 ## その他の `spec` フィールド（任意）
 
