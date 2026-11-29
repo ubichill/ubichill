@@ -4,11 +4,11 @@
     "sky": {
       "id": "sky",
       "version": "1.0.0",
-      "manifestIntegrity": "sha256-lxQzTxixdj8CFftqlFQsuGBvFGiznMQbu+19BXPRG0c=",
+      "manifestIntegrity": "sha256-lvPGoEE29vGWmxZTGy4g4M4SMDDnkzAYeikaUl3wY0I=",
       "components": {
         "sky:starry": {
-          "workerUrl": "./starry/index.537eadf6.js",
-          "integrity": "sha256-U36t9vfOdqc8ZWwLtMZH0ww9m+Di0opttBhVgiEJPtA=",
+          "workerUrl": "./starry/index.45be9a7e.js",
+          "integrity": "sha256-Rb6afmr5w9I78beKxHIXk4dxOz9Wm0j/Ys4qz2y/4gc=",
           "capabilities": [
             "scene:read",
             "surface:draw"
