@@ -1,11 +1,12 @@
-import { readCoreData, UiDataSchema } from '@ubichill/core-components';
+import { fillFeedText, readCoreData, UiDataSchema } from '@ubichill/core-components';
 import { ModUIMount, useWorld } from '@ubichill/react';
-import type { ComponentInstance } from '@ubichill/shared';
+import { type ComponentInstance, feedItemValues } from '@ubichill/shared';
 import { parseUiMarkup } from '@ubichill/ui-renderer';
 import type React from 'react';
 import { useMemo, useState } from 'react';
 import { css } from '@/styled-system/css';
 import { createPressGuard, entityScripts, planButtonPress, uiButtonLabel } from './entityButton';
+import { useFeedBinding } from './feedBinding';
 import { surfacePlacement } from './surfacePlacement';
 import { useScriptRunner } from './useScriptRunner';
 
@@ -26,14 +27,19 @@ export const CoreUiPanel: React.FC<{ entity: ComponentInstance }> = ({ entity })
     const vnode = useMemo(() => parseUiMarkup(markup), [markup]);
     const [guard] = useState(createPressGuard);
     const entityId = entity.entityId ?? entity.id;
-    if (!data) return null;
+    const binding = useFeedBinding({ source: data?.source ?? '', item: data?.item ?? 1 });
+    // フィードの指した件が無いカードは描かない（一覧で、足りない分を出さない）
+    if (!data || binding.kind === 'missing') return null;
+    const shownText =
+        binding.kind === 'item' ? fillFeedText(data.text, feedItemValues(binding.feed, binding.item)) : data.text;
+    const sample = binding.kind === 'item' && binding.sample;
 
     const box: React.CSSProperties = {
         background: data.fill,
         border: data.border === 'transparent' ? undefined : `${data.borderWidth}px solid ${data.border}`,
         borderRadius: data.radius,
     };
-    const text = data.text && !markup && (
+    const text = shownText && !markup && (
         <span
             className={textArea}
             style={{
@@ -44,7 +50,7 @@ export const CoreUiPanel: React.FC<{ entity: ComponentInstance }> = ({ entity })
                 fontWeight: data.bold ? 700 : 400,
             }}
         >
-            {data.text}
+            {shownText}
         </span>
     );
     const html = markup && <ModUIMount targetId={entityId} vnode={vnode} sendAction={ignoreAction} />;
@@ -52,16 +58,20 @@ export const CoreUiPanel: React.FC<{ entity: ComponentInstance }> = ({ entity })
     if (data.button) {
         const scripts = planButtonPress(entityScripts(entities.values(), entityId));
         const ready = scripts.filter(runner.ready);
-        const label = uiButtonLabel(data.text, scripts);
+        const label = uiButtonLabel(shownText, scripts);
         return (
-            <div data-ui-panel={entityId} style={{ ...surfacePlacement(entity), pointerEvents: 'auto' }}>
+            <div
+                data-ui-panel={entityId}
+                className={sample ? sampleLook : undefined}
+                style={{ ...surfacePlacement(entity), pointerEvents: 'auto' }}
+            >
                 <button
                     type="button"
                     className={buttonBox}
                     style={box}
                     aria-label={label}
                     disabled={ready.length === 0}
-                    onClick={() => guard(() => Promise.all(ready.map((script) => runner.run(script, data.text))))}
+                    onClick={() => guard(() => Promise.all(ready.map((script) => runner.run(script, shownText))))}
                 >
                     {text}
                     {/* ボタンの中の HTML は見た目だけ。リンクを押せるとボタンとどちらが動くか決まらない */}
@@ -76,7 +86,11 @@ export const CoreUiPanel: React.FC<{ entity: ComponentInstance }> = ({ entity })
     }
     // 押せない四角とテキストは下のものの操作を邪魔しない。HTML はリンクを押せるように入力を受け取る
     return (
-        <div data-ui-panel={entityId} style={{ ...surfacePlacement(entity), pointerEvents: markup ? 'auto' : 'none' }}>
+        <div
+            data-ui-panel={entityId}
+            className={sample ? sampleLook : undefined}
+            style={{ ...surfacePlacement(entity), pointerEvents: markup ? 'auto' : 'none' }}
+        >
             <div className={plainBox} style={box}>
                 {text}
                 {html}
@@ -86,6 +100,9 @@ export const CoreUiPanel: React.FC<{ entity: ComponentInstance }> = ({ entity })
 };
 
 const alignToFlex = { left: 'flex-start', center: 'center', right: 'flex-end' } as const;
+
+/** エディタの見本（まだフィードに件が無い）は薄く出す */
+const sampleLook = css({ opacity: 0.55 });
 
 const contents = css({ display: 'contents' });
 

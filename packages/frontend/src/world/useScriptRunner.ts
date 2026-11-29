@@ -1,14 +1,10 @@
 import { useWorld } from '@ubichill/react';
+import { pickFeedItem } from '@ubichill/shared';
 import { useMemo } from 'react';
 import { type EntityScript, portalConfirmName } from './entityButton';
+import { feedSourceOf } from './feedBinding';
 import { useCurrentInstanceId, useFeedReader } from './feedContext';
-import {
-    feedPortalConfirmName,
-    PORTAL_FEED_LIMIT,
-    PORTAL_FEED_TIMEOUT_MS,
-    planPortal,
-    settleWithin,
-} from './portalGoal';
+import { feedPortalConfirmName, PORTAL_FEED_TIMEOUT_MS, planPortal, settleWithin } from './portalGoal';
 import { usePortalLookup, usePortalNavigation } from './portalNavigation';
 import { scrollWorldTo } from './scrollWorld';
 import { entityCenter } from './worldPlaces';
@@ -30,7 +26,7 @@ export function useScriptRunner() {
             if (script.kind === 'warp') return warpPoint(script.target) !== null;
             if (script.kind === 'switch') return script.ready;
             // フィードの行き先は押したときに読む（空でも固定のワールドがあれば移れる）
-            return !!go && (!!script.target || (!!script.feed && !!reader));
+            return !!go && (!!script.target || (!!script.source && !!reader));
         };
         const run = async (script: EntityScript, pressedName: string): Promise<void> => {
             if (!ready(script)) return;
@@ -41,11 +37,16 @@ export function useScriptRunner() {
                 pressSwitch(script.id);
             } else if (go) {
                 // 押したときのにぎわいで決める（出している行き先は数十秒前のものかもしれない）
+                const config = script.source ? feedSourceOf(entities.values(), script.source) : null;
                 const lively =
-                    script.feed && reader
-                        ? await settleWithin(reader(script.feed, PORTAL_FEED_LIMIT), PORTAL_FEED_TIMEOUT_MS)
+                    config && reader
+                        ? await settleWithin(reader(config.feed, config.limit), PORTAL_FEED_TIMEOUT_MS)
                         : null;
-                const plan = planPortal(script, lively, here);
+                const via =
+                    config && lively
+                        ? pickFeedItem(lively, { here, excludeHere: config.excludeHere, item: script.item })
+                        : null;
+                const plan = planPortal(script, via);
                 if (!plan) return;
                 if (plan.via) {
                     const look = { displayName: plan.via.worldName, thumbnail: plan.via.thumbnail };

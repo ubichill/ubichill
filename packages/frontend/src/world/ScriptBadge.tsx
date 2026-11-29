@@ -5,7 +5,7 @@ import { useEditorPreview } from './editorPreview';
 import { surfacePlacement } from './surfacePlacement';
 
 /**
- * UI のボタンで動くスクリプトの印。部屋では描かない（見た目は UI が持つ）。エディタでは、どの Entity に何が付いているかが
+ * UI のボタンで動くスクリプトと、データの部品（フィード）の印。部屋では描かない（見た目は UI が持つ）。エディタでは、どの Entity に何が付いているかが
  * 分かるように、右下に小さな名札を出す（文字や絵は左上から置かれることが多いので、隠しにくい）。
  */
 export const ScriptBadge: React.FC<{ entity: ComponentInstance; label: string; icon: React.ReactNode }> = ({

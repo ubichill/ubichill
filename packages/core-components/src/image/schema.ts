@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { assetKindOf, assetRefPath } from '../assetRef.js';
+import { FeedBindingShape } from '../feed.js';
 
 /** 画像を枠にどう収めるか。contain は全体を見せ、cover は枠を埋めて端を切り、fill は縦横を枠に合わせて伸ばす。 */
 export const IMAGE_FITS = ['contain', 'cover', 'fill'] as const;
@@ -39,5 +40,7 @@ export const ImageDataSchema = z
         /** 画像の説明（読み上げ・読み込めないときに出す） */
         alt: z.string().max(IMAGE_ALT_MAX_LENGTH).default(''),
         motion: z.enum(IMAGE_MOTIONS).default('none'),
+        /** フィードの部品を指すと、src の代わりにその何件目かの画像（インスタンスならワールドのサムネイル）を描く */
+        ...FeedBindingShape,
     })
     .strict();

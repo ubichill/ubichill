@@ -40,6 +40,13 @@ export const PortalIcon: React.FC<IconProps> = (props) => (
     </Icon>
 );
 
+/** フィード（データの部品。並んだ行） */
+export const FeedIcon: React.FC<IconProps> = (props) => (
+    <Icon {...props}>
+        <path d="M4 6h16M4 12h16M4 18h10" />
+    </Icon>
+);
+
 /** 人数（にぎわっているインスタンスの人数に出す） */
 export const PeopleIcon: React.FC<IconProps> = (props) => (
     <Icon {...props}>

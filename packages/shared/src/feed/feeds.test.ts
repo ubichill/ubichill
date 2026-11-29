@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 import type { Instance } from '../schemas/instance.schema';
 import {
     FEED_NAMES,
+    FEED_TEXT_FIELDS,
     FEEDS,
+    feedItemImage,
+    feedItemValues,
     feedLimit,
-    firstElsewhere,
     LIVELY_MIN_PEOPLE,
     livelyInstances,
     modCanReadFeed,
+    pickFeedItem,
 } from './feeds';
 
 const instance = (id: string, people: number, overrides: Partial<Instance> = {}): Instance => ({
@@ -103,12 +106,48 @@ describe('livelyInstances', () => {
     });
 });
 
-describe('firstElsewhere', () => {
-    it('今いるインスタンスを飛ばした先頭', () => {
-        const items = [{ id: 'here' }, { id: 'there' }];
-        expect(firstElsewhere(items, 'here')).toEqual({ id: 'there' });
-        expect(firstElsewhere(items, null)).toEqual({ id: 'here' });
-        expect(firstElsewhere([{ id: 'here' }], 'here')).toBeNull();
-        expect(firstElsewhere([], null)).toBeNull();
+describe('pickFeedItem', () => {
+    const items = [{ id: 'here' }, { id: 'a' }, { id: 'b' }];
+
+    it('今いる所を除いてから、1 から数える', () => {
+        expect(pickFeedItem(items, { here: 'here', excludeHere: true, item: 1 })).toEqual({ id: 'a' });
+        expect(pickFeedItem(items, { here: 'here', excludeHere: true, item: 2 })).toEqual({ id: 'b' });
+        expect(pickFeedItem(items, { here: 'here', excludeHere: true, item: 3 })).toBeNull();
+    });
+
+    it('除かない設定なら今いる所も数える。今いる所が分からない（エディタ）ときは何も除かない', () => {
+        expect(pickFeedItem(items, { here: 'here', excludeHere: false, item: 1 })).toEqual({ id: 'here' });
+        expect(pickFeedItem(items, { here: null, excludeHere: true, item: 1 })).toEqual({ id: 'here' });
+    });
+
+    it('0 以下・件数を超える番号は null', () => {
+        expect(pickFeedItem(items, { here: null, excludeHere: false, item: 0 })).toBeNull();
+        expect(pickFeedItem([], { here: null, excludeHere: false, item: 1 })).toBeNull();
+    });
+});
+
+describe('差し込める値と画像', () => {
+    const item = {
+        id: 'i',
+        worldId: 'w',
+        worldName: '夜のカフェ',
+        thumbnail: 'https://x/t.png',
+        people: 7,
+        capacity: 20,
+    };
+
+    it('エディタに出す名前の値だけを渡す（ID などは渡さない）', () => {
+        expect(feedItemValues('instances.lively', item)).toEqual({ worldName: '夜のカフェ', people: 7, capacity: 20 });
+        expect(FEED_TEXT_FIELDS['instances.lively'].map((field) => field.key)).toEqual([
+            'worldName',
+            'people',
+            'capacity',
+        ]);
+    });
+
+    it('画像はワールドのサムネイル（無ければ undefined）', () => {
+        expect(feedItemImage('instances.lively', item)).toBe('https://x/t.png');
+        const { thumbnail: _thumbnail, ...withoutThumbnail } = item;
+        expect(feedItemImage('instances.lively', withoutThumbnail)).toBeUndefined();
     });
 });

@@ -149,7 +149,18 @@ spec:
             fit: contain
             alt: ""
             motion: flicker
-    # 行き先を決めないポータル。今いちばん人の多いパブリックのインスタンスへ移る（だれもいなければ押せない）
+    # データの部品: にぎわっているインスタンス（描かない）。ポータルがこれを指す。UI やテキストからも指せる
+    - id: lively
+      tags: []
+      children: []
+      transform: { x: 1555, y: 935, z: 0, w: 120, h: 40, scale: 1, rotation: 0 }
+      components:
+        - type: core:feed
+          data:
+            feed: instances.lively
+            limit: 5
+            excludeHere: true
+    # 行き先を決めないポータル。データの部品の 1 件目（今いちばん人の多いパブリックのインスタンス）へ移る
     - id: lively-portal
       tags: []
       children: []
@@ -157,7 +168,8 @@ spec:
       components:
         - type: core:portal
           data:
-            feed: instances.lively
+            source: lively
+            item: 1
             label: にぎわっている所へ
     # ペン置き場は画面に固定せず、机の上の家具として置く。
     # 重要: pen:tray:release は scope:'world' で全ペンへ配信され、タップされたトレイの x/y が

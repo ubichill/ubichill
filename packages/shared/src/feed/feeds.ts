@@ -85,10 +85,37 @@ export function livelyInstances(instances: readonly Instance[], limit: number): 
         }));
 }
 
-/** フィードの先頭のうち、今いるインスタンスでないもの（ポータルの行き先） */
-export function firstElsewhere<T extends { id: string }>(
+/**
+ * フィードの部品が指す 1 件（item は 1 から）。excludeHere なら今いるインスタンスを除いてから数える。無ければ null。
+ */
+export function pickFeedItem<T extends { id: string }>(
     items: readonly T[],
-    currentInstanceId: string | null,
+    options: { here: string | null; excludeHere: boolean; item: number },
 ): T | null {
-    return items.find((item) => item.id !== currentInstanceId) ?? null;
+    const shown = options.excludeHere ? items.filter((entry) => entry.id !== options.here) : items;
+    return shown[options.item - 1] ?? null;
+}
+
+/** 文に差し込める値（`{名前}`）と、エディタに出す説明 */
+export const FEED_TEXT_FIELDS: { readonly [N in FeedName]: readonly { key: string; label: string }[] } = {
+    'instances.lively': [
+        { key: 'worldName', label: 'ワールドの名前' },
+        { key: 'people', label: '今いる人数' },
+        { key: 'capacity', label: '入れる人数の上限' },
+    ],
+};
+
+/** 1 件の、文に差し込める値 */
+export function feedItemValues<N extends FeedName>(name: N, item: FeedItem<N>): Record<string, string | number> {
+    return Object.fromEntries(
+        FEED_TEXT_FIELDS[name].flatMap(({ key }) => {
+            const value = (item as unknown as Record<string, unknown>)[key];
+            return typeof value === 'string' || typeof value === 'number' ? [[key, value]] : [];
+        }),
+    );
+}
+
+/** 1 件の画像（イメージの部品が描く。インスタンスならワールドのサムネイル） */
+export function feedItemImage<N extends FeedName>(_name: N, item: FeedItem<N>): string | undefined {
+    return item.thumbnail;
 }

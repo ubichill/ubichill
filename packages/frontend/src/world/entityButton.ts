@@ -1,6 +1,5 @@
 import {
     CORE_COMPONENT_TYPES,
-    type FeedName,
     PortalDataSchema,
     type PortalTarget,
     parsePortalTarget,
@@ -22,10 +21,11 @@ export type EntityScript =
           kind: 'portal';
           id: string;
           label: string;
-          /** 固定の行き先（feed があれば、フィードが空のときの行き先） */
+          /** 固定の行き先（source があれば、指した件が無いときの行き先） */
           target: PortalTarget | null;
-          /** 行き先を選ぶフィード（先頭のインスタンスへ移る） */
-          feed: FeedName | null;
+          /** 行き先を選ぶフィードの部品（Entity の ID。空なら使わない）と、その何件目か（1 から） */
+          source: string;
+          item: number;
       };
 
 const entityOf = (part: Part): string => part.entityId ?? part.id;
@@ -70,7 +70,8 @@ export function entityScripts(parts: Iterable<Part>, entityId: string): EntitySc
                         id: part.id,
                         label: portal?.label.trim() ?? '',
                         target: portal ? parsePortalTarget(portal.world) : null,
-                        feed: portal?.feed || null,
+                        source: portal?.source ?? '',
+                        item: portal?.item ?? 1,
                     },
                 ];
             }

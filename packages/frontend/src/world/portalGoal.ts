@@ -1,9 +1,7 @@
 import type { PortalTarget } from '@ubichill/core-components';
-import { firstElsewhere, type LivelyInstance } from '@ubichill/shared';
+import type { LivelyInstance } from '@ubichill/shared';
 import type { PortalGoal } from './portalNavigation';
 
-/** フィードを行き先にしたポータルが読む件数（今いるインスタンスを除いても先頭が残るよう、少し多めに） */
-export const PORTAL_FEED_LIMIT = 5;
 /** 押したときにフィードを読むのを待つ時間。応答が無ければ固定のワールドへ（押したまま固まらない） */
 export const PORTAL_FEED_TIMEOUT_MS = 3_000;
 
@@ -34,15 +32,10 @@ export type PortalPlan =
     | { goal: PortalTarget; via: null };
 
 /**
- * ポータルの行き先を決める。フィードがあれば、その先頭（今いるインスタンスは除く）。無い・空・読めないときは
- * 固定のワールド（target）。どちらも無ければ null（押せない）。
+ * ポータルの行き先を決める。指したフィードの件（via）があればそのインスタンス、無ければ固定のワールド（target）。
+ * どちらも無ければ null（押せない）。
  */
-export function planPortal(
-    portal: { target: PortalTarget | null; feed: string | null },
-    lively: readonly LivelyInstance[] | null,
-    here: string | null,
-): PortalPlan | null {
-    const via = portal.feed ? firstElsewhere(lively ?? [], here) : null;
+export function planPortal(portal: { target: PortalTarget | null }, via: LivelyInstance | null): PortalPlan | null {
     if (via) return { goal: { kind: 'instance', id: via.id }, via };
     return portal.target ? { goal: portal.target, via: null } : null;
 }
