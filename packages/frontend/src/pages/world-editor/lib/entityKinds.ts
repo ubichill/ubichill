@@ -112,7 +112,6 @@ export interface AvailableEntityKind {
     overlay?: OverlayMode;
 }
 
-/** スクリプト（ワープ・スイッチ・ポータル）の名前の欄の説明。動かし方は UI のボタンか、標準のボタン */
 /** フィードの部品を指す欄（UI・テキスト・イメージ・ポータル）。指した件が無ければ描かない */
 const FEED_SOURCE_FIELDS = {
     source: {
@@ -135,6 +134,7 @@ const FEED_SOURCE_FIELDS = {
 /** 文に差し込める名前の説明（フィードの部品を指したときの文） */
 const FEED_TEXT_HELP = `データを選ぶと、文の ${FEED_TEXT_FIELDS['instances.lively'].map((field) => `{${field.key}}`).join('・')} を、その件の値（${FEED_TEXT_FIELDS['instances.lively'].map((field) => field.label).join('・')}）に置き換えます。`;
 
+/** スクリプト（ワープ・スイッチ・ポータル）の名前の欄の説明。動かし方は UI のボタンか、標準のボタン */
 const SCRIPT_TRIGGER_HELP =
     '同じ Entity の UI を「ボタンにする」と、その UI を押したときに動きます。UI のボタンが無ければ、この名前の標準のボタンを出します。';
 

@@ -39,3 +39,16 @@ export function planPortal(portal: { target: PortalTarget | null }, via: LivelyI
     if (via) return { goal: { kind: 'instance', id: via.id }, via };
     return portal.target ? { goal: portal.target, via: null } : null;
 }
+
+/**
+ * 押したときに移る件。見せていた件（shown）が読み直した一覧にまだあれば（読み直せなかったときも）そこへ移る
+ * （押したのに確かめる画面に別の所が出ないように）。無くなっていれば、読み直した一覧で選び直した件（picked）。
+ */
+export function choosePortalVia(
+    shown: LivelyInstance | null,
+    fresh: readonly LivelyInstance[] | null,
+    picked: LivelyInstance | null,
+): LivelyInstance | null {
+    if (shown && (!fresh || fresh.some((entry) => entry.id === shown.id))) return shown;
+    return picked;
+}

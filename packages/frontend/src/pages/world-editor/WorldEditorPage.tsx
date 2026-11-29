@@ -52,7 +52,12 @@ import {
     editorChecks,
 } from './lib/editorChecks';
 import { findEntityPath, flattenForStage, getEntityAt, updateEntityAt } from './lib/entityTree';
-import { editorCoreProblems, editorReferenceProblems, problemsByEntity } from './lib/referenceProblems';
+import {
+    editorCoreProblems,
+    editorFeedProblems,
+    editorReferenceProblems,
+    problemsByEntity,
+} from './lib/referenceProblems';
 import { guardsUnload, withSavedFields } from './lib/savedDefinition';
 import { missingImagesNotice } from './lib/thumbnailShot';
 import { editorButton } from './recipes/button';
@@ -187,6 +192,7 @@ export function WorldEditorPage() {
         () => [
             ...editorReferenceProblems(definition.spec.initialEntities, kinds),
             ...editorCoreProblems(definition.spec.initialEntities),
+            ...editorFeedProblems(definition.spec.initialEntities),
         ],
         [definition.spec.initialEntities, kinds],
     );

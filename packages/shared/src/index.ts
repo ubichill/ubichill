@@ -274,6 +274,7 @@ export * from './account/signInIdentifier';
 export * from './account/storage';
 export * from './account/twoFactor';
 export * from './federation';
+export * from './feed/feedProblems';
 export * from './feed/feeds';
 export type { components as InstanceAPI } from './generated/instance';
 export * from './mod/capability';

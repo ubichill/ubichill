@@ -14,7 +14,7 @@ export const CoreTextSign: React.FC<{ entity: ComponentInstance }> = ({ entity }
     const entityId = entity.entityId ?? entity.id;
     const binding = useFeedBinding({ source: parsed.data?.source ?? '', item: parsed.data?.item ?? 1 });
     // フィードの指した件が無い文は描かない
-    if (!parsed.success || binding.kind === 'missing') return null;
+    if (!parsed.success || binding.kind === 'missing' || binding.kind === 'pending') return null;
     const { size, color, background, align, bold } = parsed.data;
     const text =
         binding.kind === 'item'

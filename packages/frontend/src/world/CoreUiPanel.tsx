@@ -6,7 +6,7 @@ import type React from 'react';
 import { useMemo, useState } from 'react';
 import { css } from '@/styled-system/css';
 import { createPressGuard, entityScripts, planButtonPress, uiButtonLabel } from './entityButton';
-import { useFeedBinding } from './feedBinding';
+import { shownItem, useFeedBinding } from './feedBinding';
 import { surfacePlacement } from './surfacePlacement';
 import { useScriptRunner } from './useScriptRunner';
 
@@ -28,11 +28,13 @@ export const CoreUiPanel: React.FC<{ entity: ComponentInstance }> = ({ entity })
     const [guard] = useState(createPressGuard);
     const entityId = entity.entityId ?? entity.id;
     const binding = useFeedBinding({ source: data?.source ?? '', item: data?.item ?? 1 });
-    // フィードの指した件が無いカードは描かない（一覧で、足りない分を出さない）
-    if (!data || binding.kind === 'missing') return null;
+    // フィードの指した件が無い・まだ読めていないカードは描かない（一覧で、足りない分を出さない）
+    if (!data || binding.kind === 'missing' || binding.kind === 'pending') return null;
     const shownText =
         binding.kind === 'item' ? fillFeedText(data.text, feedItemValues(binding.feed, binding.item)) : data.text;
     const sample = binding.kind === 'item' && binding.sample;
+    // ボタンで動かすポータルは、このカードが見せている件へ移る（ポータルに同じ指し先を書かなくてよい）
+    const shown = shownItem(binding);
 
     const box: React.CSSProperties = {
         background: data.fill,
@@ -57,7 +59,7 @@ export const CoreUiPanel: React.FC<{ entity: ComponentInstance }> = ({ entity })
 
     if (data.button) {
         const scripts = planButtonPress(entityScripts(entities.values(), entityId));
-        const ready = scripts.filter(runner.ready);
+        const ready = scripts.filter((script) => runner.ready(script, shown));
         const label = uiButtonLabel(shownText, scripts);
         return (
             <div
@@ -71,7 +73,9 @@ export const CoreUiPanel: React.FC<{ entity: ComponentInstance }> = ({ entity })
                     style={box}
                     aria-label={label}
                     disabled={ready.length === 0}
-                    onClick={() => guard(() => Promise.all(ready.map((script) => runner.run(script, shownText))))}
+                    onClick={() =>
+                        guard(() => Promise.all(ready.map((script) => runner.run(script, shownText, shown))))
+                    }
                 >
                     {text}
                     {/* ボタンの中の HTML は見た目だけ。リンクを押せるとボタンとどちらが動くか決まらない */}

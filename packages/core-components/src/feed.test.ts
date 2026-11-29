@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FEED_PART_MAX_ITEMS, FeedDataSchema, fillFeedText } from './feed';
+import { effectiveFeedLimit, FEED_PART_MAX_ITEMS, FeedDataSchema, fillFeedText } from './feed';
 import { CORE_COMPONENT_TYPES, validateCoreComponentData } from './index';
 
 describe('core:feed', () => {
@@ -7,10 +7,15 @@ describe('core:feed', () => {
         expect(FeedDataSchema.parse({})).toEqual({ feed: 'instances.lively', limit: 5, excludeHere: true });
     });
 
-    it('知らないフィード・範囲の外の件数・知らない項目は断る', () => {
-        expect(FeedDataSchema.safeParse({ feed: 'instances.secret' }).success).toBe(false);
+    it('知らないフィード名・上限を超える件数は断らない（新しい ubichill のワールドを開ける。使うときに丸める）', () => {
+        expect(FeedDataSchema.safeParse({ feed: 'notes.public' }).success).toBe(true);
+        expect(FeedDataSchema.safeParse({ limit: FEED_PART_MAX_ITEMS + 30 }).success).toBe(true);
+        expect(effectiveFeedLimit(FEED_PART_MAX_ITEMS + 30)).toBe(FEED_PART_MAX_ITEMS);
+        expect(effectiveFeedLimit(3)).toBe(3);
+    });
+
+    it('0 以下・小数の件数と、知らない項目は断る', () => {
         expect(FeedDataSchema.safeParse({ limit: 0 }).success).toBe(false);
-        expect(FeedDataSchema.safeParse({ limit: FEED_PART_MAX_ITEMS + 1 }).success).toBe(false);
         expect(FeedDataSchema.safeParse({ limit: 2.5 }).success).toBe(false);
         expect(FeedDataSchema.safeParse({ query: 'x' }).success).toBe(false);
     });

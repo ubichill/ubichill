@@ -2,7 +2,7 @@ import type { ComponentInstance } from '@ubichill/shared';
 import type React from 'react';
 import { useState } from 'react';
 import { css } from '@/styled-system/css';
-import { useFeedBinding } from './feedBinding';
+import { shownItem, useFeedBinding } from './feedBinding';
 import { LockIcon, PeopleIcon, PortalIcon } from './partIcons';
 import { portal, portalImage, portalLockShade, portalName, portalWindow } from './portalLook';
 import { ScriptBadge } from './ScriptBadge';
@@ -25,6 +25,8 @@ export const CorePortal: React.FC<{ entity: ComponentInstance }> = ({ entity }) 
     const binding = useFeedBinding({ source: portalScript?.source ?? '', item: portalScript?.item ?? 1 });
     const via = binding.kind === 'item' ? binding.item : null;
     const sample = binding.kind === 'item' && binding.sample;
+    // 押したら、見せている件へ移る（読み直した一覧にまだあれば）
+    const shownFeedItem = shownItem(binding);
     // フィードの先が決まっている間は、固定のワールドを引かない
     const destination = usePortalDestination(via ? null : (portalScript?.target ?? null)) ?? null;
     const [failedThumbnail, setFailedThumbnail] = useState<string | null>(null);
@@ -32,6 +34,7 @@ export const CorePortal: React.FC<{ entity: ComponentInstance }> = ({ entity }) 
     const name = script?.label || via?.worldName || destination?.name || DEFAULT_LABEL;
     const locked = !via && destination?.locked === true;
     // フィードだけで固定のワールドが無く、今だれもいない
+    // 読んだうえで件が無く、固定のワールドも無い（読み込み中・読む口が無いときは出さない）
     const quiet = binding.kind === 'missing' && !portalScript?.target;
     const shown = via?.thumbnail ?? destination?.thumbnail;
     const thumbnail = shown && shown !== failedThumbnail ? shown : null;
@@ -45,7 +48,7 @@ export const CorePortal: React.FC<{ entity: ComponentInstance }> = ({ entity }) 
             <button
                 type="button"
                 className={portal}
-                disabled={!ready || locked || quiet}
+                disabled={!ready(shownFeedItem) || locked || quiet}
                 title={
                     locked
                         ? 'プライベートのワールドには、ポータルから入れません'
@@ -53,7 +56,7 @@ export const CorePortal: React.FC<{ entity: ComponentInstance }> = ({ entity }) 
                           ? '今はにぎわっているインスタンスがありません'
                           : undefined
                 }
-                onClick={() => run(name)}
+                onClick={() => run(name, shownFeedItem)}
             >
                 <span className={portalName}>{name}</span>
                 {/* だれもいない間は、眠っているように薄く出す */}

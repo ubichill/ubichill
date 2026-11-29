@@ -18,7 +18,7 @@ export const CoreWarp: React.FC<{ entity: ComponentInstance }> = ({ entity }) =>
     if (onButton) return <ScriptBadge entity={entity} label={label} icon={<WarpIcon size={12} />} />;
     return (
         <div data-warp={entity.entityId ?? entity.id} style={{ ...surfacePlacement(entity), pointerEvents: 'auto' }}>
-            <button type="button" className={partButton} disabled={!ready} onClick={() => run(label)}>
+            <button type="button" className={partButton} disabled={!ready()} onClick={() => run(label)}>
                 <WarpIcon size={20} />
                 <span className={partButtonLabel}>{label}</span>
             </button>

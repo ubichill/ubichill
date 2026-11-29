@@ -4,6 +4,7 @@ import {
     describeReferenceProblem,
     fieldLabel,
     findCoreComponentProblems,
+    findFeedProblems,
     findReferenceProblems,
     type InitialEntity,
     type ReferenceProblem,
@@ -68,3 +69,7 @@ export function refTargetError(
     }
     return null;
 }
+
+/** フィードの部品と、それを指す部品の問題（知らないフィード・読む件数を超える件など）。部屋では件が無いものとして描かない */
+export const editorFeedProblems = (entities: readonly InitialEntity[]): Array<{ entityId: string; message: string }> =>
+    findFeedProblems(entities);

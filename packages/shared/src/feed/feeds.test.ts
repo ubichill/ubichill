@@ -7,6 +7,7 @@ import {
     feedItemImage,
     feedItemValues,
     feedLimit,
+    feedReadCount,
     LIVELY_MIN_PEOPLE,
     livelyInstances,
     modCanReadFeed,
@@ -110,19 +111,27 @@ describe('pickFeedItem', () => {
     const items = [{ id: 'here' }, { id: 'a' }, { id: 'b' }];
 
     it('今いる所を除いてから、1 から数える', () => {
-        expect(pickFeedItem(items, { here: 'here', excludeHere: true, item: 1 })).toEqual({ id: 'a' });
-        expect(pickFeedItem(items, { here: 'here', excludeHere: true, item: 2 })).toEqual({ id: 'b' });
-        expect(pickFeedItem(items, { here: 'here', excludeHere: true, item: 3 })).toBeNull();
+        expect(pickFeedItem(items, { here: 'here', excludeHere: true, item: 1, limit: 5 })).toEqual({ id: 'a' });
+        expect(pickFeedItem(items, { here: 'here', excludeHere: true, item: 2, limit: 5 })).toEqual({ id: 'b' });
+        expect(pickFeedItem(items, { here: 'here', excludeHere: true, item: 3, limit: 5 })).toBeNull();
     });
 
     it('除かない設定なら今いる所も数える。今いる所が分からない（エディタ）ときは何も除かない', () => {
-        expect(pickFeedItem(items, { here: 'here', excludeHere: false, item: 1 })).toEqual({ id: 'here' });
-        expect(pickFeedItem(items, { here: null, excludeHere: true, item: 1 })).toEqual({ id: 'here' });
+        expect(pickFeedItem(items, { here: 'here', excludeHere: false, item: 1, limit: 5 })).toEqual({ id: 'here' });
+        expect(pickFeedItem(items, { here: null, excludeHere: true, item: 1, limit: 5 })).toEqual({ id: 'here' });
+    });
+
+    it('今いる所を除いた後で limit 件に切る（多めに読んでも limit を超えて見せない）', () => {
+        const read = [{ id: 'here' }, { id: 'a' }, { id: 'b' }, { id: 'c' }];
+        expect(pickFeedItem(read, { here: 'here', excludeHere: true, item: 2, limit: 2 })).toEqual({ id: 'b' });
+        expect(pickFeedItem(read, { here: 'here', excludeHere: true, item: 3, limit: 2 })).toBeNull();
+        expect(feedReadCount(2, true)).toBe(3);
+        expect(feedReadCount(2, false)).toBe(2);
     });
 
     it('0 以下・件数を超える番号は null', () => {
-        expect(pickFeedItem(items, { here: null, excludeHere: false, item: 0 })).toBeNull();
-        expect(pickFeedItem([], { here: null, excludeHere: false, item: 1 })).toBeNull();
+        expect(pickFeedItem(items, { here: null, excludeHere: false, item: 0, limit: 5 })).toBeNull();
+        expect(pickFeedItem([], { here: null, excludeHere: false, item: 1, limit: 5 })).toBeNull();
     });
 });
 

@@ -34,7 +34,8 @@ export const CoreImageSurface: React.FC<{ entity: ComponentInstance }> = ({ enti
     // 動きを減らすときは、動く画像（GIF・動く WebP）も最初のコマで止める
     const stillFrame = useStillFrame(src || undefined, reduced);
     // 指した件が無い・部屋で件に画像が無いときは描かない（置き忘れの枠はエディタでだけ）
-    if (binding.kind === 'missing' || (binding.kind === 'item' && !src && !editing)) return null;
+    if (binding.kind === 'missing' || binding.kind === 'pending' || (binding.kind === 'item' && !src && !editing))
+        return null;
     const sample = binding.kind === 'item' && binding.sample;
     return (
         // 動くときは端が切れないよう、枠の外にはみ出してよい

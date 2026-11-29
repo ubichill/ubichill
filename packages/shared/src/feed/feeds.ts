@@ -86,15 +86,22 @@ export function livelyInstances(instances: readonly Instance[], limit: number): 
 }
 
 /**
- * フィードの部品が指す 1 件（item は 1 から）。excludeHere なら今いるインスタンスを除いてから数える。無ければ null。
+ * フィードの部品が指す 1 件（item は 1 から）。excludeHere なら今いるインスタンスを除いてから、limit 件に切って数える。
+ * 無ければ null。
  */
 export function pickFeedItem<T extends { id: string }>(
     items: readonly T[],
-    options: { here: string | null; excludeHere: boolean; item: number },
+    options: { here: string | null; excludeHere: boolean; item: number; limit: number },
 ): T | null {
-    const shown = options.excludeHere ? items.filter((entry) => entry.id !== options.here) : items;
+    const shown = (options.excludeHere ? items.filter((entry) => entry.id !== options.here) : items).slice(
+        0,
+        options.limit,
+    );
     return shown[options.item - 1] ?? null;
 }
+
+/** 読む件数。今いる所を除くときは 1 件多く読む（除いた後も limit 件そろうように） */
+export const feedReadCount = (limit: number, excludeHere: boolean): number => (excludeHere ? limit + 1 : limit);
 
 /** 文に差し込める値（`{名前}`）と、エディタに出す説明 */
 export const FEED_TEXT_FIELDS: { readonly [N in FeedName]: readonly { key: string; label: string }[] } = {

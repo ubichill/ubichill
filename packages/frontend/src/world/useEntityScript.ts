@@ -1,5 +1,5 @@
 import { useWorld } from '@ubichill/react';
-import type { ComponentInstance } from '@ubichill/shared';
+import type { ComponentInstance, FeedItem } from '@ubichill/shared';
 import { useState } from 'react';
 import { createPressGuard, entityScripts, hasUiButton } from './entityButton';
 import { useScriptRunner } from './useScriptRunner';
@@ -17,9 +17,10 @@ export function useEntityScript(entity: ComponentInstance) {
     return {
         script,
         onButton: hasUiButton(entities.values(), entityId),
-        ready: !!script && runner.ready(script),
-        run: (pressedName: string) => {
-            if (script) guard(() => runner.run(script, pressedName));
+        /** shown はこのボタンが見せている件（フィードを指したポータル）。そこへ移る */
+        ready: (shown: FeedItem | null = null) => !!script && runner.ready(script, shown),
+        run: (pressedName: string, shown: FeedItem | null = null) => {
+            if (script) guard(() => runner.run(script, pressedName, shown));
         },
     };
 }

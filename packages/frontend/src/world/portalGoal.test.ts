@@ -1,6 +1,6 @@
 import type { LivelyInstance } from '@ubichill/shared';
 import { describe, expect, it } from 'vitest';
-import { feedPortalConfirmName, planPortal, settleWithin } from './portalGoal';
+import { choosePortalVia, feedPortalConfirmName, planPortal, settleWithin } from './portalGoal';
 
 const lively = (id: string): LivelyInstance => ({
     id,
@@ -37,5 +37,26 @@ describe('feedPortalConfirmName', () => {
     it('作者の名前があれば、押した時点の行き先のワールドの名前を添える', () => {
         expect(feedPortalConfirmName('にぎわっている所へ', '夜のカフェ')).toBe('にぎわっている所へ（夜のカフェ）');
         expect(feedPortalConfirmName('', '夜のカフェ')).toBe('夜のカフェ');
+    });
+});
+
+describe('choosePortalVia', () => {
+    it('見せていた件が読み直した一覧にまだあれば、順位が入れ替わってもそこへ（押した所と違う所へ移さない）', () => {
+        const shown = lively('b');
+        expect(choosePortalVia(shown, [lively('c'), lively('b')], lively('c'))).toEqual(shown);
+    });
+
+    it('読み直せなかったときも、見せていた件へ（入れるかは移る前に確かめる）', () => {
+        expect(choosePortalVia(lively('b'), null, null)).toEqual(lively('b'));
+    });
+
+    it('見せていた件が無くなっていれば、読み直した一覧で選び直した件', () => {
+        expect(choosePortalVia(lively('b'), [lively('c')], lively('c'))).toEqual(lively('c'));
+        expect(choosePortalVia(lively('b'), [], null)).toBeNull();
+    });
+
+    it('見せていた件が無ければ（UI のボタンでないポータルの読み込み前など）、選び直した件', () => {
+        expect(choosePortalVia(null, [lively('a')], lively('a'))).toEqual(lively('a'));
+        expect(choosePortalVia(null, null, null)).toBeNull();
     });
 });

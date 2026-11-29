@@ -1,10 +1,11 @@
+import { effectiveFeedLimit, isFeedName } from '@ubichill/core-components';
 import { useWorld } from '@ubichill/react';
-import { pickFeedItem } from '@ubichill/shared';
+import { type FeedItem, feedReadCount, pickFeedItem } from '@ubichill/shared';
 import { useMemo } from 'react';
 import { type EntityScript, portalConfirmName } from './entityButton';
 import { feedSourceOf } from './feedBinding';
 import { useCurrentInstanceId, useFeedReader } from './feedContext';
-import { feedPortalConfirmName, PORTAL_FEED_TIMEOUT_MS, planPortal, settleWithin } from './portalGoal';
+import { choosePortalVia, feedPortalConfirmName, PORTAL_FEED_TIMEOUT_MS, planPortal, settleWithin } from './portalGoal';
 import { usePortalLookup, usePortalNavigation } from './portalNavigation';
 import { scrollWorldTo } from './scrollWorld';
 import { entityCenter } from './worldPlaces';
@@ -22,31 +23,37 @@ export function useScriptRunner() {
     const here = useCurrentInstanceId();
     return useMemo(() => {
         const warpPoint = (target: string) => (target ? entityCenter(entities.values(), target) : null);
-        const ready = (script: EntityScript): boolean => {
+        /** shown は押したボタンが見せていた件（フィードを指した UI・ポータル）。ポータルはそこへ移る */
+        const ready = (script: EntityScript, shown: FeedItem | null = null): boolean => {
             if (script.kind === 'warp') return warpPoint(script.target) !== null;
             if (script.kind === 'switch') return script.ready;
-            // フィードの行き先は押したときに読む（空でも固定のワールドがあれば移れる）
-            return !!go && (!!script.target || (!!script.source && !!reader));
+            // フィードの行き先は押したときに読み直す（空でも固定のワールドがあれば移れる）
+            return !!go && (!!script.target || !!shown || (!!script.source && !!reader));
         };
-        const run = async (script: EntityScript, pressedName: string): Promise<void> => {
-            if (!ready(script)) return;
+        const run = async (script: EntityScript, pressedName: string, shown: FeedItem | null = null): Promise<void> => {
+            if (!ready(script, shown)) return;
             if (script.kind === 'warp') {
                 const point = warpPoint(script.target);
                 if (point) scrollWorldTo(point, environment.worldSize);
             } else if (script.kind === 'switch') {
                 pressSwitch(script.id);
             } else if (go) {
-                // 押したときのにぎわいで決める（出している行き先は数十秒前のものかもしれない）
+                // 見せていた件がまだあればそこへ、無くなっていれば押したときのにぎわいで選び直す
                 const config = script.source ? feedSourceOf(entities.values(), script.source) : null;
-                const lively =
-                    config && reader
-                        ? await settleWithin(reader(config.feed, config.limit), PORTAL_FEED_TIMEOUT_MS)
+                const source = config && isFeedName(config.feed) ? { ...config, feed: config.feed } : null;
+                const limit = source ? effectiveFeedLimit(source.limit) : 0;
+                const fresh =
+                    source && reader
+                        ? await settleWithin(
+                              reader(source.feed, feedReadCount(limit, source.excludeHere)),
+                              PORTAL_FEED_TIMEOUT_MS,
+                          )
                         : null;
-                const via =
-                    config && lively
-                        ? pickFeedItem(lively, { here, excludeHere: config.excludeHere, item: script.item })
+                const picked =
+                    source && fresh
+                        ? pickFeedItem(fresh, { here, excludeHere: source.excludeHere, item: script.item, limit })
                         : null;
-                const plan = planPortal(script, via);
+                const plan = planPortal(script, choosePortalVia(shown, fresh, picked));
                 if (!plan) return;
                 if (plan.via) {
                     const look = { displayName: plan.via.worldName, thumbnail: plan.via.thumbnail };

@@ -1,6 +1,7 @@
 import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { css } from '@/styled-system/css';
+import { snapToStep } from './fieldValues';
 import { inputStyle } from './shared';
 
 /**
@@ -40,7 +41,7 @@ export function NumberInput({
     const commit = (raw: string) => {
         const n = Number.parseFloat(raw);
         if (!Number.isFinite(n)) return;
-        let v = n;
+        let v = snapToStep(n, step, min);
         if (min !== undefined) v = Math.max(v, min);
         if (max !== undefined) v = Math.min(v, max);
         if (v !== lastEmittedRef.current) {

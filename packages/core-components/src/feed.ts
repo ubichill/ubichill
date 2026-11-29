@@ -10,18 +10,21 @@ export type FeedName = (typeof FEED_NAMES)[number];
 
 export const isFeedName = (value: string): value is FeedName => (FEED_NAMES as readonly string[]).includes(value);
 
-/** 1 つのフィードの部品が読む件数の上限（何件目を指せるかの上限も同じ） */
+/** 1 つのフィードの部品が読む件数の上限（何件目を指せるかの上限も同じ）。大きい値は読む側が丸める */
 export const FEED_PART_MAX_ITEMS = 20;
 
+/** 読む件数（上限に丸める。新しい ubichill が上限を上げても、古い読む側は断らずに丸めて読む） */
+export const effectiveFeedLimit = (limit: number): number => Math.min(limit, FEED_PART_MAX_ITEMS);
+
 /**
- * `core:feed`（フィード）の data。データの部品: 描かず、ほかの部品（UI・テキスト・イメージ・ポータル）が `source` で指して、
+ * `core:feed`（フィード）の data。読む側は知らないフィード名（新しい ubichill で足したもの）も断らず、件が無いものとして扱う。データの部品: 描かず、ほかの部品（UI・テキスト・イメージ・ポータル）が `source` で指して、
  * フィードの何件目かを見せる・行き先にする。見る人ごとに読む（個人のフィードも、見る人の画面にだけ出る）。未知キーは拒否する。
  */
 export const FeedDataSchema = z
     .object({
-        feed: z.enum(FEED_NAMES).default('instances.lively'),
-        /** 読む件数 */
-        limit: z.number().int().min(1).max(FEED_PART_MAX_ITEMS).default(5),
+        feed: z.string().max(100).default('instances.lively'),
+        /** 読む件数（{@link FEED_PART_MAX_ITEMS} を超える値は丸める） */
+        limit: z.number().int().min(1).default(5),
         /** 今いるインスタンスを除く（インスタンスのフィードだけで効く） */
         excludeHere: z.boolean().default(true),
     })
@@ -34,7 +37,7 @@ export type FeedData = z.infer<typeof FeedDataSchema>;
  */
 export const FeedBindingShape = {
     source: EntityIdRef.default(''),
-    item: z.number().int().min(1).max(FEED_PART_MAX_ITEMS).default(1),
+    item: z.number().int().min(1).default(1),
 };
 
 /**
