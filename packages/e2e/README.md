@@ -13,6 +13,7 @@ API の段の続き（前の段が落ちたら飛ばす。後片付けの段だ�
 |---|---|
 | 管理者 | 一般のアカウントが `GET /api/v1/admin/server-info` を 403 で断られる。`SMOKE_OFFICIAL_PASSWORD` があれば、公式アカウント（ID `ubichill`・管理者）でパスワードでログインして同じ API を読め（`info` がある）、最後にログアウトする。無ければ理由を出して飛ばす（全体の成否は変えない） |
 | Home に含めた素材 | `GET /api/v1/worlds/default` のサムネイル・`core:image` の `src`（子も）がすべて `…/worlds/default.assets/<パス>?v=<16 文字>` を指す。それぞれ 200・拡張子どおりの Content-Type・`nosniff`・CSP の `sandbox`（SVG のスクリプトを動かさない）で、中身の SHA-256 が `?v=` と合う（CDN に古い絵が残っていない）。`spec.assets` に無いパスは 404 |
+| フィード | `GET /api/v1/feeds/instances.lively?limit=3` がログインせずに 200 で読め、cache の頭が付き、件数を守り、1 件ずつが決まった形（ID・ワールド・2 人以上の人数・上限。個人の情報を持たない）。知らないフィードは 404。preview の公式ワールドは署名しないので、スモークのインスタンスはフィードに出ない（並べ方は単体テスト） |
 | ドライブ | `POST /api/v1/assets` に 8x8 の PNG（コードで作る）を送ると WebP に作り直されて 201（`hash`・`url`・`contentType`・大きさ）。`GET /api/v1/assets/<hash>.webp` は 200・`image/webp`・中身の SHA-256 が `hash` と合う・`Range` に 206 と `Content-Range`。16x16 の WebM（映像のトラックだけでコマは無い入れ物。`Info` の `Title` を入れてある）は変換されずに同じ大きさで置かれ、`Title` だけが消える |
 | ワールドの素材 | 上げた画像を `asset:<hash>.webp`（サムネイルと `core:image`）、動画を `asset:<hash>.webm`（背景の動画）として含めた `v1alpha2` のワールドを `PUT /api/v1/worlds`（署名なし）で保存できる。`GET /api/v1/authors/<ID>/worlds/<名前>` で読むと、どれも `…/<名前>.assets/<hash>.<拡張子>?v=<ハッシュの頭>` になる。その URL は `/api/v1/assets/<hash>.<拡張子>` へ 302 で回り、たどると素材が返る。`spec.assets` に無いドライブのファイル名は 404。ドライブにない素材（`hill.svg`）・ハッシュがファイル名と合わない素材を含めたワールドは 400（`invalid-definition`）。最後にワールドと素材を消す |
 

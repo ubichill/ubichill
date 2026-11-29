@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest';
+import type { Instance } from '../schemas/instance.schema';
+import {
+    FEED_NAMES,
+    FEEDS,
+    feedLimit,
+    firstElsewhere,
+    LIVELY_MIN_PEOPLE,
+    livelyInstances,
+    modCanReadFeed,
+} from './feeds';
+
+const instance = (id: string, people: number, overrides: Partial<Instance> = {}): Instance => ({
+    id,
+    status: 'active',
+    leaderId: 'u1',
+    createdAt: '2026-11-30T00:00:00.000Z',
+    expiresAt: null,
+    world: { id: `w-${id}`, version: '1.0.0', displayName: `World ${id}`, authorId: 'a', mods: [] },
+    access: { type: 'public', tags: [] },
+    stats: { currentUsers: people, maxUsers: 10 },
+    connection: { url: 'wss://x', namespace: '/' },
+    canJoin: true,
+    ...overrides,
+});
+
+describe('FEEDS', () => {
+    it('本体の部品が名前で指すフィードは、どれも決まり（scope）を持つ', () => {
+        expect(Object.keys(FEEDS).sort()).toEqual([...FEED_NAMES].sort());
+    });
+
+    it('mod が読めるのは公開のフィードだけ', () => {
+        expect(modCanReadFeed('instances.lively')).toBe(true);
+    });
+});
+
+describe('feedLimit', () => {
+    it('書いていない・壊れた値は既定、範囲の外は 1〜上限に収める', () => {
+        expect(feedLimit('instances.lively', undefined)).toBe(5);
+        expect(feedLimit('instances.lively', Number.NaN)).toBe(5);
+        expect(feedLimit('instances.lively', 0)).toBe(1);
+        expect(feedLimit('instances.lively', -3)).toBe(1);
+        expect(feedLimit('instances.lively', 2.9)).toBe(2);
+        expect(feedLimit('instances.lively', 999)).toBe(FEEDS['instances.lively'].maxLimit);
+    });
+});
+
+describe('livelyInstances', () => {
+    it('2 人以上いるパブリックのインスタンスを、人数の多い順に', () => {
+        const result = livelyInstances([instance('a', 2), instance('b', 5), instance('c', 3)], 5);
+        expect(result.map((item) => item.id)).toEqual(['b', 'c', 'a']);
+        expect(result[0]).toEqual({ id: 'b', worldId: 'w-b', worldName: 'World b', people: 5, capacity: 10 });
+    });
+
+    it('1 人のインスタンス・満員・入れない・公開でない・閉じかけ・ほかのサーバーのものは入れない', () => {
+        const excluded = [
+            instance('alone', LIVELY_MIN_PEOPLE - 1),
+            instance('full', 10),
+            instance('fullStatus', 4, { status: 'full' }),
+            instance('closing', 4, { status: 'closing' }),
+            instance('locked', 4, { canJoin: false }),
+            instance('friends', 4, { access: { type: 'friend_plus', tags: [] } }),
+            instance('remote', 4, { remote: { domain: 'b.example', url: 'https://b.example' } }),
+        ];
+        expect(livelyInstances([...excluded, instance('ok', 2)], 10).map((item) => item.id)).toEqual(['ok']);
+    });
+
+    it('同じ人数なら新しく作った方を先にし、作った時刻も同じなら ID の順（並びがちらつかない）', () => {
+        const older = instance('older', 3, { createdAt: '2026-11-29T00:00:00.000Z' });
+        const newer = instance('newer', 3, { createdAt: '2026-11-30T00:00:00.000Z' });
+        const twinB = instance('twin-b', 3, { createdAt: '2026-11-28T00:00:00.000Z' });
+        const twinA = instance('twin-a', 3, { createdAt: '2026-11-28T00:00:00.000Z' });
+        expect(livelyInstances([older, twinB, newer, twinA], 10).map((item) => item.id)).toEqual([
+            'newer',
+            'older',
+            'twin-a',
+            'twin-b',
+        ]);
+    });
+
+    it('件数で切り、サムネイルは有るときだけ載せる', () => {
+        const withThumbnail = instance('t', 4, {
+            world: {
+                id: 'w',
+                version: '1.0.0',
+                displayName: 'T',
+                thumbnail: 'https://x/t.png',
+                authorId: 'a',
+                mods: [],
+            },
+        });
+        const result = livelyInstances([withThumbnail, instance('a', 3), instance('b', 2)], 2);
+        expect(result.map((item) => item.id)).toEqual(['t', 'a']);
+        expect(result[0]?.thumbnail).toBe('https://x/t.png');
+        expect(result[1]).not.toHaveProperty('thumbnail');
+    });
+});
+
+describe('firstElsewhere', () => {
+    it('今いるインスタンスを飛ばした先頭', () => {
+        const items = [{ id: 'here' }, { id: 'there' }];
+        expect(firstElsewhere(items, 'here')).toEqual({ id: 'there' });
+        expect(firstElsewhere(items, null)).toEqual({ id: 'here' });
+        expect(firstElsewhere([{ id: 'here' }], 'here')).toBeNull();
+        expect(firstElsewhere([], null)).toBeNull();
+    });
+});

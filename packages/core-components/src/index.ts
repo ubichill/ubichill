@@ -12,6 +12,7 @@ import { WarpDataSchema } from './warp/schema.js';
 
 export * from './assetRef.js';
 export * from './collider/index.js';
+export * from './feed.js';
 export * from './image/index.js';
 export * from './media/index.js';
 export * from './portal/index.js';

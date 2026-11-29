@@ -31,6 +31,7 @@ import { router as authorsRouter } from './routes/authors';
 import { router as cliAuthRouter } from './routes/cliAuth';
 import { federationApiRouter, isFederationInboundPath, mountFederationInbound } from './routes/federation';
 import { router as fediverseRouter } from './routes/fediverse';
+import { createFeedsRouter } from './routes/feeds';
 import { router as homeRouter } from './routes/home';
 import { router as instancesRouter } from './routes/instances';
 import { router as invitesRouter } from './routes/invites';
@@ -51,6 +52,7 @@ import { bootstrapOfficialAccount } from './services/authors/officialAccountServ
 import { backendEvents, createRedisBackendBus } from './services/cluster/backendEvents';
 import { maintenanceGate } from './services/cluster/maintenance';
 import { federation } from './services/federation';
+import { feedService } from './services/feeds/feedService';
 import { instanceReaper } from './services/instances/instanceReaper';
 import { createRedisNotificationBus, notificationHub } from './services/notifications/notificationHub';
 import { worldAssetSweep } from './services/worldAssets/worldAssetService';
@@ -192,6 +194,7 @@ app.use('/api/auth', toNodeHandler(auth));
 // ============================================
 app.use('/api/v1/worlds', worldsRouter);
 app.use('/api/v1/instances', instancesRouter);
+app.use('/api/v1/feeds', createFeedsRouter({ feeds: feedService }));
 app.use('/api/v1/room-portals', roomPortalsRouter);
 // プロフィールの編集・画像は users の `/:userId` より先に置く
 app.use('/api/v1/users', profilesRouter);

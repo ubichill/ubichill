@@ -2,6 +2,7 @@ import { type SmokeAccount, smokeAccount } from './account.ts';
 import { adminSteps } from './adminSteps.ts';
 import { type ApiSmokeContext, need, type Participant } from './apiContext.ts';
 import { driveWorldSteps, homeAssetSteps } from './assetSteps.ts';
+import { feedSteps } from './feedSteps.ts';
 import { type Fetch, isRecord, preview, register, requestJson, signIn } from './http.ts';
 import { connectInstance, expectSuccess } from './instanceSocket.ts';
 import { runSteps, type Step, type StepResult, type StepsOutcome } from './steps.ts';
@@ -11,7 +12,7 @@ import { type SmokeTarget, socketUrl } from './target.ts';
  * API と WebSocket の通し（ブラウザ不要）。
  * 2 人が登録・ログインし、同じ部屋に入って、カーソルと共有状態が相手に届くことを確かめる。
  * Go を複数 Pod にしたプレビューでは、2 人が別の Pod に繋がれば中継（#250）の通しにもなる。
- * その後に、管理者の権限（adminSteps）・Home に含めた素材（homeAssetSteps）・ドライブとワールドの素材（driveWorldSteps）を確かめる。
+ * その後に、管理者の権限（adminSteps）・Home に含めた素材（homeAssetSteps）・フィード（feedSteps）・ドライブとワールドの素材（driveWorldSteps）を確かめる。
  */
 export interface ApiSmokeOptions {
     readonly target: SmokeTarget;
@@ -211,6 +212,7 @@ export function runApiSmoke({
         },
         ...adminSteps({ fetchFn, target }, official),
         ...homeAssetSteps({ fetchFn, target }),
+        ...feedSteps({ fetchFn, target }),
         ...driveWorldSteps({ fetchFn, target }, runId),
     ];
 
