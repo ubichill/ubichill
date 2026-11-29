@@ -1,4 +1,3 @@
-import { resolveAssetUrl } from '@ubichill/core-components';
 import {
     isWorkerMod,
     SocketContext,
@@ -16,7 +15,6 @@ import {
     type InitialEntity,
     initiallyHiddenEntities,
     type ModLock,
-    resolveEntityAssetUrls,
     type WorldDefinition,
     type WorldEnvironmentData,
 } from '@ubichill/shared';
@@ -86,7 +84,7 @@ interface EditorPreviewProps {
  * - 編集オーバーレイは `overlay` で渡し、その上に重ねる（pointer-events: auto を持つ）
  */
 export function EditorPreview({
-    definition: written,
+    definition,
     overlay,
     fillContainer = false,
     hiddenIndices,
@@ -95,23 +93,14 @@ export function EditorPreview({
     roomLook = false,
     rootRef,
 }: EditorPreviewProps) {
-    // 相対で書いた素材の URL は、部屋と同じくこのサーバーを基準にして描く（エディタで直すのはこのサーバーのワールド）
-    const initialEntities = useMemo(
-        () => resolveEntityAssetUrls(written.spec.initialEntities, editorAssetBase()),
-        [written.spec.initialEntities],
-    );
-    const definition = useMemo(
-        () => ({ ...written, spec: { ...written.spec, initialEntities } }),
-        [written, initialEntities],
-    );
     const env = definition.spec.environment;
     const environment: WorldEnvironmentData = useMemo(
         () => ({
             backgroundColor: env?.backgroundColor ?? '#F0F8FF',
             worldSize: env?.worldSize ?? { width: 2000, height: 1500 },
-            backgroundImage: env?.backgroundImage && resolveAssetUrl(env.backgroundImage, editorAssetBase()),
+            backgroundImage: env?.backgroundImage,
             backgroundImageFit: env?.backgroundImageFit,
-            backgroundVideo: env?.backgroundVideo && resolveAssetUrl(env.backgroundVideo, editorAssetBase()),
+            backgroundVideo: env?.backgroundVideo,
             backgroundVideoFade: env?.backgroundVideoFade,
             backgroundParallax: env?.backgroundParallax,
         }),
@@ -485,5 +474,3 @@ function PreviewScrollVariables({
     useScrollVariables(scrollRef, stageRef, active);
     return null;
 }
-
-const editorAssetBase = (): string => new URL('/', window.location.href).href;

@@ -1,10 +1,4 @@
-import {
-    isAssetUrl,
-    isCoreComponentNamespace,
-    isCoreComponentType,
-    isRelativeAssetUrl,
-    readCoreComponentData,
-} from '@ubichill/core-components';
+import { isCoreComponentNamespace, isCoreComponentType, readCoreComponentData } from '@ubichill/core-components';
 import { z } from 'zod';
 import { OVERLAY_MODES } from '../mod/entities';
 import { PackageAuthorSchema } from '../mod/packageRef';
@@ -184,19 +178,10 @@ export function worldSourceLabel(source: WorldSource): string {
 /** 背景の画像の敷き方。cover はワールドの広さいっぱいに広げ、tile は元の大きさで並べる。 */
 export const BACKGROUND_IMAGE_FITS = ['cover', 'tile'] as const;
 
-/** 背景の画像・動画の URL。http(s) か、ワールドの URL を基準にした相対 URL（読むときに解決する。world/resolve.ts） */
 const BackgroundImageUrl = z
     .string()
     .max(2048)
-    .refine(isAssetUrl, 'http(s) の URL か、/・./・../ で始まる相対 URL を入れてください');
-
-/** サムネイルの URL。今までどおりの URL に、相対 URL も足す（今までのワールドで通っていた値を断らない） */
-const ThumbnailUrl = z
-    .string()
-    .refine(
-        (value) => z.url().safeParse(value).success || isRelativeAssetUrl(value),
-        'URL か、/・./・../ で始まる相対 URL を入れてください',
-    );
+    .refine((value) => z.url({ protocol: /^https?$/ }).safeParse(value).success, 'http(s) の URL を入れてください');
 
 /** Entity の視差（`parallax`）に入れられる範囲。 */
 export const PARALLAX_RANGE = { min: 0, max: 3 } as const;
@@ -483,7 +468,7 @@ export const WorldDefinitionSchema = z.object({
     spec: z.object({
         displayName: SafeString,
         description: SafeString.optional(),
-        thumbnail: ThumbnailUrl.optional(),
+        thumbnail: z.string().url().optional(),
         capacity: WorldCapacitySchema.default({ default: 10, max: 20 }),
         environment: WorldEnvironmentSchema.optional(),
         // 依存関係
@@ -512,7 +497,7 @@ export type EntityTag = z.infer<typeof EntityTagSchema>;
 export const WorldCreateInputSchema = z.object({
     displayName: SafeString,
     description: SafeString.optional(),
-    thumbnail: ThumbnailUrl.optional(),
+    thumbnail: z.string().url().optional(),
     capacity: WorldCapacitySchema.default({ default: 10, max: 20 }),
     environment: WorldEnvironmentSchema.optional(),
     dependencies: z.array(DependencySchema).optional(),

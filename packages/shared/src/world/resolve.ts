@@ -15,7 +15,6 @@ import {
     type WorldSource,
 } from '../schemas/world.schema';
 import type { WorldIdentity } from '../schemas/worldIdentity.schema';
-import { resolveWorldAssetUrls } from './assetUrls';
 
 // ── 旧形式（`kind` + `data`）の initialEntities の移行 ───────────────────────────
 
@@ -163,13 +162,11 @@ const normalizeEntity = (e: InitialEntity): InitialEntity => ({
 
 /** 検証済み WorldDefinition を ResolvedWorld に写像する。 */
 export function mapToResolved(
-    written: WorldDefinition,
+    def: WorldDefinition,
     url: string,
     source: WorldSource,
     extra?: ResolveExtra,
 ): ResolvedWorld {
-    // 相対で書いた素材の URL は、このワールドを読んだ URL を基準にする（どのサーバーのワールドも、自分の素材を使う）
-    const def = resolveWorldAssetUrls(written, url);
     const env = def.spec.environment ?? DEFAULTS.WORLD_ENVIRONMENT;
     const initialEntities = def.spec.initialEntities.map(normalizeEntity);
     return {
