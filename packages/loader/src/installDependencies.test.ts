@@ -416,6 +416,21 @@ describe('runInstall', () => {
             expect(existsSync(outPath)).toBe(false);
         });
 
+        it('--require-asset-files なら、手元に無いドライブの素材を名前のハッシュで通さない（本体はファイルしか配らない）', async () => {
+            const { worldPath, outPath } = setUp();
+            const drive = `${'A'.repeat(42)}g.webp`;
+            writeFileSync(worldPath, authored.replace('asset:art/hill.svg', `asset:${drive}`));
+            await runInstall([worldPath, `--out=${outPath}`], silentLogger);
+            expect(process.exitCode).toBe(0);
+            await runInstall([worldPath, `--out=${outPath}`, '--check'], silentLogger);
+            expect(process.exitCode).toBe(0);
+
+            const { logger, entries } = recordingLogger();
+            await runInstall([worldPath, `--out=${outPath}`, '--check', '--require-asset-files'], logger);
+            expect(process.exitCode).toBe(1);
+            expect(entries[0]?.message).toContain(`素材のファイルがありません: ${join(dir, 'hill.assets', drive)}`);
+        });
+
         it('素材を使わなくなったら spec.assets を消し、apiVersion を v1alpha1 に戻す', async () => {
             const { worldPath, outPath } = setUp();
             await runInstall([worldPath, `--out=${outPath}`], silentLogger);

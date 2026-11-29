@@ -132,6 +132,17 @@ describe('ubichill verify <world.yaml>（署名が今の内容に対して有効
         // 手元に無いドライブの素材（中身は本体にある）は確かめない
         await runVerifyWorld([world()], silentLogger);
         expect(process.exitCode).toBeUndefined();
+        // 本体のリポジトリのワールドは、ドライブのファイル名の素材もファイルを要る
+        const required = recordingLogger();
+        await runVerifyWorld([world(), '--require-asset-files'], required.logger);
+        expect(process.exitCode).toBe(1);
+        expect(required.entries).toEqual([
+            {
+                level: 'error',
+                message: expect.stringContaining(`ファイルが無い: ${join(dir.path, 'w.assets', drive)}`),
+            },
+        ]);
+        process.exitCode = undefined;
 
         writeFileSync(join(dir.path, 'w.assets', 't.png'), 'edited');
         const { logger, entries } = recordingLogger();

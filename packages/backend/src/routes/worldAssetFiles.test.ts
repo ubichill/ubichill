@@ -4,6 +4,7 @@ import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { assetVersionOf } from '@ubichill/shared';
 import cors from 'cors';
 import express from 'express';
 import helmet from 'helmet';
@@ -57,6 +58,7 @@ const service = createWorldAssetFiles({
     stat: regularFileStat,
     digest: fileIntegrity,
     report: (message) => reports.push(message),
+    now: Date.now,
 });
 
 const app = express();
@@ -68,10 +70,10 @@ authors.use(
     createWorldAssetFilesRouter({
         files: {
             // 確かめた後に消えたファイル
-            find: async (handle, name, assetPath) =>
+            find: async (handle, name, assetPath, version) =>
                 name === 'vanished'
                     ? { kind: 'file', root: assetsDir, path: 'gone.png', contentType: 'image/png', integrity: 'x' }
-                    : service.find(handle, name, assetPath),
+                    : service.find(handle, name, assetPath, version),
         },
     }),
 );
@@ -205,6 +207,19 @@ describe('ワールドに含めた素材の route（リポジトリのワール�
         expect(res.headers.get('access-control-allow-credentials')).toBe('true');
     });
 
+    it('?v= が今の中身の印なら配り、違えば 404（CDN に古い中身を新しい URL で cache させない）', async () => {
+        const v = assetVersionOf(integrityOf(svg)) as string;
+        const ok = await fetch(url(`/alice/worlds/home.assets/deco/lantern.svg?v=${v}`));
+        expect(ok.status).toBe(200);
+        expect(await ok.text()).toBe(svg);
+        for (const query of ['?v=AAAAAAAAAAAAAAAA', `?v=${v}&v=${v}`, '?v=']) {
+            const stale = await fetch(url(`/alice/worlds/home.assets/deco/lantern.svg${query}`));
+            expect(stale.status, query).toBe(404);
+            expect(stale.headers.get('cache-control')).toBe('no-store');
+            noIntegrityEtag(stale);
+        }
+    });
+
     it('`<name>.yaml` などの 1 段のファイルは今までの route が受け取る', async () => {
         const res = await fetch(url('/alice/worlds/home.yaml'));
         expect(await res.json()).toEqual({ file: 'home.yaml' });
@@ -224,6 +239,19 @@ describe('ワールドに含めた素材の route（DB のワールド）', () =
             redirect: 'manual',
         });
         expect(head.status).toBe(302);
+    });
+
+    it('?v= がファイル名のハッシュの印でなければ回さない', async () => {
+        const ok = await fetch(url(`/alice/worlds/made.assets/${DRIVE_HASH}.webp?v=${DRIVE_HASH.slice(0, 16)}`), {
+            redirect: 'manual',
+        });
+        expect(ok.status).toBe(302);
+        const stale = await fetch(url(`/alice/worlds/made.assets/${DRIVE_HASH}.webp?v=${'e'.repeat(16)}`), {
+            redirect: 'manual',
+        });
+        expect(stale.status).toBe(404);
+        expect(stale.headers.get('cache-control')).toBe('no-store');
+        expect(stale.headers.get('location')).toBeNull();
     });
 
     it('定義に無いドライブの素材は回さない', async () => {

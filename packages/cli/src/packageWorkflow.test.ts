@@ -65,6 +65,45 @@ describe('package development workflow', () => {
             readFileSync(join(process.cwd(), 'dist', url.replace('https://cdn.example/mods/', ''))),
         );
     });
+    it('奥の層のプレハブを v1alpha1 のワールドに置くと v1alpha2 にする。素材の参照だけ書いたワールドには install の案内を出す', async () => {
+        process.chdir(dir);
+        initProject(['world', 'sky-world'], silentLogger);
+        process.chdir(join(dir, 'sky-world'));
+        mkdirSync('prefabs');
+        writeFileSync(
+            'prefabs/sky.json',
+            JSON.stringify({
+                name: 'Sky',
+                entities: [
+                    {
+                        id: 'deep',
+                        transform: { x: 0, y: 0 },
+                        components: [{ type: 'core:ui', overlay: 'backdrop', data: { markup: '<div>sky</div>' } }],
+                    },
+                ],
+            }),
+        );
+        await runBuild(['--layout=registry'], silentLogger);
+        const world = yaml.parse(readFileSync('world.yaml', 'utf8'));
+        world.spec.dependencies = [{ name: 'sky-world', source: { version: '1.0.0' } }];
+        writeFileSync('world.yaml', yaml.stringify(world));
+        await runInstall(['world.yaml', '--mods-dir=dist'], silentLogger);
+        expect(yaml.parse(readFileSync('world.yaml', 'utf8')).apiVersion).toBe('ubichill.com/v1alpha1');
+        await runPrefab(['add', 'sky-world/sky', '--world=world.yaml'], silentLogger);
+        const placed = yaml.parse(readFileSync('world.yaml', 'utf8'));
+        expect(placed.apiVersion).toBe('ubichill.com/v1alpha2');
+        expect(JSON.stringify(placed.spec.initialEntities)).toContain('"overlay":"backdrop"');
+
+        // 素材の参照を書いただけ（install の前）のワールドは、install で直せると案内する
+        placed.spec.thumbnail = 'asset:thumbnail.png';
+        writeFileSync('world.yaml', yaml.stringify(placed));
+        const before = readFileSync('world.yaml', 'utf8');
+        await expect(runPrefab(['add', 'sky-world/sky', '--world=world.yaml'], silentLogger)).rejects.toMatchObject({
+            message: expect.stringContaining('spec.assets にありません'),
+            hint: expect.stringContaining('ubichill install'),
+        });
+        expect(readFileSync('world.yaml', 'utf8')).toBe(before);
+    });
     it('更新失敗では YAML と既存 lock を一緒に保持する', async () => {
         process.chdir(dir);
         initProject(['world', 'failed-update'], silentLogger);

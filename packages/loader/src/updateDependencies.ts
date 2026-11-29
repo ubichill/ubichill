@@ -25,7 +25,7 @@ import type { Logger } from '@ubichill/terminal';
 import yaml from 'yaml';
 import { buildWorldLock, createDependencyAwareLockEntryGetter, resolveLatestVersion } from './buildWorldLock.ts';
 import { resolvePackage } from './packages.ts';
-import { describeMissingAssets, readWorldAssets, withWorldAssets } from './worldAssets.ts';
+import { describeMissingAssets, readWorldAssets, withWorldAssets, worldAssetsOptionsOf } from './worldAssets.ts';
 import { writeWorldFiles } from './worldFiles.ts';
 import { pinWorldYaml, writeWorldAssetsYaml } from './worldPins.ts';
 
@@ -57,7 +57,7 @@ export async function runUpdate(argv: string[], log: Logger): Promise<void> {
     const raw = readFileSync(worldPath, 'utf-8');
     const written: unknown = yaml.parse(raw);
     // スキーマは spec.assets に無い参照を断るので、素材を入れてから検証する
-    const assets = readWorldAssets(worldPath, written);
+    const assets = readWorldAssets(worldPath, written, worldAssetsOptionsOf(argv));
     if (assets.missing.length > 0) throw new Error(describeMissingAssets(worldPath, assets.missing));
     const def = WorldDefinitionSchema.parse(withWorldAssets(written, assets.update));
     const modsDir = argValue(argv, 'mods-dir')

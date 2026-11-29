@@ -1,7 +1,6 @@
-import { type WorldDefinition, withoutWorldLock } from '@ubichill/shared';
+import type { WorldDefinition } from '@ubichill/shared';
 import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router';
-import yaml from 'yaml';
 import { fetchMyAccount } from '@/lib/account/me';
 import { API_BASE } from '@/lib/api';
 import { MOD_CDN_URL } from '@/lib/mods/modCdn';
@@ -17,7 +16,7 @@ import { createInstance as createInstanceApi } from '@/lib/worlds/instancesApi';
 import { buildWorldLock } from '@/world';
 import { type ActionFailure, type FailureStage, inStage, toActionFailure } from '../lib/actionFailure';
 import { nextPublishVersion } from '../lib/publishVersion';
-import { type SavedFields, savingChangesDefinition, withSavedFields } from '../lib/savedDefinition';
+import { definitionYaml, type SavedFields, savingChangesDefinition, withSavedFields } from '../lib/savedDefinition';
 import type { PublishState } from './useDefinition';
 import type { PublishDecision } from './usePublishSetup';
 
@@ -55,7 +54,7 @@ async function buildSaveBody(definition: WorldDefinition, worldId: string | unde
     const { lock, unpinned } = await inStage('build', () => buildWorldLock(definition, MOD_CDN_URL));
     const fields: SavedFields = { lock, version };
     const saved = withSavedFields(definition, fields);
-    return { body: { yaml: yaml.stringify(withoutWorldLock(saved)), lock, worldId }, unpinned, fields };
+    return { body: { yaml: definitionYaml(saved), lock, worldId }, unpinned, fields };
 }
 
 const deps = { apiBase: API_BASE, fetch: browserFetch };

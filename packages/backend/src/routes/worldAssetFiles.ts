@@ -15,6 +15,7 @@ const DRIVE_REDIRECT_CACHE = 'public, max-age=300';
  * ワールドに含めた素材（定義の `spec.assets` に書いたもの）。ワールドの YAML と同じく、プライベートのワールドのものも配る。
  * - リポジトリのワールド: ファイルを配る（Range・ETag）。同じパスの中身が次の版で変わり得るので、毎回確かめさせる（no-cache）
  * - DB のワールド: ドライブの素材へ 302 で回す。Location はこの origin の中のパスにする（読んだ URL の origin のまま辿れる）
+ * - `?v=`（中身のハッシュから作った印）が今配る中身のものでなければ、どちらも 404（no-store）にする
  * どちらもほかのオリジンの <img>・<video>・fetch から読める（Access-Control-Allow-Origin・Cross-Origin-Resource-Policy）。
  * 1 段だけの `:file`（`<name>.yaml` など）とは区切りの数が違うので取り合わない。
  */
@@ -27,7 +28,7 @@ export function createWorldAssetFilesRouter(deps: WorldAssetFilesRouterDeps): Ro
             // `%2F` で区切りを 1 段の中に入れた URL は断る（同じファイルに URL を 2 つ作らない）
             const found = segments.some((segment) => segment.includes('/'))
                 ? undefined
-                : await deps.files.find(req.params.handle, req.params.name, segments.join('/'));
+                : await deps.files.find(req.params.handle, req.params.name, segments.join('/'), req.query.v);
             if (!found) return sendImageNotFound(res);
             // このサーバーのフロントには cors() が付けた許可（cookie 付き）をそのまま返す
             if (!res.getHeader('Access-Control-Allow-Origin')) res.set('Access-Control-Allow-Origin', '*');

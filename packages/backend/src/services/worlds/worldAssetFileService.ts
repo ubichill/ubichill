@@ -11,4 +11,5 @@ export const worldAssetFileService = createWorldAssetFiles({
     stat: regularFileStat,
     digest: fileIntegrity,
     report: (message) => logger.error(message),
+    now: Date.now,
 });

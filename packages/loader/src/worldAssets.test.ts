@@ -105,6 +105,16 @@ describe('planWorldAssets', () => {
         });
     });
 
+    it('requireFiles なら、ドライブのファイル名の素材も手元に無ければ missing にする（本体のリポジトリのワールド）', () => {
+        const raw = world({ thumbnail: `asset:${DRIVE_HASH}.webp` });
+        const plan = planWorldAssets(raw, files({}), { requireFiles: true });
+        expect(plan.missing).toEqual([`${DRIVE_HASH}.webp`]);
+        expect(plan.update.assets).toEqual({});
+        expect(
+            planWorldAssets(raw, files({ [`${DRIVE_HASH}.webp`]: 'x' }), { requireFiles: true }).update.assets,
+        ).toEqual({ [`${DRIVE_HASH}.webp`]: sri('x') });
+    });
+
     it('素材も奥の層も使わなければ v1alpha1 に戻す（古いサーバーでも読める）。奥の層だけでも v1alpha2', () => {
         expect(planWorldAssets(world({}, 'ubichill.com/v1alpha2'), files({})).update.apiVersion).toBe(
             'ubichill.com/v1alpha1',

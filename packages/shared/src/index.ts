@@ -331,6 +331,7 @@ export * from './world/assetRefs';
 export * from './world/assets';
 export * from './world/coreComponentProblems';
 export * from './world/devEvents';
+export * from './world/fetchUrl';
 export * from './world/identity';
 export * from './world/instanceDefinition';
 export * from './world/pagePath';

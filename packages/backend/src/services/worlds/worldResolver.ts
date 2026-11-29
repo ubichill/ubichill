@@ -20,6 +20,7 @@ import {
     ModLockSchema,
     mapToResolved,
     type ResolvedWorld,
+    toRawGitHubUrl,
     validateWorldDefinition,
     verifyWorldSignature,
     WORLD_VISIBILITY_HEADER,
@@ -35,16 +36,7 @@ import yaml from 'yaml';
 import { safeFetch } from '../../lib/safeFetch';
 import { nodeWorldCrypto } from './worldCrypto';
 
-const GITHUB_BLOB_RE = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/([^/]+)\/(.+)$/;
-
 const registryToken = (): string | undefined => process.env.WORLDS_REGISTRY_TOKEN || undefined;
-
-/** GitHub blob URL を raw.githubusercontent.com へ変換する（それ以外はそのまま）。 */
-export function toRawGitHubUrl(url: string): string {
-    const m = GITHUB_BLOB_RE.exec(url);
-    if (m) return `https://raw.githubusercontent.com/${m[1]}/${m[2]}/${m[3]}/${m[4]}`;
-    return url;
-}
 
 const REGISTRY_TOKEN_HOSTS = new Set(['raw.githubusercontent.com', 'api.github.com']);
 
@@ -232,7 +224,7 @@ export async function resolveWorld(
         fetchSiblingJson(lockUrlFor(fetchUrl)),
         fetchSiblingJson(sigUrlFor(fetchUrl)),
     ]);
-    // 正規 URL は元の（人間が貼れる）URL を維持する
+    // 正規 URL は元の（人間が貼れる）URL を維持する。素材は assetBaseOf が読んだのと同じ raw の URL の隣にする
     const result = await resolveBundle(
         { definition: yaml.parse(text) as unknown, lock: rawLock, signature: rawSig },
         url,

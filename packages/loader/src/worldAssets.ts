@@ -35,6 +35,14 @@ export interface WorldAssetsPlan {
 
 export type AssetReader = (path: string) => Uint8Array | undefined;
 
+export interface WorldAssetsOptions {
+    /**
+     * ドライブのファイル名（`<hash>.webp` など）の素材も手元のファイルを要る。本体のリポジトリのワールド（`worlds/`）に使う
+     * （本体はリポジトリのワールドの素材をファイルからしか配らないので、名前のハッシュを信じると公開してから 404 になる）
+     */
+    readonly requireFiles?: boolean;
+}
+
 /** YAML の隣の素材の置き場所（`worlds/default.yaml` → `worlds/default.assets`。URL の assetBaseOf と同じ規則） */
 export const worldAssetsDirOf = (worldPath: string): string => `${worldPath.replace(/\.ya?ml$/i, '')}.assets`;
 
@@ -70,11 +78,12 @@ export function referencedAssetPaths(raw: unknown): string[] {
 /**
  * 参照している素材のハッシュと書く版を決める。ハッシュはファイルの中身から計算する。
  * ドライブのファイル名（エディタで上げた素材 `<hash>.webp` など）は、手元に無ければ名前のハッシュを使う（中身は本体にある）。
+ * `requireFiles` なら使わず、ファイルの無い素材にする。
  */
-export function planWorldAssets(raw: unknown, read: AssetReader): WorldAssetsPlan {
+export function planWorldAssets(raw: unknown, read: AssetReader, options: WorldAssetsOptions = {}): WorldAssetsPlan {
     const results = referencedAssetPaths(raw).map((path) => {
         const bytes = read(path);
-        const drive = worldAssetFileOf(path);
+        const drive = options.requireFiles ? null : worldAssetFileOf(path);
         const integrity = bytes ? assetIntegrityOf(bytes) : drive ? integrityOfDriveHash(drive.hash) : undefined;
         return { path, integrity };
     });
@@ -113,8 +122,13 @@ export function assetFileReader(worldPath: string): AssetReader {
 }
 
 /** YAML の隣のファイルから素材を決める */
-export const readWorldAssets = (worldPath: string, raw: unknown): WorldAssetsPlan =>
-    planWorldAssets(raw, assetFileReader(worldPath));
+export const readWorldAssets = (worldPath: string, raw: unknown, options: WorldAssetsOptions = {}): WorldAssetsPlan =>
+    planWorldAssets(raw, assetFileReader(worldPath), options);
+
+/** コマンドの引数から素材の読み方を決める（`--require-asset-files`） */
+export const worldAssetsOptionsOf = (argv: readonly string[]): WorldAssetsOptions => ({
+    requireFiles: argv.includes('--require-asset-files'),
+});
 
 /** 参照している素材のファイルが無いこと（message）と直し方（hint） */
 export function missingAssetsProblem(worldPath: string, missing: readonly string[]): { message: string; hint: string } {

@@ -1,6 +1,13 @@
-import { createModLock, type ModLockEntry, type WorldDefinition } from '@ubichill/shared';
+import {
+    createModLock,
+    integrityOfDriveHash,
+    type ModLockEntry,
+    type WorldDefinition,
+    WorldDefinitionSchema,
+    withDriveAssets,
+} from '@ubichill/shared';
 import { describe, expect, it } from 'vitest';
-import { guardsUnload, savingChangesDefinition, withSavedFields } from './savedDefinition';
+import { guardsUnload, isUnsaved, loadedDefinition, savingChangesDefinition, withSavedFields } from './savedDefinition';
 
 const entry = (id: string, version: string): ModLockEntry => ({
     id,
@@ -102,5 +109,54 @@ describe('guardsUnload: 再読み込み・タブを閉じる前に確認する�
 
     it('空のエラー文字列は失敗として扱わない', () => {
         expect(guardsUnload({ dirty: true, loading: false, loadError: '' })).toBe(true);
+    });
+});
+
+describe('loadedDefinition: 読み込んだワールド', () => {
+    const hash = 'h'.repeat(43);
+    const drivePath = `${hash}.webp`;
+    // サーバーはスキーマに通した定義を返す（spec.assets は spec の途中・CLI で書いた素材も混ざる）
+    const stored = () =>
+        WorldDefinitionSchema.parse({
+            apiVersion: 'ubichill.com/v1alpha2',
+            kind: 'World',
+            metadata: { name: 'room', version: '1.2.0' },
+            spec: {
+                displayName: 'Room',
+                thumbnail: 'asset:thumb.png',
+                assets: {
+                    'thumb.png': 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=',
+                    [drivePath]: integrityOfDriveHash(hash),
+                },
+                dependencies: [],
+                initialEntities: [
+                    {
+                        id: 'hill',
+                        transform: { x: 0, y: 0 },
+                        components: [{ type: 'core:image', data: { src: `asset:${drivePath}` } }],
+                    },
+                ],
+            },
+        });
+
+    it('素材を含むワールドを読み込んだだけでは未保存にならない（編集のたびに通す形と同じ）', () => {
+        const { definition, savedYaml } = loadedDefinition(stored());
+        expect(isUnsaved(definition, savedYaml)).toBe(false);
+        // エディタは編集のたびに withDriveAssets を通す
+        expect(isUnsaved(withDriveAssets(definition), savedYaml)).toBe(false);
+    });
+
+    it('外した素材が残っていた定義も、読み込みでは未保存にしない。編集すれば未保存になる', () => {
+        const old = stored();
+        const leftover = { ...old, spec: { ...old.spec, thumbnail: undefined } };
+        const { definition, savedYaml } = loadedDefinition(leftover);
+        expect(Object.keys(definition.spec.assets ?? {})).toEqual([drivePath]);
+        expect(isUnsaved(withDriveAssets(definition), savedYaml)).toBe(false);
+        const edited = withDriveAssets({ ...definition, spec: { ...definition.spec, displayName: 'Room 2' } });
+        expect(isUnsaved(edited, savedYaml)).toBe(true);
+    });
+
+    it('保存していないワールドは未保存とする', () => {
+        expect(isUnsaved(world(), null)).toBe(true);
     });
 });
