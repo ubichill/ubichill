@@ -60,6 +60,19 @@ const manyTags = (count: number) =>
         ),
     );
 
+/** 名前の無い映像のトラック（書き換えを数えるテストで、ほかの書き換えを混ぜない） */
+const namelessVideo = el(
+    E.tracks,
+    el(E.trackEntry, el(E.trackType, uint(1)), el(E.video, el(E.pixelWidth, uint(4)), el(E.pixelHeight, uint(4)))),
+);
+
+/** 要素 element を count 個、残す要素 kept と交互に並べる（隣り合わないので 1 つの Void にまとめられない） */
+const interleaved = (count: number, element: Uint8Array, kept: Uint8Array) =>
+    Uint8Array.from({ length: count * (element.length + kept.length) }, (_, k) => {
+        const at = k % (element.length + kept.length);
+        return (at < element.length ? element[at] : kept[at - element.length]) ?? 0;
+    });
+
 describe('scanWebm', () => {
     it('大きさの分からない Segment・Cluster の後ろの Tags・Attachments を同じ長さの Void にし、映像の大きさを読む', () => {
         const bytes = sampleWebm();
@@ -177,6 +190,59 @@ describe('scanWebm', () => {
             expect(many.edits).toHaveLength(few.edits.length);
         });
 
+        it('Info に空の Title を 9999 個ずつ入れた Info 99 個（約 3 MB）は、書き換えを作り切らずにすぐ読めないとする', () => {
+            const info = el(E.info, interleaved(9_999, el(E.title), new Uint8Array()));
+            const bytes = concat(ebmlHeader(), el(E.segment, namelessVideo, ...Array.from({ length: 99 }, () => info)));
+            const started = performance.now();
+            expect(scanWebm(bytes)).toMatchObject({ ok: false, code: 'undecodable' });
+            expect(performance.now() - started).toBeLessThan(500);
+        });
+
+        const keptMuxer = el(E.muxingApp, 'm');
+        it.each([
+            ['Info の Title', (count: number) => el(E.info, interleaved(count, el(E.title, 't'), keptMuxer))],
+            [
+                'SeekHead の Tags を指す Seek',
+                (count: number) =>
+                    el(
+                        E.seekHead,
+                        interleaved(
+                            count,
+                            el(E.seek, el(E.seekId, uint(E.tags)), el(E.seekPosition, uint(1))),
+                            el(E.seek, el(E.seekId, uint(E.info)), el(E.seekPosition, uint(1))),
+                        ),
+                    ),
+            ],
+            [
+                'TrackEntry の Name',
+                (count: number) =>
+                    el(
+                        E.tracks,
+                        el(
+                            E.trackEntry,
+                            el(E.trackType, uint(2)),
+                            interleaved(count, el(E.trackName, 'n'), el(E.trackNumber, uint(1))),
+                        ),
+                    ),
+            ],
+            ['前からある Void', (count: number) => interleaved(count, el(E.void, 'old'), keptMuxer)],
+        ])(
+            '消す要素（%s）を残す要素と交互に並べても、書き換えは 1000 まで（ちょうどは通し、越えたら読めないとする）',
+            (_label, of) => {
+                const file = (count: number) => concat(ebmlHeader(), el(E.segment, namelessVideo, of(count)));
+                expect(scanWebm(file(WEBM_LIMITS.rewrites))).toMatchObject({ ok: true });
+                expect(scanWebm(file(WEBM_LIMITS.rewrites + 1))).toMatchObject({ ok: false, code: 'undecodable' });
+            },
+        );
+
+        it('中身の無い Void は書き換えに数えない', () => {
+            const bytes = concat(
+                ebmlHeader(),
+                el(E.segment, namelessVideo, interleaved(5_000, el(E.void), new Uint8Array())),
+            );
+            expect(scanWebm(bytes)).toMatchObject({ ok: true, edits: [] });
+        });
+
         it('大きさの分からない Cluster の中の要素も数え、合計が上限を越えたら読めないとする', () => {
             const blocks = (count: number) =>
                 concat(
@@ -196,6 +262,40 @@ describe('scanWebm', () => {
             expect(scanWebm(blocks(WEBM_LIMITS.elements))).toMatchObject({ ok: false, code: 'undecodable' });
             expect(Date.now() - started).toBeLessThan(3000);
         });
+    });
+
+    it('前からある Void の中身（書き出しの消し残し）を 0 で埋め、Void の頭と長さは変えない。中を変えた親の CRC-32 も Void にする', () => {
+        const voids = ['old-top', 'old-segment', 'old-info', 'old-tracks', 'old-entry'];
+        const bytes = concat(
+            ebmlHeader(),
+            el(E.void, 'old-top'),
+            el(
+                E.segment,
+                el(E.void, 'old-segment'),
+                el(E.info, el(E.crc32, [1, 2, 3, 4]), el(E.muxingApp, 'KeptMuxer'), el(E.void, 'old-info')),
+                el(
+                    E.tracks,
+                    el(E.crc32, [5, 6, 7, 8]),
+                    el(E.void, 'old-tracks'),
+                    el(
+                        E.trackEntry,
+                        el(E.trackType, uint(1)),
+                        el(E.void, 'old-entry'),
+                        el(E.video, el(E.pixelWidth, uint(4)), el(E.pixelHeight, uint(4))),
+                    ),
+                ),
+            ),
+        );
+        const { out } = scrubbed(bytes);
+        expect(out.length).toBe(bytes.length);
+        for (const old of voids) {
+            const at = indexOf(bytes, old) - 2;
+            expect(contains(out, old)).toBe(false);
+            expect(headerAt(out, at)).toEqual({ id: E.void, end: at + 2 + old.length });
+        }
+        expect(contains(out, 'KeptMuxer')).toBe(true);
+        expect(Buffer.from(out).includes(Buffer.from([0xbf, 0x84, 1, 2, 3, 4]))).toBe(false);
+        expect(Buffer.from(out).includes(Buffer.from([0xbf, 0x84, 5, 6, 7, 8]))).toBe(false);
     });
 
     it('書き換えた結果をもう一度確かめても変わらない', () => {

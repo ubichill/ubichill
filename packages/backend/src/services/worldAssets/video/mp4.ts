@@ -4,8 +4,10 @@
  *   位置情報（©xyz・com.apple.quicktime.location.ISO6709）・機種・撮った日時はここに入る。
  * - 映像・音声でない track（GoPro の GPS・タイムコード・字幕など）は trak ごと free にする。
  * - mdat の中は、映像・音声の標本のある範囲だけを残して 0 で埋める（消した track の標本・meta の iloc が指していた Exif や
- *   サムネイル・書き出しの消し残し）。断片にした MP4 は標本の場所が moof にあるので、映像・音声でない track や iloc があれば断る。
- * - mvhd・tkhd・mdhd の作った日時・変えた日時、hdlr の名前（機種名が入る）を 0 にする。free・skip・wide の中身も 0 にする。
+ *   サムネイル・書き出しの消し残し）。断片にした MP4 は標本の場所が moof にあり、moof と mdat をそのまま残すので、
+ *   映像・音声でない track・どこかの meta の iloc・moof の中のメタデータの箱があれば断る。
+ * - mvhd・tkhd・mdhd の作った日時・変えた日時、hdlr の名前と映像の標本の記述の compressorname（機種名が入る）を 0 にする。
+ *   free・skip・wide の中身も 0 にする。
  * 大きさはどこも変えないので、ほかの箱の位置（stco/co64 の指す先）はそのまま使える。
  * 細工したファイルで時間とメモリを使わせないよう、箱・表の数に上限を掛ける（越えたら読めないとする）。
  * 映像の符号の中（H.264・HEVC の SEI など）は変換しないので消せない。
@@ -27,6 +29,12 @@ export type VideoScan =
     | { ok: true; width: number; height: number; edits: ByteEdit[] }
     | { ok: false; code: 'unsupported' | 'undecodable'; message: string };
 
+/** [start, end) の範囲 */
+interface Span {
+    start: number;
+    end: number;
+}
+
 interface Box {
     type: string;
     start: number;
@@ -46,6 +54,8 @@ export const MP4_LIMITS = {
     chunks: 500_000,
     /** 映像・音声の標本のある範囲（隣り合うものはまとめた後）の数 */
     sampleRuns: 200_000,
+    /** 断片にしていない MP4 のトップレベルの mdat の数（ふつうは 1 つ。断片にした MP4 は moof ごとにあり、0 で埋めないので数えない） */
+    mdats: 64,
     /** 映像の幅・高さ */
     edge: 16_384,
 } as const;
@@ -104,6 +114,9 @@ const KEEP_IN: Readonly<Record<string, ReadonlySet<string>>> = {
     minf: new Set(['vmhd', 'smhd', 'hmhd', 'nmhd', 'sthd', 'gmhd', 'dinf', 'stbl']),
 };
 const PADDING: ReadonlySet<string> = new Set(['free', 'skip', 'wide']);
+/** 断片（moof・traf）の中にあれば断るメタデータの箱（断片はそのまま残すので消せない） */
+const FRAGMENT_METADATA: ReadonlySet<string> = new Set(['udta', 'meta', 'meco']);
+const XMP_UUID = Buffer.from('be7acfcb97a942e89c71999491e3afac', 'hex');
 /** 作った日時・変えた日時を持つ箱 */
 const TIMESTAMPED: ReadonlySet<string> = new Set(['mvhd', 'tkhd', 'mdhd']);
 const PLAYED_HANDLERS: ReadonlySet<string> = new Set(['vide', 'soun']);
@@ -115,7 +128,7 @@ class Malformed extends Error {}
 class Refused extends Error {}
 
 /** 同じ大きさの free にして中身を 0 で埋める */
-export function freeBoxEdits(box: { start: number; end: number }): ByteEdit[] {
+export function freeBoxEdits(box: Span): ByteEdit[] {
     const size = box.end - box.start;
     const small = size <= 0xffffffff;
     const header = new Uint8Array(small ? 8 : 16);
@@ -128,7 +141,7 @@ export function freeBoxEdits(box: { start: number; end: number }): ByteEdit[] {
 
 /** 消す箱を、隣り合うものは 1 つの free にまとめて消す（細工した小さな箱を並べられても、書き換えを増やさない） */
 function freeRuns(boxes: readonly Box[]): ByteEdit[] {
-    const runs = boxes.reduce<Array<{ start: number; end: number }>>((merged, box) => {
+    const runs = boxes.reduce<Span[]>((merged, box) => {
         const last = merged.at(-1);
         if (last && last.end === box.start) last.end = box.end;
         else merged.push({ start: box.start, end: box.end });
@@ -232,6 +245,27 @@ function readTrack(bytes: Uint8Array, reader: BoxReader, box: Box): Track {
     };
 }
 
+/** VisualSampleEntry の compressorname の場所（中身の始まりから）と、そこまでの決まった頭の長さ */
+const COMPRESSOR_NAME = { at: 42, length: 32, header: 78 } as const;
+
+/**
+ * 映像の track の標本の記述（stsd の中の VisualSampleEntry）の compressorname（"GoPro AVC encoder" のように機種が入る）を 0 にする。
+ * 決まった頭より短い記述には触らない。
+ */
+function compressorNameEdits(reader: BoxReader, track: Track): ByteEdit[] {
+    const stsd = reader.childOf(track.stbl, 'stsd');
+    if (!stsd) return [];
+    // version・flags・entry_count の後ろに記述の箱が並ぶ
+    if (stsd.end - stsd.payload < 8) throw new Malformed();
+    return reader
+        .boxes(stsd.payload + 8, stsd.end)
+        .flatMap((entry) =>
+            entry.end - entry.payload >= COMPRESSOR_NAME.header
+                ? [zeroed(entry.payload + COMPRESSOR_NAME.at, COMPRESSOR_NAME.length)]
+                : [],
+        );
+}
+
 /** FullBox の entry_count（表が箱に収まらなければ Malformed） */
 const entryCount = (bytes: Uint8Array, box: Box, entryBytes: number, headerBytes = 8): number => {
     if (box.end - box.payload < headerBytes) throw new Malformed();
@@ -306,11 +340,11 @@ function playedChunks(bytes: Uint8Array, reader: BoxReader, tracks: readonly Tra
 }
 
 /** chunk を並べ、重なる・隣り合うものをまとめた範囲（始まりの順）。まとめた後の数にも上限 */
-function mergedRuns(chunks: Chunks): Array<{ start: number; end: number }> {
+function mergedRuns(chunks: Chunks): Span[] {
     const order = Uint32Array.from({ length: chunks.starts.length }, (_, n) => n).sort(
         (a, b) => (chunks.starts[a] ?? 0) - (chunks.starts[b] ?? 0),
     );
-    const runs: Array<{ start: number; end: number }> = [];
+    const runs: Span[] = [];
     for (const n of order) {
         const start = chunks.starts[n] ?? 0;
         const end = chunks.ends[n] ?? 0;
@@ -325,19 +359,27 @@ function mergedRuns(chunks: Chunks): Array<{ start: number; end: number }> {
     return runs;
 }
 
-/** [from, to) のうち、runs（始まりの順）に入らないところを 0 で埋める */
-function zeroOutside(from: number, to: number, runs: ReadonlyArray<{ start: number; end: number }>): ByteEdit[] {
-    const inside = runs.filter((run) => run.end > from && run.start < to);
-    const gaps = inside.reduce<{ at: number; edits: ByteEdit[] }>(
-        (state, run) => {
-            if (run.start > state.at) state.edits.push(zeroed(state.at, run.start - state.at));
-            state.at = Math.max(state.at, run.end);
-            return state;
-        },
-        { at: from, edits: [] },
-    );
-    if (gaps.at < to) gaps.edits.push(zeroed(gaps.at, to - gaps.at));
-    return gaps.edits;
+/**
+ * mdat の中身の範囲 spans（始まりの順・重ならない）のうち、標本の範囲 runs（始まりの順・重ならない）に入らないところを 0 で埋める。
+ * どちらも前から 1 回ずつ進むので、時間は mdat と範囲の数の和に比例する（mdat ごとに runs を全部見ない）。
+ */
+export function zeroOutsideRuns(spans: readonly Span[], runs: readonly Span[]): ByteEdit[] {
+    const edits: ByteEdit[] = [];
+    const first = { n: 0 };
+    for (const span of spans) {
+        // この mdat より前で終わる範囲は、後ろの mdat にも掛からない
+        while ((runs[first.n]?.end ?? Number.POSITIVE_INFINITY) <= span.start) first.n += 1;
+        const walk = { n: first.n, at: span.start };
+        while (walk.n < runs.length) {
+            const run = runs[walk.n];
+            if (!run || run.start >= span.end) break;
+            if (run.start > walk.at) edits.push(zeroed(walk.at, run.start - walk.at));
+            walk.at = Math.max(walk.at, run.end);
+            walk.n += 1;
+        }
+        if (walk.at < span.end) edits.push(zeroed(walk.at, span.end - walk.at));
+    }
+    return edits;
 }
 
 /** 残す箱の中を見て、残さない子を free にする（stbl の中は標本の表だけなので見ない） */
@@ -371,6 +413,32 @@ const hasItemLocations = (bytes: Uint8Array, metas: readonly Box[]): boolean =>
         Buffer.from(bytes.buffer, bytes.byteOffset + meta.payload, meta.end - meta.payload).includes(ILOC),
     );
 
+/** トップレベル・moov・trak と、その直下の udta・meco の中の meta（深さを決めて読む） */
+function metaBoxes(reader: BoxReader, top: readonly Box[], inMoov: readonly Box[], tracks: readonly Track[]): Box[] {
+    const holders = [...top, ...inMoov, ...tracks.flatMap((track) => reader.children(track.box))];
+    const nested = holders
+        .filter((box) => box.type === 'udta' || box.type === 'meco')
+        .flatMap((box) => reader.children(box));
+    return [...holders, ...nested].filter((box) => box.type === 'meta');
+}
+
+const isXmp = (bytes: Uint8Array, box: Box): boolean =>
+    box.type === 'uuid' && XMP_UUID.equals(bytes.subarray(box.payload - 16, box.payload));
+
+/** 断片（moof とその中の traf）にメタデータの箱（udta・meta・meco・XMP の uuid）があるか */
+function fragmentsHaveMetadata(bytes: Uint8Array, reader: BoxReader, top: readonly Box[]): boolean {
+    const isMetadata = (box: Box) => FRAGMENT_METADATA.has(box.type) || isXmp(bytes, box);
+    return top
+        .filter((box) => box.type === 'moof')
+        .some((moof) => {
+            const parts = reader.children(moof);
+            return (
+                parts.some(isMetadata) ||
+                parts.filter((part) => part.type === 'traf').some((traf) => reader.children(traf).some(isMetadata))
+            );
+        });
+}
+
 /**
  * MP4 を確かめて、映像の大きさと、メタデータを消す書き換えを返す。brands は {@link ftypBrands} が読んだもの
  * （'too-many' なら読めないとする）。
@@ -396,14 +464,17 @@ export function scanMp4(bytes: Uint8Array, brands: readonly string[] | 'too-many
         const played = tracks.filter((track) => PLAYED_HANDLERS.has(track.handler));
         // 断片にした MP4 は標本の場所が moof にあり、mdat の中の映像・音声でないものを確かに消せない
         const fragmented = inMoov.some((box) => box.type === 'mvex') || top.some((box) => box.type === 'moof');
-        if (fragmented) {
-            const udta = inMoov.filter((box) => box.type === 'udta').flatMap((box) => reader.children(box));
-            const metas = [...top, ...inMoov, ...udta].filter((box) => box.type === 'meta');
-            if (played.length < tracks.length || hasItemLocations(bytes, metas)) {
-                throw new Refused(
-                    '位置情報などの記録（映像・音声でないトラック・埋め込みの画像）を消せない形の動画です。書き出し直してから選んでください',
-                );
-            }
+        const mdats = top.filter((box) => box.type === 'mdat');
+        if (!fragmented && mdats.length > MP4_LIMITS.mdats) throw new TooComplex();
+        if (
+            fragmented &&
+            (played.length < tracks.length ||
+                hasItemLocations(bytes, metaBoxes(reader, top, inMoov, tracks)) ||
+                fragmentsHaveMetadata(bytes, reader, top))
+        ) {
+            throw new Refused(
+                '位置情報などの記録（映像・音声でないトラック・埋め込みの画像・断片の中の記録）を消せない形の動画です。書き出し直してから選んでください',
+            );
         }
         const video = played.find((track) => track.handler === 'vide' && track.width > 0 && track.height > 0);
         if (!video) throw new Refused('映像の入った MP4・WebM の動画を選んでください');
@@ -418,10 +489,18 @@ export function scanMp4(bytes: Uint8Array, brands: readonly string[] | 'too-many
             ...freeRuns(top.filter(removed)),
             ...top.flatMap((box): ByteEdit[] => {
                 if (box.type === 'moov') return scrubChildren(bytes, reader, box, byStart);
-                if (box.type === 'mdat') return runs ? zeroOutside(box.payload, box.end, runs) : [];
                 if (PADDING.has(box.type)) return [zeroed(box.payload, box.end - box.payload)];
                 return [];
             }),
+            ...(runs
+                ? zeroOutsideRuns(
+                      mdats.map((mdat) => ({ start: mdat.payload, end: mdat.end })),
+                      runs,
+                  )
+                : []),
+            ...played
+                .filter((track) => track.handler === 'vide')
+                .flatMap((track) => compressorNameEdits(reader, track)),
         ];
         return { ok: true, width: video.width, height: video.height, edits: mergeZeros(edits) };
     } catch (error) {
