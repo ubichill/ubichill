@@ -52,6 +52,34 @@ describe('loadWorldCopy', () => {
         expect(copy.spec.lock).toEqual(lock);
     });
 
+    it('相対で書いた素材の URL は、元のワールドの取得元を基準に固定する（コピーは別の URL になるため）', async () => {
+        const withAssets = {
+            ...source,
+            spec: {
+                ...source.spec,
+                thumbnail: '/world-thumbnails/home.png',
+                environment: { backgroundColor: '#000000', backgroundVideo: './rain.mp4' },
+                initialEntities: [
+                    {
+                        id: 'hill',
+                        transform: { x: 0, y: 0 },
+                        components: [{ type: 'core:image', data: { src: '/world-assets/home/hill.svg' } }],
+                    },
+                ],
+            },
+        };
+        const copy = await loadWorldCopy('https://example.com/w.yaml', {
+            resolve: async () => ({ source: { url: 'https://cdn.example.com/worlds/w.yaml' }, lock }),
+            fetchText: async () => yaml.stringify(withAssets),
+            newName: () => 'fresh',
+        });
+        expect(copy.spec.thumbnail).toBe('https://cdn.example.com/world-thumbnails/home.png');
+        expect(copy.spec.environment?.backgroundVideo).toBe('https://cdn.example.com/worlds/rain.mp4');
+        expect(copy.spec.initialEntities[0]?.components[0]?.data.src).toBe(
+            'https://cdn.example.com/world-assets/home/hill.svg',
+        );
+    });
+
     it('ワールドの形でない YAML は失敗する', async () => {
         await expect(
             loadWorldCopy('https://example.com/w.yaml', {

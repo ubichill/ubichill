@@ -15,11 +15,15 @@ describe('core:image', () => {
         );
     });
 
-    it('src は http(s) の URL だけ受け付ける', () => {
-        for (const src of ['https://example.com/a.webp', 'http://localhost:3001/api/v1/assets/abc.webp']) {
+    it('src は http(s) の URL と、ワールドの URL を基準にした相対 URL だけ受け付ける', () => {
+        for (const src of [
+            'https://example.com/a.webp',
+            'http://localhost:3001/api/v1/assets/abc.webp',
+            '/relative.png',
+        ]) {
             expect(validateCoreComponentData(CORE_COMPONENT_TYPES.image, { src }).success, src).toBe(true);
         }
-        for (const src of ['javascript:alert(1)', 'data:image/png;base64,AAAA', '/relative.png', 'ftp://x/y']) {
+        for (const src of ['javascript:alert(1)', 'data:image/png;base64,AAAA', 'relative.png', '//x/y', 'ftp://x/y']) {
             expect(validateCoreComponentData(CORE_COMPONENT_TYPES.image, { src }).success, src).toBe(false);
         }
     });

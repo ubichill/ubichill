@@ -5,7 +5,8 @@ spec:
     default: 10
   displayName: Ubichill Home
   description: "Ubichill公式のホームワールド"
-  thumbnail: https://ubichill.com/world-thumbnails/home.png
+  # / で始まる URL は、このワールドを配るサーバーの中（どのサーバーの Home も自分の絵を使う）
+  thumbnail: /world-thumbnails/home.png
   environment:
     worldSize:
       width: 2000
@@ -51,7 +52,7 @@ spec:
         - type: core:image
           parallax: 0.7
           data:
-            src: https://ubichill.com/world-assets/home/mountains.svg
+            src: /world-assets/home/mountains.svg
             fit: fill
             alt: ""
     - id: hill
@@ -61,7 +62,7 @@ spec:
       components:
         - type: core:image
           data:
-            src: https://ubichill.com/world-assets/home/hill.svg
+            src: /world-assets/home/hill.svg
             fit: fill
             alt: ""
     - id: pines
@@ -71,7 +72,7 @@ spec:
       components:
         - type: core:image
           data:
-            src: https://ubichill.com/world-assets/home/pines.svg
+            src: /world-assets/home/pines.svg
             fit: contain
             alt: ""
     - id: grass-left
@@ -81,7 +82,7 @@ spec:
       components:
         - type: core:image
           data:
-            src: https://ubichill.com/world-assets/home/grass.svg
+            src: /world-assets/home/grass.svg
             fit: contain
             alt: ""
             motion: sway
@@ -92,7 +93,7 @@ spec:
       components:
         - type: core:image
           data:
-            src: https://ubichill.com/world-assets/home/grass.svg
+            src: /world-assets/home/grass.svg
             fit: contain
             alt: ""
             motion: sway
@@ -115,7 +116,7 @@ spec:
       components:
         - type: core:image
           data:
-            src: https://ubichill.com/world-assets/home/signpost.svg
+            src: /world-assets/home/signpost.svg
             fit: contain
             alt: ""
     - id: table
@@ -125,7 +126,7 @@ spec:
       components:
         - type: core:image
           data:
-            src: https://ubichill.com/world-assets/home/table.svg
+            src: /world-assets/home/table.svg
             fit: contain
             alt: ""
     - id: lantern
@@ -135,7 +136,7 @@ spec:
       components:
         - type: core:image
           data:
-            src: https://ubichill.com/world-assets/home/lantern.svg
+            src: /world-assets/home/lantern.svg
             fit: contain
             alt: ""
             motion: flicker
