@@ -2,12 +2,13 @@ import { generateKeyPairSync, sign } from 'node:crypto';
 import {
     definitionToResolved,
     signWorld,
+    toRawGitHubUrl,
     WorldDefinitionSchema,
     type WorldSigningKey,
     WorldSourceKind,
     worldIdOf,
 } from '@ubichill/shared';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import yaml from 'yaml';
 import { nodeWorldCrypto } from './worldCrypto';
 import {
@@ -15,12 +16,21 @@ import {
     identifyWorld,
     lockUrlFor,
     normalizeWorldUrl,
+    resolveWorld,
     resolveWorldFromYaml,
     sendsRegistryToken,
     sigUrlFor,
-    toRawGitHubUrl,
     worldRefOf,
 } from './worldResolver';
+
+const fetched = vi.hoisted(() => ({ files: new Map<string, string>(), urls: [] as string[] }));
+vi.mock('../../lib/safeFetch', () => ({
+    safeFetch: async (url: string) => {
+        fetched.urls.push(url);
+        const text = fetched.files.get(url);
+        return text === undefined ? new Response('not found', { status: 404 }) : new Response(text, { status: 200 });
+    },
+}));
 
 const VALID_YAML = `
 apiVersion: ubichill.com/v1alpha1
@@ -60,16 +70,27 @@ describe('sendsRegistryToken', () => {
     });
 });
 
-describe('toRawGitHubUrl', () => {
-    it('GitHub blob URL を raw へ変換する', () => {
-        expect(toRawGitHubUrl('https://github.com/o/r/blob/main/worlds/a.yaml')).toBe(
-            'https://raw.githubusercontent.com/o/r/main/worlds/a.yaml',
+describe('resolveWorld（GitHub の blob の URL）', () => {
+    it('YAML は raw の URL から読み、素材も raw の URL の隣を指す。ワールドの URL は貼られたまま', async () => {
+        const blob = 'https://github.com/o/r/blob/main/worlds/w.yaml';
+        const raw = 'https://raw.githubusercontent.com/o/r/main/worlds/w.yaml';
+        const integrity = 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=';
+        fetched.files.set(
+            raw,
+            yaml.stringify({
+                apiVersion: 'ubichill.com/v1alpha2',
+                kind: 'World',
+                metadata: { name: 'w', version: '1.0.0' },
+                spec: { displayName: 'W', thumbnail: 'asset:thumbnail.png', assets: { 'thumbnail.png': integrity } },
+            }),
         );
-    });
-
-    it('blob 以外の URL はそのまま返す', () => {
-        const url = 'https://example.com/world.yaml';
-        expect(toRawGitHubUrl(url)).toBe(url);
+        const { resolved } = await resolveWorld(blob, { kind: WorldSourceKind.GitHub, url: blob });
+        expect(fetched.urls).toContain(raw);
+        expect(fetched.urls).not.toContain(blob);
+        expect(resolved.url).toBe(blob);
+        expect(resolved.thumbnail).toBe(
+            'https://raw.githubusercontent.com/o/r/main/worlds/w.assets/thumbnail.png?v=47DEQpj8HBSa-_TI',
+        );
     });
 });
 

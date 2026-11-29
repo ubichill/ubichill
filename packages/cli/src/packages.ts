@@ -16,12 +16,12 @@ import {
     PackageIdSchema,
     parsePackageRef,
     requiredLockModIds,
-    WorldDefinitionSchema,
 } from '@ubichill/shared';
 import type { Logger } from '@ubichill/terminal';
 import yaml from 'yaml';
 import { MOD_AGENT_SKILL, MOD_AGENT_SKILL_PATHS } from './modAgentSkill.ts';
 import { pagesWorkflow, projectReadme } from './pagesTemplate.ts';
+import { parseLocalWorld } from './worldFile.ts';
 
 export function targetWorld(args: string[]): string {
     const explicit =
@@ -46,7 +46,7 @@ export async function installPackage(args: string[], log: Logger): Promise<void>
     const path = targetWorld(args);
     const raw = readFileSync(path, 'utf8');
     const doc = yaml.parseDocument(raw);
-    const world = WorldDefinitionSchema.parse(doc.toJS());
+    const world = parseLocalWorld(path, doc.toJS());
     const lockPath = path.replace(/\.ya?ml$/i, '.lock.json');
     const oldText = existsSync(lockPath) ? readFileSync(lockPath, 'utf8') : null;
     const old = oldText ? ModLockSchema.parse(JSON.parse(oldText)) : undefined;

@@ -13,6 +13,9 @@
  * 大きさ・止める時は Host が決める。SDK は届いた大きさを canvas に設定してから `onFrame` を呼ぶ。
  * 止まっている（タブが裏・画面の外）間は呼ばず、動きを減らす設定では止まった 1 枚だけ描かせる。
  * 毎フレームの描画は Worker の中で回し、Host には何も送らない。
+ *
+ * 古い Host（プロトコル v7 以前）には `Ubi.surface` 自体が無い。古い Host でも動かしたい mod は
+ * `Ubi.runtime?.supports('surface')` で確かめてから使う。
  */
 import { UbiError, UbiErrorCode } from '@ubichill/shared/mod/errors';
 import { CommandType } from '@ubichill/shared/mod/protocol';
@@ -65,9 +68,10 @@ export interface Surface {
 export type SurfaceModule = {
     /**
      * この Component の箱に描く面を開く。Host が `<canvas>` を置いて OffscreenCanvas を渡す。1 つの Component に 1 つで、
-     * 2 回目からは同じ面を返す。権限 `surface:draw`。古い Host（`Ubi.runtime.supports('surface')` が false）・
-     * OffscreenCanvas の無いブラウザでは `UNSUPPORTED_FEATURE` の UbiError で失敗する（何度呼んでも同じ）。
-     * タイムアウトなど一時的な失敗のあとは、もう一度呼べば頼み直す。
+     * 2 回目からは同じ面を返す。権限 `surface:draw`。
+     * OffscreenCanvas を移せないブラウザでは `UNSUPPORTED_FEATURE`、権限が無ければ `CAPABILITY_*` の UbiError で失敗する
+     * （何度呼んでも同じ）。それ以外の一時的な失敗（置く場所がまだ無い・タイムアウトなど）のあとは、もう一度呼べば頼み直す。
+     * 古い Host には `Ubi.surface` 自体が無いので、`Ubi.runtime?.supports('surface')` で先に確かめる。
      */
     open(): Promise<Surface>;
     /** @internal EVT_SURFACE_STATE */
@@ -79,7 +83,8 @@ export type SurfaceModule = {
 };
 
 /**
- * 何度頼んでも変わらない失敗（対応していない・権限が無い）。それ以外は、もう一度頼めば開けるかもしれない。
+ * 何度頼んでも変わらない失敗（対応していない・権限が無い）。それ以外（Host の例外・1 tick のコマンドの上限・
+ * タイムアウト）は、もう一度頼めば開ける。Host は頼み直されると前の面を片付けて置き直す。
  * 最上位に Set を置くと、npm 版の SDK を使う mod のバンドルに残る（#222）ので関数の中で比べる。
  */
 function isPermanentFailure(error: unknown): boolean {
@@ -90,6 +95,13 @@ function isPermanentFailure(error: unknown): boolean {
         error.code === UbiErrorCode.CAPABILITY_NOT_DECLARED
     );
 }
+
+/**
+ * SURFACE_OPEN を待つ時間。Host はすぐ応答するが、mod の最上位のコードが open() を呼んだあと同期的に長く止まると、
+ * 応答（初期化の完了を待って届く）より先に既定の 10 秒が切れて、開けた面を受け取り損ねる。
+ * 待ち続けない（無限にしない）のは、初期化前のキューがあふれて応答が捨てられたときに、頼み直せるようにするため。
+ */
+const SURFACE_OPEN_TIMEOUT_MS = 60_000;
 
 /** フレームの合図の出どころ。取り消す関数を返す。 */
 type FrameSource = (callback: (now: number) => void) => () => void;
@@ -263,10 +275,10 @@ export function createSurfaceModule(deps: SurfaceModuleDeps): SurfaceModule {
         open() {
             opening.promise ??= deps.supported()
                 ? deps
-                      .rpc<RpcSurfaceOpenResult<OffscreenCanvas> | undefined>({
-                          type: CommandType.SURFACE_OPEN,
-                          payload: {},
-                      })
+                      .rpc<RpcSurfaceOpenResult<OffscreenCanvas> | undefined>(
+                          { type: CommandType.SURFACE_OPEN, payload: {} },
+                          { timeoutMs: SURFACE_OPEN_TIMEOUT_MS },
+                      )
                       .then((result) => {
                           if (!result || typeof result !== 'object' || !result.canvas || !result.state) {
                               throw new UbiError(UbiErrorCode.UNSUPPORTED_FEATURE, '描く面を受け取れませんでした');
@@ -274,7 +286,7 @@ export function createSurfaceModule(deps: SurfaceModuleDeps): SurfaceModule {
                           return createSurface(result.canvas, result.state);
                       })
                       .catch((error: unknown) => {
-                          // 一時的な失敗（タイムアウト・Host の例外）なら、次の open() でもう一度頼めるようにする
+                          // 一時的な失敗なら、次の open() でもう一度頼めるようにする
                           if (!isPermanentFailure(error)) opening.promise = null;
                           throw error;
                       })

@@ -6,12 +6,12 @@
  *   ubichill init    mod|world <名前>
  *   ubichill build   [--mods-dir=<dir>] [--public-mods-dir=<dir>] [--dist-dir=<dir>] [--registry-url=<url>] [--layout=registry]
  *   ubichill install @<作者>@<サーバー>/<mod>[@<版>] | <作品ページの URL> [--world=<world.yaml>] [--accept-capabilities]
- *   ubichill install <world.yaml> [--mods-dir=<dir>] [--base-url=<url>] [--out=<path>] [--check] [--accept-capabilities]
- *   ubichill update  <world.yaml> [<modName>] [--mods-dir=<dir>] [--out=<path>] [--accept-capabilities]
+ *   ubichill install <world.yaml> [--mods-dir=<dir>] [--base-url=<url>] [--out=<path>] [--check] [--require-asset-files] [--accept-capabilities]
+ *   ubichill update  <world.yaml> [<modName>] [--mods-dir=<dir>] [--out=<path>] [--require-asset-files] [--accept-capabilities]
  *   ubichill search  <名前> [--server=<url>]
  *   ubichill prefab  add <mod>/<プレハブ> | update <Entity ID> [--apply] | unpack <Entity ID> [--world=<world.yaml>]
  *   ubichill verify  [--dist-dir=<dir>] [--require-signatures]   mod のビルド（lock.json と署名）を検証する
- *   ubichill verify  <world.yaml>            ワールドの署名が今の内容に対して有効か調べる
+ *   ubichill verify  <world.yaml> [--require-asset-files]   ワールドの署名が今の内容に対して有効か調べる
  *   ubichill login   [--server=<url>] [--device] [--name=<表示名>] [--no-browser]
  *   ubichill logout  [--server=<url>]
  *   ubichill whoami  [--server=<url>]

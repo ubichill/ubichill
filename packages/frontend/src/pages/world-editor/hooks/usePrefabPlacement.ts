@@ -1,9 +1,9 @@
-import { instantiatePrefab, type WorldDefinition, WorldDefinitionSchema } from '@ubichill/shared';
+import { instantiatePrefab, type WorldDefinition } from '@ubichill/shared';
 import { useCallback } from 'react';
 import type { EditorPackage } from '@/lib/mods/packages';
 import type { PrefabDragRef } from '../lib/dnd';
-import { type EntityPath, getEntityAt, insertEntity, nextRootZ } from '../lib/entityTree';
-import { centerOf, contentBounds, placementFor } from '../lib/prefabPlacement';
+import { type EntityPath, getEntityAt, nextRootZ } from '../lib/entityTree';
+import { centerOf, contentBounds, definitionWithPlaced, placementFor } from '../lib/prefabPlacement';
 
 const DEFAULT_WORLD_SIZE = { width: 2000, height: 1500 };
 
@@ -53,12 +53,7 @@ export function usePrefabPlacement({
                     // ルートは一番上に重ねる（先に置いた背景の下に隠れないように）
                     z: parent ? 1 : nextRootZ(entities),
                 });
-                setDefinition(
-                    WorldDefinitionSchema.parse({
-                        ...definition,
-                        spec: { ...definition.spec, initialEntities: insertEntity(entities, where.parent, placed) },
-                    }),
-                );
+                setDefinition(definitionWithPlaced(definition, where.parent, placed));
                 selectEntity(where.parent && parent ? [...where.parent, parent.children.length] : [entities.length]);
             } catch (e) {
                 onError(e instanceof Error ? e.message : '置けませんでした');

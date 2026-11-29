@@ -205,7 +205,7 @@ spec:
   thumbnail: asset:thumbnail.png
   assets:                                   # パス → ハッシュ（SRI。ubichill install が書く）
     hill.svg: sha256-ew26f74S/CLEsP1/vZm56Jp/ILxzzdaKsQ8tC7L8YFM=
-    thumbnail.png: sha256-GROBGpLgiWomJGzpn0oegnLBopaTsdKmi1M7sQM64kY=
+    thumbnail.png: sha256-hjn542FtmqjccotltwokQhXMWxGabXvToTuYJnQFpBg=
   initialEntities:
     - id: hill
       transform: { x: 0, y: 1080, w: 2000, h: 520 }
@@ -215,10 +215,10 @@ spec:
 ```
 
 - 参照（`asset:<パス>`）を書ける場所: `thumbnail`・`environment.backgroundImage`・`environment.backgroundVideo`・`core:image` の `src`。mod の data には書けない（mod の約束は mod が決める）。
-- 読む側は、読んだワールドの URL から素材の URL を決める: `https://a.example/worlds/default.yaml` なら `https://a.example/worlds/default.assets/hill.svg`。作者は別の場所を指せない。同じ定義でも、配るサーバーごとに自分の素材を使う（本体の Home はどのサーバーでも自分の `default.assets/` を使う）。読む側は中身のハッシュから作った `?v=<16 文字>` を付けて読む（中身が変われば URL が変わり、CDN やブラウザの cache に古い絵が残らない）。置く側は `?v=` を読まずにファイルを返せばよい。
+- 読む側は、読んだワールドの URL から素材の URL を決める: `https://a.example/worlds/default.yaml` なら `https://a.example/worlds/default.assets/hill.svg`。作者は別の場所を指せない。同じ定義でも、配るサーバーごとに自分の素材を使う（本体の Home はどのサーバーでも自分の `default.assets/` を使う）。GitHub の blob の URL は、YAML を読む raw の URL（`raw.githubusercontent.com`）の隣にする。読む側は中身のハッシュから作った `?v=<16 文字>`（SHA-256 の base64url の頭 16 文字）を付けて読む（中身が変われば URL が変わり、CDN やブラウザの cache に古い絵が残らない）。置く側は `?v=` を読まずにファイルを返せばよい（本体は `?v=` が今の中身の印でなければ 404 にする）。
 - パス: `<名前>.assets/` の中の相対パス（区切りは `/`）。`.`・`..`・空の区切り、`\`・`?`・`#`・`:`・`%`・空白は書けない。拡張子は小文字で、画像は `svg`・`webp`・`png`・`jpg`・`gif`・`avif`、動画は `mp4`・`webm`。背景の動画には動画、ほかの場所には画像だけ。
 - ハッシュは定義の中にあるので、作者の署名が素材の中身まで守る。参照した素材が `spec.assets` に無い定義は不正。
-- 書くのは手でなくてよい: 参照を書いて `ubichill install <world.yaml>` を実行すると、`<名前>.assets/` のファイルからハッシュを計算して `spec.assets` と `apiVersion` を書く。CI の `install --check` は、書いた値とファイルが食い違うと落ちる。`ubichill publish --out=<dir>` は素材も書き出す。
+- 書くのは手でなくてよい: 参照を書いて `ubichill install <world.yaml>` を実行すると、`<名前>.assets/` のファイルからハッシュを計算して `spec.assets` と `apiVersion` を書く。CI の `install --check` は、書いた値とファイルが食い違うと落ちる。本体のリポジトリのワールドは `--require-asset-files` で、ドライブのファイル名の素材もファイルを求める。`ubichill publish --out=<dir>` は素材も書き出す。
 - 本体（このサーバー）に置くワールドの素材は、ドライブの素材だけ（パスは `<hash>.<webp|mp4|webm>`）。エディタの欄で上げた・選んだ素材がこの形で入る。`ubichill publish`（本体へ）は、ドライブの形でない素材を含むワールドを断る（`--out` で外部ホストに置く）。
 - エディタでほかのワールドをコピーすると、含めた素材は元のワールドの隣の URL にする（このサーバーには中身が無いため）。
 - 本体が配る場所: `GET /api/v1/authors/:handle/worlds/:name.assets/<パス>`。リポジトリのワールドはファイルをハッシュで確かめてから配り、DB のワールドはドライブ（`/api/v1/assets/<hash>.<拡張子>`）へ回す。SVG は、スクリプトを動かさない指定（CSP の sandbox）を付けて配る。
@@ -228,7 +228,7 @@ spec:
 エディタの画像・動画の欄の「アップロード」で、素材をこのサーバーに置ける（`POST /api/v1/assets`）。上げた素材は「ドライブから選ぶ」でほかのワールドでも使い回せる（設定の「ストレージ」と同じもの）。どちらもワールドに含める参照（`asset:<hash>.<拡張子>`）として入る。URL を直接入れてもよい。
 
 - 画像: サーバーが作り直して配る（向きを直し・位置情報などのメタデータを消し・長い辺を 2048px に縮めた WebP）。送れるのは 10 MB までの JPEG・PNG・WebP・GIF・AVIF。GIF・動く WebP はコマを保った動く WebP にする（コマ 300 まで、全部のコマを合わせた画素数にも上限）。
-- 動画: MP4・WebM を変換せずに置く（1 本 50 MB まで。形式は中身で確かめる）。位置情報・作成日時などのメタデータは、同じ大きさの空き箱で上書きして消す。範囲を分けた読み込み（Range）に答える。MOV・MKV と、字幕・位置情報などのトラック（映像・音声でないもの）を消せない形の動画は受け付けない。
+- 動画: MP4・WebM を変換せずに置く（1 本 50 MB まで。形式は中身で確かめる）。位置情報・作成日時などのメタデータは、同じ大きさの空き箱で上書きして消す。範囲を分けた読み込み（Range）に答える。MOV・MKV と、字幕・位置情報などのトラック（映像・音声でないもの）や断片（断片にした MP4 の `moof`）の中の記録を消せない形の動画は受け付けない。
   - 変換しないので、映像の符号の中に入った情報（カメラが H.264・HEVC の SEI に書く撮影の設定など）は残る。気になるなら、書き出し直してから上げる。
 - URL は中身のハッシュ + 拡張子（`/api/v1/assets/<hash>.webp`・`.mp4`・`.webm`）。同じ URL の中身は変わらない。だれでも読める（ほかのサーバーで開いたワールドからも）。
 - 1 人が置ける合計はサーバーの管理者が決める（既定 200 MB。画像と動画で分けない）。設定の「ストレージ」で確かめて消せる。消すと、その素材を使うこのサーバーのワールドは、ほかの人のもの（複製したワールドなど）でも出なくなる（一覧の「使用中」は自分のワールドだけを見る）。

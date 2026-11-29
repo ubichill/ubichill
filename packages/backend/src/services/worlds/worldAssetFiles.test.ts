@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
     createWorldAssetFiles,
     declaredAssetIntegrity,
+    matchesAssetVersion,
+    RETAINED_ASSETS_CACHE_MAX,
+    RETAINED_ASSETS_TTL_MS,
     WORLD_ASSET_DIGEST_CACHE_MAX,
     type WorldAssetFileStat,
     type WorldAssetHost,
@@ -20,15 +23,17 @@ const repositoryHost = (assets: Record<string, string>): WorldAssetHost => ({
     definition: { metadata: { name: 'home' }, spec: { assets } },
     assetsDir: '/srv/worlds/home.assets',
 });
-const hostedHost = (assets: Record<string, string>): WorldAssetHost => ({
+const hostedHost = (assets: Record<string, string>, worldId = 'w1'): WorldAssetHost => ({
     kind: 'hosted',
-    worldId: 'w1',
+    worldId,
     definition: { spec: { assets } },
 });
 
 /** ファイルは `ROOT からのパス → { 中身のハッシュ, 大きさ, 更新時刻 }`。digest を呼んだ回数を数える */
 function setup(options: {
     host?: WorldAssetHost;
+    /** 名前ごとのワールド（host より優先） */
+    hosts?: Record<string, WorldAssetHost>;
     files?: Record<string, { integrity: string } & WorldAssetFileStat>;
     retained?: unknown[];
 }) {
@@ -39,14 +44,18 @@ function setup(options: {
         retained: 0,
         reports: [] as string[],
         failDigest: false,
+        failRetained: false,
+        now: 0,
     };
     const assetFiles = createWorldAssetFiles({
         locate: async (handle, name) => {
             state.located.push(`${handle}/${name}`);
-            return handle === 'alice' && name === 'home' ? options.host : undefined;
+            if (handle !== 'alice') return undefined;
+            return options.hosts ? options.hosts[name] : name === 'home' ? options.host : undefined;
         },
         retainedDefinitions: async () => {
             state.retained += 1;
+            if (state.failRetained) throw new Error('DB に届きません');
             return options.retained ?? [];
         },
         stat: async (filePath) => {
@@ -60,6 +69,7 @@ function setup(options: {
             return file.integrity;
         },
         report: (message) => state.reports.push(message),
+        now: () => state.now,
     });
     return { assetFiles, files, state };
 }
@@ -233,6 +243,7 @@ describe('DB のワールドの素材（ドライブ）', () => {
         expect(await assetFiles.find('alice', 'home', drivePath)).toEqual({
             kind: 'drive',
             location: `/api/v1/assets/${DRIVE_HASH}.webp`,
+            integrity: DRIVE_SRI,
         });
         expect(state.retained).toBe(0);
     });
@@ -242,6 +253,7 @@ describe('DB のワールドの素材（ドライブ）', () => {
         expect(await assetFiles.find('alice', 'home', `${DRIVE_HASH}.mp4`)).toEqual({
             kind: 'drive',
             location: `/api/v1/assets/${DRIVE_HASH}.mp4`,
+            integrity: DRIVE_SRI,
         });
     });
 
@@ -263,9 +275,81 @@ describe('DB のワールドの素材（ドライブ）', () => {
         expect(await assetFiles.find('alice', 'home', oldPath)).toEqual({
             kind: 'drive',
             location: `/api/v1/assets/${OLD_HASH}.webp`,
+            integrity: `sha256-${OLD_HASH}=`,
         });
         expect(await assetFiles.find('alice', 'home', `${'q'.repeat(43)}.webp`)).toBeUndefined();
+        expect(state.retained).toBe(1);
+    });
+
+    it('どの版にも無いパスを何度要求されても、残っている版の定義は少しの間 1 回しか読まない', async () => {
+        const { assetFiles, state } = setup({
+            host: hostedHost({ [drivePath]: DRIVE_SRI }),
+            retained: [{ spec: { assets: { [`${OLD_HASH}.webp`]: `sha256-${OLD_HASH}=` } } }],
+        });
+        const random = Array.from({ length: 20 }, (_, i) => `${String(i).padStart(2, '0').repeat(21)}x.webp`);
+        await Promise.all(random.map((p) => assetFiles.find('alice', 'home', p)));
+        expect(await assetFiles.find('alice', 'home', `${OLD_HASH}.webp`)).toMatchObject({ kind: 'drive' });
+        expect(state.retained).toBe(1);
+        // 時間が過ぎたら読み直す（消した版の素材はもう回さない）
+        state.now = RETAINED_ASSETS_TTL_MS;
+        await assetFiles.find('alice', 'home', random[0] as string);
         expect(state.retained).toBe(2);
+    });
+
+    it('読めなかった版の定義は覚えず、次の要求で読み直す', async () => {
+        const { assetFiles, state } = setup({ host: hostedHost({}) });
+        state.failRetained = true;
+        await expect(assetFiles.find('alice', 'home', `${OLD_HASH}.webp`)).rejects.toThrow('DB に届きません');
+        state.failRetained = false;
+        expect(await assetFiles.find('alice', 'home', `${OLD_HASH}.webp`)).toBeUndefined();
+        expect(state.retained).toBe(2);
+    });
+
+    it('覚えるワールドの数には上限があり、あふれた古いものは読み直す', async () => {
+        const names = Array.from({ length: RETAINED_ASSETS_CACHE_MAX + 1 }, (_, i) => `w${i}`);
+        const { assetFiles, state } = setup({
+            hosts: Object.fromEntries(names.map((name) => [name, hostedHost({}, name)])),
+        });
+        for (const name of names) await assetFiles.find('alice', name, `${OLD_HASH}.webp`);
+        expect(state.retained).toBe(names.length);
+        await assetFiles.find('alice', names.at(-1) as string, `${OLD_HASH}.webp`);
+        expect(state.retained).toBe(names.length);
+        await assetFiles.find('alice', 'w0', `${OLD_HASH}.webp`);
+        expect(state.retained).toBe(names.length + 1);
+    });
+});
+
+describe('?v=（中身から作った印）', () => {
+    const drivePath = `${DRIVE_HASH}.webp`;
+    const file = (integrity: string) => ({ integrity, size: 10, mtimeMs: 1000 });
+
+    it('リポジトリのワールドは、?v= が今のファイルの中身の印のときだけ配る（無ければ確かめない）', async () => {
+        const { assetFiles } = setup({
+            host: repositoryHost({ 'bg.png': DRIVE_SRI }),
+            files: { 'bg.png': file(DRIVE_SRI) },
+        });
+        const v = DRIVE_HASH.slice(0, 16);
+        expect(await assetFiles.find('alice', 'home', 'bg.png', v)).toMatchObject({ kind: 'file' });
+        expect(await assetFiles.find('alice', 'home', 'bg.png')).toMatchObject({ kind: 'file' });
+        // ローリング更新の途中で、次の版の印の URL が前の版を配る backend に届いた
+        expect(await assetFiles.find('alice', 'home', 'bg.png', 'o'.repeat(16))).toBeUndefined();
+        expect(await assetFiles.find('alice', 'home', 'bg.png', '')).toBeUndefined();
+        expect(await assetFiles.find('alice', 'home', 'bg.png', [v, v])).toBeUndefined();
+    });
+
+    it('DB のワールドも、?v= がファイル名のハッシュの印でなければ回さない', async () => {
+        const { assetFiles } = setup({ host: hostedHost({ [drivePath]: DRIVE_SRI }) });
+        expect(await assetFiles.find('alice', 'home', drivePath, DRIVE_HASH.slice(0, 16))).toMatchObject({
+            kind: 'drive',
+        });
+        expect(await assetFiles.find('alice', 'home', drivePath, 'b'.repeat(16))).toBeUndefined();
+    });
+
+    it('印は読む側（assetUrlOf）と同じ規則で作る', () => {
+        expect(matchesAssetVersion(undefined, DRIVE_SRI)).toBe(true);
+        expect(matchesAssetVersion(DRIVE_HASH.slice(0, 16), DRIVE_SRI)).toBe(true);
+        expect(matchesAssetVersion(DRIVE_HASH, DRIVE_SRI)).toBe(false);
+        expect(matchesAssetVersion({ v: 'x' }, DRIVE_SRI)).toBe(false);
     });
 });
 

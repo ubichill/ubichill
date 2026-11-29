@@ -95,12 +95,12 @@ CI で `build` しか使わないなら `npm install --omit=optional` で外せ�
 ubichill init    mod|world <名前>
 ubichill build   [--mods-dir=<dir>] [--public-mods-dir=<dir>] [--dist-dir=<dir>] [--registry-url=<url>] [--layout=registry]
 ubichill install @<作者>@<サーバー>/<mod>[@<版>] | <作品ページの URL> [--world=<world.yaml>] [--accept-capabilities]
-ubichill install <world.yaml> [--mods-dir=<dir>] [--base-url=<url>] [--out=<path>] [--check] [--accept-capabilities]
-ubichill update  <world.yaml> [<modName>] [--mods-dir=<dir>] [--out=<path>] [--accept-capabilities]
+ubichill install <world.yaml> [--mods-dir=<dir>] [--base-url=<url>] [--out=<path>] [--check] [--require-asset-files] [--accept-capabilities]
+ubichill update  <world.yaml> [<modName>] [--mods-dir=<dir>] [--out=<path>] [--require-asset-files] [--accept-capabilities]
 ubichill search  <名前> [--server=<url>]
 ubichill prefab  add <mod>/<プレハブ> | update <Entity ID> [--apply] | unpack <Entity ID> [--world=<world.yaml>] [--mods-dir=<dir>]
 ubichill verify  [--dist-dir=<dir>] [--require-signatures]
-ubichill verify  <world.yaml>
+ubichill verify  <world.yaml> [--require-asset-files]
 ubichill login   [--server=<url>] [--device] [--name=<表示名>] [--no-browser]
 ubichill logout  [--server=<url>]
 ubichill whoami  [--server=<url>]
@@ -141,6 +141,9 @@ ubichill world build <world.yaml> [--id=<instanceId>] [--max-users=<n>] [--world
   - ワールドに含めた素材: 素材を `<名前>.assets/`（`worlds/x.yaml` なら `worlds/x.assets/`）に置き、`asset:hill.svg` のように参照する。
     `install`（と `update`）が参照している素材のハッシュを `spec.assets` に、使う機能に合った `apiVersion` を YAML に書く
     （ほかの整形とコメントは残す）。ファイルが無ければ失敗し、`--check` は書き直していない YAML を落とす。
+    エディタで上げた素材（パスが `<hash>.webp` などのドライブのファイル名）は手元に無くても名前のハッシュを使うが、
+    `--require-asset-files` を付けるとファイルを求める（`verify` も同じ）。
+    `install @作者/mod`・`prefab` は、参照を書いただけで `spec.assets` がまだのワールドを断るので、先に `ubichill install <world.yaml>` を実行する。
 - **`login` / `publish`**: ワールド・mod を作者アカウントで署名して公開する。
   - `login` はブラウザで承認して、この端末を「公開環境」にする（鍵はこの端末だけにあり、サーバーには公開鍵だけが登録される）。
     ブラウザを開けない環境では `--device` で、表示したコードを別の端末で承認する。認証情報は

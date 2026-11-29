@@ -9,6 +9,7 @@ import { type AssetKind, assetRefPath, CORE_ASSET_FIELDS, isCoreComponentType } 
 import { OVERLAY_BACKDROP } from '../mod/entities';
 import type { InitialEntity, WorldDefinition } from '../schemas/world.schema';
 import { worldAssetFileOf } from './assets';
+import { toRawGitHubUrl } from './fetchUrl';
 
 export const WORLD_API_VERSIONS = ['ubichill.com/v1alpha1', 'ubichill.com/v1alpha2'] as const;
 export type WorldApiVersion = (typeof WORLD_API_VERSIONS)[number];
@@ -30,10 +31,16 @@ export interface AssetRefUse {
     kind: AssetKind;
 }
 
+/**
+ * 値が参照する素材のパス。前後の空白は除いて読む（core:image の src はスキーマが空白を除いてから確かめるので、
+ * ` asset:a.svg` も参照として扱わないと、spec.assets に無いまま検証を通り、URL にもならない）
+ */
+const refPathOf = (value: unknown): string | null => (typeof value === 'string' ? assetRefPath(value.trim()) : null);
+
 /** 定義の中の素材の参照（サムネイル・背景の画像と動画・本体の部品の画像）をすべて集める */
 export function assetRefUses(spec: SpecWithAssets): AssetRefUse[] {
     const use = (value: string | undefined, at: (string | number)[], kind: AssetKind): AssetRefUse[] => {
-        const path = value === undefined ? null : assetRefPath(value);
+        const path = refPathOf(value);
         return path === null ? [] : [{ path, at, kind }];
     };
     const env = spec.environment;
@@ -49,8 +56,7 @@ function entityUses(entity: InitialEntity, at: (string | number)[]): AssetRefUse
     const own = entity.components.flatMap((component, ci) => {
         const fields = isCoreComponentType(component.type) ? CORE_ASSET_FIELDS[component.type] : undefined;
         return Object.entries(fields ?? {}).flatMap(([field, kind]) => {
-            const value = component.data[field];
-            const path = typeof value === 'string' ? assetRefPath(value) : null;
+            const path = refPathOf(component.data[field]);
             return path === null ? [] : [{ path, at: [...at, 'components', ci, 'data', field], kind }];
         });
     });
@@ -60,7 +66,7 @@ function entityUses(entity: InitialEntity, at: (string | number)[]): AssetRefUse
 /** 素材の参照を URL にする。toUrl が null を返したパスは参照のまま残す（エディタで、まだ配られていない素材） */
 export function resolveAssetRefs(def: WorldDefinition, toUrl: (path: string) => string | null): WorldDefinition {
     const resolve = (value: string | undefined): string | undefined => {
-        const path = value === undefined ? null : assetRefPath(value);
+        const path = refPathOf(value);
         return path === null ? value : (toUrl(path) ?? value);
     };
     const env = def.spec.environment;
@@ -93,8 +99,7 @@ export function resolveEntityAssetRefs(
         components: entity.components.map((component) => {
             const fields = isCoreComponentType(component.type) ? CORE_ASSET_FIELDS[component.type] : undefined;
             const resolved = Object.keys(fields ?? {}).flatMap((field) => {
-                const value = component.data[field];
-                const path = typeof value === 'string' ? assetRefPath(value) : null;
+                const path = refPathOf(component.data[field]);
                 const url = path === null ? null : toUrl(path);
                 return url === null ? [] : [[field, url] as const];
             });
@@ -106,24 +111,33 @@ export function resolveEntityAssetRefs(
     }));
 }
 
-/** ワールドの URL から、素材を置く場所（`<名前>.assets/`）。`.yaml`・`.yml` で終わらない URL はそのまま後ろに付ける */
+/**
+ * ワールドの URL から、素材を置く場所（`<名前>.assets/`）。`.yaml`・`.yml` で終わらない URL はそのまま後ろに付ける。
+ * YAML を読むのと同じ URL の隣にする（GitHub の blob の URL は HTML のページなので、raw の URL の隣）。
+ */
 export function assetBaseOf(worldUrl: string): string {
-    const clean = worldUrl.split(/[?#]/, 1)[0] ?? worldUrl;
+    const clean = toRawGitHubUrl(worldUrl.split(/[?#]/, 1)[0] ?? worldUrl);
     return `${clean.replace(/\.ya?ml$/i, '')}.assets/`;
 }
 
 /** 素材の URL に付ける、中身ごとに変わる印の長さ（cache を分けるだけなので短くてよい） */
 const ASSET_VERSION_LENGTH = 16;
 
+/** 素材の URL の `?v=` に入れる、中身ごとに変わる印。sha256 でなければ null（付けない） */
+export function assetVersionOf(integrity: string): string | null {
+    return driveHashOfIntegrity(integrity)?.slice(0, ASSET_VERSION_LENGTH) ?? null;
+}
+
 /**
- * 素材の URL（パスの区切りごとにエンコードする）。ハッシュがあれば中身から作った `?v=` を付ける。
+ * 素材の URL（パスの区切りごとにエンコードする）。ハッシュがあれば中身から作った `?v=`（{@link assetVersionOf}）を付ける。
  * 同じパスの中身が次の版で変わっても URL が変わるので、置き場所や CDN の cache の設定に頼らず古い絵を見せない
- * （Cloudflare は svg・png に、配る側の no-cache を無視して長い cache を付ける）。配る側は `?v=` を読まない。
+ * （Cloudflare は svg・png に、配る側の no-cache を無視して長い cache を付ける）。本体の配る側は `?v=` が今の中身と
+ * 違えば配らない（古い中身を新しい URL で cache させない）。
  */
 export function assetUrlOf(worldUrl: string, path: string, integrity?: string): string {
     const url = `${assetBaseOf(worldUrl)}${path.split('/').map(encodeURIComponent).join('/')}`;
-    const version = integrity === undefined ? null : driveHashOfIntegrity(integrity);
-    return version === null ? url : `${url}?v=${version.slice(0, ASSET_VERSION_LENGTH)}`;
+    const version = integrity === undefined ? null : assetVersionOf(integrity);
+    return version === null ? url : `${url}?v=${version}`;
 }
 
 /** 定義の中の素材の参照を、ワールドの URL の隣の素材の URL にする（部屋で読むとき・別の URL に移すとき） */
@@ -144,6 +158,15 @@ const usesBackdrop = (entity: InitialEntity): boolean =>
 export const worldApiVersionFor = (def: Pick<WorldDefinition, 'spec'>): WorldApiVersion =>
     v1alpha2FeaturesOf(def).length > 0 ? WORLD_API_VERSION_V1ALPHA2 : WORLD_API_VERSION_V1ALPHA1;
 
+/**
+ * initialEntities を置き換え、使う機能に合う版を付け直す（プレハブを置いた・外したとき）。検証の前に通す
+ * （奥の層のプレハブを v1alpha1 のワールドに置くと、版を上げる前の検証で断られる）。
+ */
+export function withInitialEntities(def: WorldDefinition, initialEntities: InitialEntity[]): WorldDefinition {
+    const next = { ...def, spec: { ...def.spec, initialEntities } };
+    return { ...next, apiVersion: worldApiVersionFor(next) };
+}
+
 /** ドライブのハッシュ（SHA-256 の base64url）を素材のハッシュ（SRI）にする */
 export function integrityOfDriveHash(hash: string): string {
     return `sha256-${hash.replace(/-/g, '+').replace(/_/g, '/')}=`;
@@ -159,18 +182,35 @@ export function driveHashOfIntegrity(integrity: string): string | null {
  * このサーバーのドライブの素材を、ワールドに含める（エディタで上げた・選んだ素材）。パスはドライブのファイル名
  * （`<hash>.<webp|mp4|webm>`）で、ハッシュはファイル名から決まる。参照されなくなった素材は外し、版も付け直す。
  * ドライブのファイル名でないパス（手で書いた素材）は、参照されている限りそのまま残す。
+ *
+ * 変えるものが無ければ同じ値を返す（エディタは編集のたびに通し、YAML の違いで未保存かを決める）。今ある素材の並びと
+ * spec の中の `assets` の位置は保ち、新しく参照した素材だけを後ろに足す（読み込んだだけで YAML を変えない）。
  */
 export function withDriveAssets(def: WorldDefinition): WorldDefinition {
     const current = def.spec.assets ?? {};
-    const paths = [...new Set(assetRefUses(def.spec).map((use) => use.path))];
-    const entries = paths.flatMap((path) => {
+    const listed = Object.keys(current);
+    const referenced = new Set(assetRefUses(def.spec).map((use) => use.path));
+    const paths = new Set([...listed.filter((path) => referenced.has(path)), ...referenced]);
+    const entries = [...paths].flatMap((path) => {
         const drive = worldAssetFileOf(path);
         const integrity = drive ? integrityOfDriveHash(drive.hash) : current[path];
         return integrity ? [[path, integrity] as const] : [];
     });
-    const { assets: _assets, ...spec } = def.spec;
-    const next = { ...def, spec: entries.length > 0 ? { ...spec, assets: Object.fromEntries(entries) } : spec };
-    return { ...next, apiVersion: worldApiVersionFor(next) };
+    const sameAssets =
+        entries.length === 0
+            ? def.spec.assets === undefined
+            : entries.length === listed.length &&
+              entries.every(([path, integrity], i) => listed[i] === path && current[path] === integrity);
+    const { assets: _assets, ...rest } = def.spec;
+    // 今ある `assets` の値を差し替えると位置は変わらず、無かったときだけ後ろに付く
+    const spec = sameAssets
+        ? def.spec
+        : entries.length > 0
+          ? { ...def.spec, assets: Object.fromEntries(entries) }
+          : rest;
+    const apiVersion = worldApiVersionFor({ spec });
+    if (spec === def.spec && apiVersion === def.apiVersion) return def;
+    return { ...def, apiVersion, spec };
 }
 
 /**

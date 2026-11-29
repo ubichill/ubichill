@@ -25,24 +25,32 @@ export const config: ComponentConfig = {
             help: 'panel は明るい置き場の板を描く。blend は板を描かず、下に置いた机などの絵をそのまま置き場にする（押せる範囲は同じ）',
         },
     },
+    // 自分の data（見た目）が変わったら知る（エディタで変えたらその場で出す）
+    watchEntityTypes: ['pen:tray'],
     capabilities: ['event:emit', 'scene:read', 'ui:render'],
 };
 
 const THICKNESS_OPTIONS = [2, 4, 8, 12];
 
-// 見た目は置いた人が決める設定なので読むだけ（sync にすると書く権限まで要る）
-const tray = Ubi.state.define({ look: 'panel' });
+// 見た目は置いた人が決める設定なので読むだけ（sync にすると書く権限まで要る）。
+// 読み終えるまでは ''（板を描かない。明るい板が一瞬出てから消えるのを避ける）。書いていなければ panel
+const tray = Ubi.state.define({ look: '' });
+const applyLook = (self: { data?: unknown } | null | undefined) => {
+    const look = (self?.data as { look?: unknown } | undefined)?.look;
+    tray.local.look = typeof look === 'string' ? look : 'panel';
+};
 if (Ubi.componentInstanceId) {
-    void Ubi.entity.get(Ubi.componentInstanceId).then((self) => {
-        const look = (self?.data as { look?: unknown } | undefined)?.look;
-        if (typeof look === 'string') tray.local.look = look;
-    });
+    void Ubi.entity.get(Ubi.componentInstanceId).then(applyLook);
 }
+PenEvents.on('entity:pen:tray', (self) => {
+    if (self && self.id === Ubi.componentInstanceId) applyLook(self);
+});
 
 /** クリックした場所にペンを置くための、トレイ内ローカル座標 (pointerdown で記録)。 */
 let lastPressed: { x: number; y: number; width: number; height: number } | null = null;
 
 export default function TrayView() {
+    if (tray.local.look === '') return <div style={{ position: 'absolute', inset: '0', pointerEvents: 'none' }} />;
     const look = trayLook(tray.local.look);
     return (
         <div style={{ position: 'absolute', inset: '0', pointerEvents: 'none' }}>

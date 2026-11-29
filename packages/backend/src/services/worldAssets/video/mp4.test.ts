@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { applyEdits } from './byteEdits';
-import { ftypBrands, hasImageBrand, MP4_LIMITS, scanMp4 } from './mp4';
+import { applyEdits, type ByteEdit } from './byteEdits';
+import { ftypBrands, hasImageBrand, MP4_LIMITS, scanMp4, zeroOutsideRuns } from './mp4';
 import {
     box,
     concat,
@@ -14,6 +14,8 @@ import {
     sampleMp4,
     trak,
     u32,
+    u32Table,
+    visualSampleEntry,
     XMP_UUID,
 } from './videoFixtures';
 
@@ -50,6 +52,67 @@ function scrubbed(bytes: Uint8Array) {
 const SECRETS = ['+35.6895', 'SecretPhone', 'ISO6709', 'secret-author', 'old-secret', 'SecretCam'];
 const HIDDEN_IN_MDAT = [SAMPLE_MDAT.gps1, SAMPLE_MDAT.gps2, SAMPLE_MDAT.exif];
 const PLAYED_IN_MDAT = [SAMPLE_MDAT.video1, SAMPLE_MDAT.audio, SAMPLE_MDAT.video2];
+
+/** 映像の track の頭（幅・高さ 8）と、標本の表 stbl を持つ trak */
+const videoTrak = (stblBox: Uint8Array) =>
+    box(
+        'trak',
+        box('tkhd', [0, 0, 0, 0], new Array(72).fill(0), u32(8 * 0x10000), u32(8 * 0x10000)),
+        box('mdia', fullBox('hdlr', 0, u32(0), 'vide', new Array(12).fill(0)), box('minf', stblBox)),
+    );
+
+/**
+ * 1 バイトの標本の chunk を chunks 個（1 バイトずつ空けて）並べた映像の track と、空の mdat を emptyMdats 個。
+ * 標本の大きさは固定で、stco だけが大きい（mdat ごとに標本の範囲を全部見ると、mdat × 範囲の時間が掛かる形）
+ */
+function sparseChunks(chunks: number, emptyMdats: number): Uint8Array {
+    const moovOf = (first: number) =>
+        box(
+            'moov',
+            videoTrak(
+                box(
+                    'stbl',
+                    fullBox('stsc', 0, u32(1), u32(1), u32(1), u32(1)),
+                    fullBox('stsz', 0, u32(1), u32(chunks)),
+                    fullBox(
+                        'stco',
+                        0,
+                        u32(chunks),
+                        u32Table(chunks, (n) => first + n * 2),
+                    ),
+                ),
+            ),
+        );
+    const head = ftyp('isom', []);
+    const empty = Uint8Array.from(
+        { length: emptyMdats * 8 },
+        (_, k) => [0, 0, 0, 8, 0x6d, 0x64, 0x61, 0x74][k % 8] ?? 0,
+    );
+    const first = head.length + moovOf(0).length + empty.length + 8;
+    return concat(head, moovOf(first), empty, box('mdat', new Uint8Array(chunks * 2)));
+}
+
+/** 書き換えのうち 0 で埋める範囲を、長さ length の印（埋めるところが true）にする */
+const zeroMask = (edits: readonly ByteEdit[], length: number): boolean[] =>
+    Array.from({ length }, (_, at) =>
+        edits.some((edit) => edit.kind === 'zero' && edit.at <= at && at < edit.at + edit.length),
+    );
+
+/** 決まった種から作る乱数（テストを毎回同じにする） */
+const seeded = (seed: number) => {
+    const state = { value: seed };
+    return (): number => {
+        state.value = (state.value * 1103515245 + 12345) % 2 ** 31;
+        return state.value / 2 ** 31;
+    };
+};
+
+/** 始まりの順で重ならない範囲を count 個（間は minGap 以上、長さは minLength 以上） */
+const spansOf = (random: () => number, count: number, minGap: number, minLength: number) =>
+    Array.from({ length: count }).reduce<Array<{ start: number; end: number }>>((list) => {
+        const start = (list.at(-1)?.end ?? 0) + minGap + Math.floor(random() * 5);
+        return [...list, { start, end: start + minLength + Math.floor(random() * 6) }];
+    }, []);
 
 /** 大きさの知らない箱を count 個並べたもの（ftyp・moov の後ろ） */
 const manyBoxes = (count: number) =>
@@ -280,6 +343,35 @@ describe('scanMp4', () => {
             expect(contains(out, 'mdat')).toBe(true);
         });
 
+        it('空の mdat 9990 個と、間を空けた chunk 19 万 9000 個の細工（約 1.2 MB）は、すぐに読めないとする', () => {
+            const bytes = sparseChunks(199_000, 9_990);
+            const started = performance.now();
+            expect(scan(bytes)).toMatchObject({ ok: false, code: 'undecodable' });
+            expect(performance.now() - started).toBeLessThan(500);
+        });
+
+        it('断片にしていない MP4 の mdat は 64 個まで（ちょうどは間を空けた chunk 19 万 9000 個でもすぐ通し、越えたら読めないとする）', () => {
+            const atLimit = sparseChunks(199_000, MP4_LIMITS.mdats - 1);
+            const started = performance.now();
+            const result = scan(atLimit);
+            expect(performance.now() - started).toBeLessThan(500);
+            expect(result).toMatchObject({ ok: true });
+            // 標本の間の 1 バイトずつは 0 で埋める（範囲の外を消す）
+            if (!result.ok) throw new Error('読めなかった');
+            expect(result.edits.filter((edit) => edit.kind === 'zero').length).toBeGreaterThanOrEqual(199_000);
+            expect(scan(sparseChunks(10, MP4_LIMITS.mdats))).toMatchObject({ ok: false, code: 'undecodable' });
+        });
+
+        it('断片にした MP4 の moof・mdat の組は mdat の上限で数えない（0 で埋めないので）', () => {
+            const fragments = Array.from({ length: 1000 }, () => concat(box('moof', box('mfhd')), box('mdat', 'x')));
+            const bytes = concat(
+                ftyp('iso6', ['iso6', 'dash']),
+                box('moov', mvhd(), trak({ handler: 'vide', width: 4, height: 4 }), box('mvex')),
+                ...fragments,
+            );
+            expect(scan(bytes)).toMatchObject({ ok: true });
+        });
+
         it('とても長い箱でも、引数の数で落ちない', () => {
             expect(() =>
                 scan(concat(ftyp('isom', []), box('moov', box('udta', new Uint8Array(1_000_000))))),
@@ -333,22 +425,111 @@ describe('scanMp4', () => {
         expect(scan(bytes)).toMatchObject({ ok: true, width: 2, height: 2 });
     });
 
-    it('断片にした MP4 は、映像・音声でない track か、meta の iloc（埋め込みの画像の場所）があれば断る。無ければ通す', () => {
-        expect(scan(sampleMp4({ fragmented: true }).bytes)).toMatchObject({ ok: false, code: 'unsupported' });
-        const fragmented = (...extra: Uint8Array[]) =>
+    describe('断片にした MP4（moof と mdat はそのまま残す）', () => {
+        const traf = (...extra: Uint8Array[]) =>
+            box('traf', fullBox('tfhd', 0, u32(1)), fullBox('tfdt', 0, u32(0)), fullBox('trun', 0, u32(0)), ...extra);
+        const fragmented = (options: { inMoov?: Uint8Array[]; inTrak?: Uint8Array[]; moof?: Uint8Array[] } = {}) =>
             concat(
                 ftyp('iso6', ['iso6', 'dash']),
-                box('moov', mvhd(), trak({ handler: 'vide', width: 4, height: 4 }), box('mvex'), ...extra),
-                box('moof', box('mfhd')),
+                box(
+                    'moov',
+                    mvhd(),
+                    trak({ handler: 'vide', width: 4, height: 4, extra: options.inTrak }),
+                    box('mvex'),
+                    ...(options.inMoov ?? []),
+                ),
+                box('moof', box('mfhd'), ...(options.moof ?? [traf()])),
                 box('mdat', 'x'),
             );
-        expect(scan(fragmented())).toMatchObject({ ok: true });
-        expect(scan(fragmented(box('udta', box('meta', box('iloc', 'exif-at')))))).toMatchObject({
-            ok: false,
-            code: 'unsupported',
+        const location = box('meta', box('keys', 'com.apple.quicktime.location.ISO6709'));
+        const itemLocations = box('meta', fullBox('hdlr', 0, u32(0), 'pict'), box('iloc', 'exif-at'));
+
+        it('映像・音声でない track があれば断る', () => {
+            expect(scan(sampleMp4({ fragmented: true }).bytes)).toMatchObject({ ok: false, code: 'unsupported' });
         });
-        // ffmpeg の書くタイトルなど（ilst の中の値）は meta の中にあるので、free にすれば消える
-        expect(scan(fragmented(box('udta', box('meta', box('ilst', 'title')))))).toMatchObject({ ok: true });
+
+        it('メタデータの無いもの（traf に tfhd・tfdt・trun、XMP でない uuid）は通す', () => {
+            expect(scan(fragmented())).toMatchObject({ ok: true });
+            // Smooth Streaming の tfxd のような uuid は再生に使う
+            const tfxd = box('uuid', new Array(16).fill(0x6d), u32(0));
+            expect(scan(fragmented({ moof: [traf(tfxd)] }))).toMatchObject({ ok: true });
+        });
+
+        it.each([
+            ['moov の udta の meta', { inMoov: [box('udta', itemLocations)] }],
+            ['trak の meta', { inTrak: [itemLocations] }],
+            ['trak の udta の meta', { inTrak: [box('udta', itemLocations)] }],
+            ['moov の meco の meta', { inMoov: [box('meco', itemLocations)] }],
+        ])('%s に iloc（mdat の中の埋め込みの画像の場所）があれば断る', (_label, options) => {
+            expect(scan(fragmented(options))).toMatchObject({ ok: false, code: 'unsupported' });
+        });
+
+        it.each([
+            ['moof の udta', [box('udta', box('\u00a9xyz', '+35.6895+139.6917/')), traf()]],
+            ['moof の meta', [location, traf()]],
+            ['traf の udta', [traf(box('udta', box('\u00a9xyz', '+35.6895+139.6917/')))]],
+            ['traf の meta', [traf(location)]],
+            ['traf の XMP の uuid', [traf(box('uuid', XMP_UUID, '<x:xmpmeta>secret-author</x:xmpmeta>'))]],
+        ])('断片の中のメタデータ（%s）は残ってしまうので断る', (_label, moof) => {
+            expect(scan(fragmented({ moof }))).toMatchObject({ ok: false, code: 'unsupported' });
+        });
+
+        it('ffmpeg の書くタイトルなど（ilst の中の値）は moov の meta の中にあるので、free にすれば消えて通す', () => {
+            const { out } = scrubbed(fragmented({ inMoov: [box('udta', box('meta', box('ilst', 'secret-title')))] }));
+            expect(contains(out, 'secret-title')).toBe(false);
+        });
+    });
+
+    describe('映像の標本の記述（VisualSampleEntry）の compressorname', () => {
+        const entry = visualSampleEntry('avc1', {
+            width: 640,
+            height: 360,
+            compressor: 'GoPro AVC encoder',
+            children: [box('avcC', [1, 0x64, 0, 0x1f, 0xff])],
+        });
+        const withEntries = (video: Uint8Array[], audio: Uint8Array[] = []) =>
+            concat(
+                ftyp('isom', []),
+                box(
+                    'moov',
+                    mvhd(),
+                    trak({
+                        handler: 'vide',
+                        width: 640,
+                        height: 360,
+                        table: { chunks: [], runs: [], sizes: [], sampleEntries: video },
+                    }),
+                    trak({ handler: 'soun', table: { chunks: [], runs: [], sizes: [], sampleEntries: audio } }),
+                ),
+                box('mdat'),
+            );
+
+        it('32 バイトを 0 にし、記述のほかのところ（幅・高さ・avcC）は変えない', () => {
+            const bytes = withEntries([entry, entry]);
+            const { out } = scrubbed(bytes);
+            expect(contains(out, 'GoPro')).toBe(false);
+            const entryAt = indexOf(bytes, 'avc1') - 4;
+            const nameAt = entryAt + 8 + 42;
+            expect(bytes[nameAt]).toBe('GoPro AVC encoder'.length);
+            for (const at of [entryAt, entryAt + entry.length]) {
+                expect(out.subarray(at + 50, at + 82).every((b) => b === 0)).toBe(true);
+                expect([...out.subarray(at, at + 50)]).toEqual([...bytes.subarray(at, at + 50)]);
+                expect([...out.subarray(at + 82, at + entry.length)]).toEqual([
+                    ...bytes.subarray(at + 82, at + entry.length),
+                ]);
+            }
+        });
+
+        it('決まった頭より短い記述と、音声の記述には触らない', () => {
+            const short = box('avc1', new Array(69).fill(0x37));
+            // 音声の記述に、映像なら compressorname のところへ文字を置く
+            const audio = box('mp4a', new Array(42).fill(0), 'KeepAudioName', new Array(40).fill(0));
+            const bytes = withEntries([short], [audio]);
+            const { out } = scrubbed(bytes);
+            expect(contains(out, 'KeepAudioName')).toBe(true);
+            const shortAt = indexOf(bytes, 'avc1') - 4;
+            expect([...out.subarray(shortAt, shortAt + short.length)]).toEqual([...short]);
+        });
     });
 
     it('映像の無いもの（音声だけ・幅が 0）は断る', () => {
@@ -389,5 +570,28 @@ describe('ftypBrands・hasImageBrand', () => {
 
     it('fullBox は version を頭に置く（テストの組み立ての確認）', () => {
         expect([...fullBox('test', 1).subarray(8)]).toEqual([1, 0, 0, 0]);
+    });
+});
+
+describe('zeroOutsideRuns', () => {
+    it('mdat の中のうち標本の範囲の外だけを埋める（範囲が mdat をまたぐ・mdat の外にある・空の mdat も、1 バイトずつ数えた答えと同じ）', () => {
+        const random = seeded(7);
+        for (const _ of Array.from({ length: 300 })) {
+            const spans = spansOf(random, 1 + Math.floor(random() * 6), 1, 0);
+            const runs = spansOf(random, Math.floor(random() * 12), 1, 1);
+            const length = Math.max(spans.at(-1)?.end ?? 0, runs.at(-1)?.end ?? 0) + 2;
+            const inside = (list: typeof spans, at: number) => list.some((span) => span.start <= at && at < span.end);
+            const expected = Array.from({ length }, (_, at) => inside(spans, at) && !inside(runs, at));
+            expect(zeroMask(zeroOutsideRuns(spans, runs), length)).toEqual(expected);
+        }
+    });
+
+    it('mdat 1 万個と標本の範囲 20 万個でも、mdat ごとに範囲を全部見ずにすぐ終わる', () => {
+        // 範囲はどれも 1 つ目の mdat の中と、mdat の並びの後ろにある（どの mdat からも全部の範囲を探すと 20 億回）
+        const spans = Array.from({ length: 10_000 }, (_, n) => ({ start: n * 16, end: n * 16 + 8 }));
+        const runs = Array.from({ length: 200_000 }, (_, n) => ({ start: 200_000 + n * 3, end: 200_000 + n * 3 + 2 }));
+        const started = performance.now();
+        expect(zeroOutsideRuns(spans, runs)).toHaveLength(10_000);
+        expect(performance.now() - started).toBeLessThan(500);
     });
 });

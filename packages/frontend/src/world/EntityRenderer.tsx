@@ -109,8 +109,10 @@ export const EntityRenderer: React.FC<EntityRendererProps> = ({ entityId }) => {
         const shown = concealment === 'dim' ? <div className={dimmed}>{part}</div> : part;
         // 部品は自分で位置を決めるので、ワールドと同じ大きさの箱ごとずらす。transform が重なりの文脈を作るので z を箱に移す
         return shift ? (
-            <div className={parallaxBox} style={{ transform: shift, zIndex: entity.transform.z || undefined }}>
-                {shown}
+            <div className={parallaxClip}>
+                <div className={parallaxBox} style={{ transform: shift, zIndex: entity.transform.z || undefined }}>
+                    {shown}
+                </div>
             </div>
         ) : (
             shown
@@ -125,6 +127,11 @@ export const EntityRenderer: React.FC<EntityRendererProps> = ({ entityId }) => {
 
 const dimmed = css({ opacity: 0.35 });
 const parallaxBox = css({ position: 'absolute', inset: 0, pointerEvents: 'none' });
+/**
+ * 視差でずらした箱を、ワールドの大きさで切る（ずらさない箱）。切らないと、ずらした分がスクロールできる範囲に数えられ、
+ * スクロールするほど範囲が伸びる（視差 0 なら際限なく）。clip は重なりの文脈を作らないので、中の z はワールドの中で効く。
+ */
+const parallaxClip = css({ position: 'absolute', inset: 0, overflow: 'clip', pointerEvents: 'none' });
 
 /**
  * Inner コンポーネント: エンティティが存在することが確定してから
@@ -294,7 +301,7 @@ const EntityRendererInner: React.FC<EntityRendererProps & { concealment: Conceal
                 transformOrigin: '0 0',
             };
 
-    return (
+    const box = (
         // 見えない間も Worker は動かし続ける（隠すだけ。visibility: hidden の中は押せない）
         <div ref={divRef} style={concealment === 'hide' ? { ...wrapperStyle, visibility: 'hidden' } : wrapperStyle}>
             {/* key に component 型を含める: エディタの entityId は位置ベース (`edit-0-0-c0`) で、
@@ -305,4 +312,7 @@ const EntityRendererInner: React.FC<EntityRendererProps & { concealment: Conceal
             <WorkerModHost key={mod.id} entityId={entityId} entity={entity} definition={mod} />
         </div>
     );
+    // 視差でずらすワールドの Entity は、ずらした分でスクロールの範囲を伸ばさないようにワールドの大きさで切る
+    const parallaxed = shift !== null && !isCanvas && overlayMode === null;
+    return parallaxed ? <div className={parallaxClip}>{box}</div> : box;
 };

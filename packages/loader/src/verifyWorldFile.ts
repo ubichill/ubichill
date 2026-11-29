@@ -8,7 +8,13 @@ import { existsSync, readFileSync } from 'node:fs';
 import { verifyWorldSignature, WorldDefinitionSchema, type WorldDocument, worldAssetFileOf } from '@ubichill/shared';
 import type { Logger } from '@ubichill/terminal';
 import yaml from 'yaml';
-import { assetFileReader, checkAssetFiles, worldAssetPathOf } from './worldAssets.ts';
+import {
+    assetFileReader,
+    checkAssetFiles,
+    type WorldAssetsOptions,
+    worldAssetPathOf,
+    worldAssetsOptionsOf,
+} from './worldAssets.ts';
 import { webWorldCrypto } from './worldCrypto.ts';
 
 const sigPathFor = (worldPath: string): string => worldPath.replace(/\.ya?ml$/i, '.sig.json');
@@ -22,9 +28,10 @@ function readWorldDocument(worldPath: string): WorldDocument {
 }
 
 /**
- * 使い方: `<world.yaml>`。兄弟の `.sig.json` が `<world>.yaml` と `.lock.json` の今の内容に対して有効かを調べる（CI 用）。
- * 無効・署名なし・作者アカウントなし・素材のファイルがハッシュと合わないなら `process.exitCode = 1`
- * （作者の付かない署名は公開されないため不合格にする）。
+ * 使い方: `<world.yaml> [--require-asset-files]`。兄弟の `.sig.json` が `<world>.yaml` と `.lock.json` の今の内容に対して
+ * 有効かを調べる（CI 用）。無効・署名なし・作者アカウントなし・素材のファイルがハッシュと合わないなら `process.exitCode = 1`
+ * （作者の付かない署名は公開されないため不合格にする）。`--require-asset-files` なら、ドライブのファイル名の素材も
+ * 手元のファイルを要る（本体のリポジトリのワールド）。
  */
 export async function runVerifyWorld(argv: string[], log: Logger): Promise<void> {
     const worldPath = argv.find((a) => !a.startsWith('--'));
@@ -47,7 +54,7 @@ export async function runVerifyWorld(argv: string[], log: Logger): Promise<void>
         process.exitCode = 1;
         return;
     }
-    const assetProblems = worldAssetProblems(worldPath, doc.definition);
+    const assetProblems = worldAssetProblems(worldPath, doc.definition, worldAssetsOptionsOf(argv));
     if (assetProblems.length > 0) {
         log.error(
             `素材のファイルが spec.assets と合いません（署名は有効です）\n${assetProblems.map((line) => `  ${line}`).join('\n')}\n` +
@@ -59,12 +66,12 @@ export async function runVerifyWorld(argv: string[], log: Logger): Promise<void>
     log.success(`${sigPath} は有効です`, `作者 @${author}  ${verdict.worldId}`);
 }
 
-/** 隣の素材のファイルとハッシュの食い違い。手元に無いドライブの素材（中身は本体にある）は確かめない */
-function worldAssetProblems(worldPath: string, definition: unknown): string[] {
+/** 隣の素材のファイルとハッシュの食い違い。手元に無いドライブの素材（中身は本体にある）は、requireFiles でなければ確かめない */
+function worldAssetProblems(worldPath: string, definition: unknown, options: WorldAssetsOptions): string[] {
     const parsed = WorldDefinitionSchema.safeParse(definition);
     const assets = parsed.success ? (parsed.data.spec.assets ?? {}) : {};
     const { missing, changed } = checkAssetFiles(assets, assetFileReader(worldPath));
-    const lost = missing.filter((path) => !worldAssetFileOf(path));
+    const lost = options.requireFiles ? missing : missing.filter((path) => !worldAssetFileOf(path));
     const files = (paths: readonly string[]) => paths.map((path) => worldAssetPathOf(worldPath, path)).join(', ');
     return [
         ...(lost.length > 0 ? [`ファイルが無い: ${files(lost)}`] : []),

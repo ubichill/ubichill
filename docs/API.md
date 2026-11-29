@@ -346,12 +346,13 @@ surface.onFrame((frame) => {
 
 | Host が決めること | 中身 |
 | --- | --- |
-| 大きさ | 箱の大きさ × devicePixelRatio。比は 2 まで、画素数は 4K 相当（3840×2160）まで、1 辺は 8192 まで。変わると SDK が `canvas.width/height` を合わせてから `onFrame` を呼ぶ（WebGL は `gl.viewport` を `frame.width/height` に合わせる）。mod が `canvas.width/height` を書き換えてもよい（半分の解像度で描くなど）が、画素数と 1 辺の上限を超える値は Worker の封鎖が上限に抑える |
+| 大きさ | 箱の大きさ × devicePixelRatio。比は 2 まで、画素数は 4K 相当（3840×2160）まで、1 辺は 8192 まで。変わると SDK が `canvas.width/height` を合わせてから `onFrame` を呼ぶ（WebGL は `gl.viewport` を `frame.width/height` に合わせる）。mod が `canvas.width/height` を書き換えてもよい（半分の解像度で描くなど）が、画素数と 1 辺の上限を超える値は Worker の封鎖が上限に抑える（WebGL の `drawingBufferStorage` も同じ。mod が自分で作った OffscreenCanvas には上限をかけない） |
 | 止める合図 | タブが裏・面が画面の外なら `paused`（呼ばない）。「動きを減らす」（既定は OS の `prefers-reduced-motion`）なら `still`（大きさが変わったときと `requestFrame()` のときだけ 1 枚描く）。それ以外は `running`（毎フレーム） |
 | カーソル | Host の入力（ビューポートの座標）を、画面上の面の位置で面の座標に直す。面はポインタを受けないので、ワールドの後ろに置いても読める。回転した箱は考えない |
 
 - 毎フレームの描画は Worker の中で回す（`requestAnimationFrame`。Worker に無い環境では Host の tick で回す）。Host には何も送らない。
-- 古い Host（プロトコル v7 以前）・OffscreenCanvas の無いブラウザでは `open()` が `UNSUPPORTED_FEATURE` で失敗する（`Ubi.runtime.supports('surface')` で先に確かめられる）。
+- 古い Host（プロトコル v7 以前）には `Ubi.surface` 自体が無い。古い Host でも動かしたい mod は `Ubi.runtime?.supports('surface')` で確かめてから使う。
+- OffscreenCanvas を移せないブラウザでは `open()` が `UNSUPPORTED_FEATURE`、権限が無ければ `CAPABILITY_*` で失敗する（何度呼んでも同じ）。置く場所がまだ無い・タイムアウトなど一時的な失敗のあとは、もう一度呼べば開ける。
 - WebGL から GPU の名前を読む拡張（`WEBGL_debug_renderer_info`・`WEBGL_debug_shaders`）は無いことになっていて、`RENDERER` などは一般的な値を返す（[MOD_RUNTIME.md](./MOD_RUNTIME.md)）。
 
 ---

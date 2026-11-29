@@ -11,7 +11,8 @@ import { WorldAssetField } from '../WorldAssetField';
 import { ColorInput, NumberInput, Section } from './primitives';
 import { inputStyle } from './shared';
 
-const DEFAULT_ENVIRONMENT: WorldEnvironment = {
+/** 環境を書いていないワールドの値（欄に出す値と、足すときの土台） */
+export const DEFAULT_ENVIRONMENT: WorldEnvironment = {
     backgroundColor: '#F0F8FF',
     worldSize: { width: 2000, height: 1500 },
 };
@@ -23,14 +24,18 @@ const MIN_WORLD_EDGE = 100;
  */
 export function EnvironmentInspector({
     environment,
-    onChange,
+    onPatch,
 }: {
     environment: WorldEnvironment | undefined;
-    onChange: (next: WorldEnvironment) => void;
+    /**
+     * 変えた項目だけを渡す（受け取る側が今の値に重ねる）。上げ終わるのを待つ欄（動画のアップロード）が、
+     * 待っている間に変えたほかの項目を、上げ始めたときの値で上書きしないようにする。
+     */
+    onPatch: (patch: Partial<WorldEnvironment>) => void;
 }) {
     const env = environment ?? DEFAULT_ENVIRONMENT;
     const size = env.worldSize ?? DEFAULT_ENVIRONMENT.worldSize;
-    const update = (patch: Partial<WorldEnvironment>) => onChange({ ...env, ...patch });
+    const update = onPatch;
     return (
         <div className={panel}>
             <div className={title}>環境</div>

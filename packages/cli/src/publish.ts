@@ -28,6 +28,7 @@ import {
 import type { Logger } from '@ubichill/terminal';
 import type { Credential } from './credentials.ts';
 import { normalizePublicUrl, registerExternalWorks } from './registerWorks.ts';
+import { formatWorldIssues, installFixes } from './worldFile.ts';
 
 export interface PublishFs {
     readText: (path: string) => string | undefined;
@@ -77,9 +78,8 @@ export function unpublishableReason(doc: WorldDocument): string | null {
     // 読む側は検証に通らない定義を断るので、署名する前に止める（spec.assets に無い素材の参照・版の誤りを含む）
     const parsed = WorldDefinitionSchema.safeParse(doc.definition);
     if (!parsed.success) {
-        const issues = parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`);
-        const assets = issues.some((issue) => issue.includes('spec.assets') || issue.startsWith('apiVersion'));
-        return `ワールドの定義が正しくありません: ${issues.join(' / ')}${assets ? '（ubichill install で spec.assets と apiVersion を書き直せます）' : ''}`;
+        const { issues } = parsed.error;
+        return `ワールドの定義が正しくありません: ${formatWorldIssues(issues)}${installFixes(issues) ? '（ubichill install で spec.assets と apiVersion を書き直せます）' : ''}`;
     }
     const unpinned = unpinnedModsOf(doc);
     if (unpinned === null) return 'lock を解釈できないため mod の固定を確認できません';

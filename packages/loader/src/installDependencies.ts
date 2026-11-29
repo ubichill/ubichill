@@ -37,7 +37,13 @@ import {
     createHttpLockEntryGetter,
     type LockEntryGetter,
 } from './buildWorldLock.ts';
-import { describeAssetDrift, describeMissingAssets, readWorldAssets, withWorldAssets } from './worldAssets.ts';
+import {
+    describeAssetDrift,
+    describeMissingAssets,
+    readWorldAssets,
+    withWorldAssets,
+    worldAssetsOptionsOf,
+} from './worldAssets.ts';
 import { writeWorldFiles } from './worldFiles.ts';
 import { pinWorldYaml, writeWorldAssetsYaml } from './worldPins.ts';
 
@@ -76,7 +82,8 @@ function createFsLockEntryGetter(modsDir: string): LockEntryGetter {
  * `dependencies[].source.url` が優先されるため、この暗黙値は参照されない。
  *
  * ワールドに含めた素材（`asset:<パス>`）は YAML の隣の `<名前>.assets/` から読んでハッシュを計算し、spec.assets と
- * apiVersion に書く（参照している分だけ。ファイルが無ければ失敗）。
+ * apiVersion に書く（参照している分だけ。ファイルが無ければ失敗）。`--require-asset-files` なら、ドライブのファイル名の素材も
+ * 手元のファイルを要る（本体のリポジトリのワールド）。
  *
  * `--check`: ファイルを書き換えず、現在の mod ビルドから再計算したロックと既存ファイルを
  * 比較するだけ（CI 用の drift 検出）。素材のハッシュ・apiVersion も今のファイルと比べる。不一致 or ファイル不在なら
@@ -97,7 +104,7 @@ export async function runInstall(
     const worldText = readFileSync(worldPath, 'utf-8');
     const raw: unknown = yaml.parse(worldText);
     // スキーマは spec.assets に無い参照を断るので、素材を入れてから検証する
-    const assets = readWorldAssets(worldPath, raw);
+    const assets = readWorldAssets(worldPath, raw, worldAssetsOptionsOf(argv));
     if (assets.missing.length > 0) {
         log.error(describeMissingAssets(worldPath, assets.missing));
         process.exitCode = 1;

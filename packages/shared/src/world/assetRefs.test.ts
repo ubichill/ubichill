@@ -4,12 +4,14 @@ import {
     assetBaseOf,
     assetRefUses,
     assetUrlOf,
+    assetVersionOf,
     driveHashOfIntegrity,
     hostedAssetProblems,
     integrityOfDriveHash,
     WORLD_API_VERSION_V1ALPHA1,
     WORLD_API_VERSION_V1ALPHA2,
     withDriveAssets,
+    withInitialEntities,
     worldApiVersionFor,
 } from './assetRefs';
 import { definitionToResolved } from './resolve';
@@ -93,6 +95,16 @@ describe('定義の検証', () => {
         const result = parse({}, 'ubichill.com/v1alpha3');
         expect(result.error?.issues[0]?.message).toContain('知らない形式の版');
     });
+
+    it('前後に空白のある参照も参照として確かめる（core:image の src は空白を除いてから確かめる）', () => {
+        const spaced = parse({ initialEntities: [image('a', ' asset:hill.svg ')] });
+        expect(spaced.success).toBe(false);
+        expect(spaced.error?.issues[0]?.message).toContain('spec.assets にありません');
+        expect(parse({ thumbnail: ' asset:hill.svg' }).success).toBe(false);
+        expect(
+            parse({ assets: { 'hill.svg': INTEGRITY }, initialEntities: [image('a', ' asset:hill.svg')] }).success,
+        ).toBe(true);
+    });
 });
 
 describe('worldApiVersionFor', () => {
@@ -104,6 +116,27 @@ describe('worldApiVersionFor', () => {
     });
 });
 
+describe('withInitialEntities', () => {
+    const backdrop = {
+        id: 'sky',
+        transform: { x: 0, y: 0, z: 0, scale: 1, rotation: 0 },
+        components: [{ type: 'sky:starry', data: {}, overlay: 'backdrop' as const }],
+        tags: [],
+        children: [],
+    };
+
+    it('奥の層の Entity を v1alpha1 のワールドに置くと v1alpha2 にし、検証に通る。外すと戻す', () => {
+        const plain = WorldDefinitionSchema.parse(raw({}, WORLD_API_VERSION_V1ALPHA1));
+        const placed = withInitialEntities(plain, [backdrop]);
+        expect(placed.apiVersion).toBe(V2);
+        expect(WorldDefinitionSchema.safeParse(placed).success).toBe(true);
+        expect(WorldDefinitionSchema.safeParse({ ...placed, apiVersion: WORLD_API_VERSION_V1ALPHA1 }).success).toBe(
+            false,
+        );
+        expect(withInitialEntities(placed, []).apiVersion).toBe(WORLD_API_VERSION_V1ALPHA1);
+    });
+});
+
 describe('素材の URL', () => {
     it('ワールドの YAML の隣の <名前>.assets/ に置く', () => {
         expect(assetBaseOf('https://a.example/api/v1/authors/ubichill/worlds/default.yaml')).toBe(
@@ -111,6 +144,19 @@ describe('素材の URL', () => {
         );
         expect(assetBaseOf('https://user.github.io/w/world.yml?x=1#y')).toBe('https://user.github.io/w/world.assets/');
         expect(assetBaseOf('https://a.example/w/room')).toBe('https://a.example/w/room.assets/');
+    });
+
+    it('GitHub の blob の URL（HTML のページ）は、YAML を読むのと同じ raw の URL の隣にする', () => {
+        expect(assetBaseOf('https://github.com/o/r/blob/main/worlds/home.yaml')).toBe(
+            'https://raw.githubusercontent.com/o/r/main/worlds/home.assets/',
+        );
+        const world = raw({ thumbnail: 'asset:thumbnail.png', assets: { 'thumbnail.png': INTEGRITY } });
+        const blob = 'https://github.com/o/r/blob/main/worlds/home.yaml';
+        const resolved = definitionToResolved(world, blob, { kind: WorldSourceKind.GitHub, url: blob });
+        expect(resolved.url).toBe(blob);
+        expect(resolved.thumbnail).toBe(
+            'https://raw.githubusercontent.com/o/r/main/worlds/home.assets/thumbnail.png?v=47DEQpj8HBSa-_TI',
+        );
     });
 
     it('パスの区切りごとにエンコードする（日本語の名前も読める URL にする）', () => {
@@ -157,6 +203,22 @@ describe('素材の URL', () => {
         expect(assetUrlOf('https://a.example/w.yaml', 'hill.svg')).toBe('https://a.example/w.assets/hill.svg');
         expect(assetUrlOf('https://a.example/w.yaml', 'hill.svg', 'sha384-x')).toBe(
             'https://a.example/w.assets/hill.svg',
+        );
+        expect(assetVersionOf(INTEGRITY)).toBe('47DEQpj8HBSa-_TI');
+        expect(assetVersionOf('sha384-x')).toBeNull();
+    });
+
+    it('前後に空白のある参照も、読んだ URL の隣の素材にする', () => {
+        const world = raw({
+            thumbnail: ' asset:hill.svg',
+            assets: { 'hill.svg': INTEGRITY },
+            initialEntities: [image('a', 'asset:hill.svg ')],
+        });
+        const url = 'https://a.example/w.yaml';
+        const resolved = definitionToResolved(world, url, { kind: WorldSourceKind.Url, url });
+        expect(resolved.thumbnail).toBe('https://a.example/w.assets/hill.svg?v=47DEQpj8HBSa-_TI');
+        expect(resolved.initialEntities[0]?.components[0]?.data.src).toBe(
+            'https://a.example/w.assets/hill.svg?v=47DEQpj8HBSa-_TI',
         );
     });
 
@@ -208,6 +270,62 @@ describe('withDriveAssets', () => {
             raw({ assets: { 'hill.svg': INTEGRITY }, initialEntities: [image('a', 'asset:hill.svg')] }),
         );
         expect(withDriveAssets(def).spec.assets).toEqual({ 'hill.svg': INTEGRITY });
+    });
+
+    it('変えるものが無ければ同じ値を返す（読み込んだだけで未保存にしない）', () => {
+        // 素材が spec の途中にあり、参照の順（thumbnail が先）と違う並びで書かれたワールド（CLI はパスの順に書く）
+        const loaded = WorldDefinitionSchema.parse({
+            apiVersion: V2,
+            kind: 'World',
+            metadata: { name: 'home', version: '1.0.0' },
+            spec: {
+                displayName: 'Home',
+                assets: { [drivePath]: integrityOfDriveHash(HASH), 'thumb.png': INTEGRITY },
+                thumbnail: 'asset:thumb.png',
+                initialEntities: [image('a', `asset:${drivePath}`)],
+            },
+        });
+        const once = withDriveAssets(loaded);
+        expect(once).toBe(loaded);
+        expect(withDriveAssets(once)).toBe(once);
+        const plain = WorldDefinitionSchema.parse(raw({}, WORLD_API_VERSION_V1ALPHA1));
+        expect(withDriveAssets(plain)).toBe(plain);
+    });
+
+    it('変えるときも spec の中の assets の位置と今の並びを保ち、新しい素材だけ後ろに足す', () => {
+        const other = `${'Z'.repeat(43)}.webp`;
+        const parsed = WorldDefinitionSchema.parse({
+            apiVersion: V2,
+            kind: 'World',
+            metadata: { name: 'home', version: '1.0.0' },
+            spec: {
+                displayName: 'Home',
+                assets: { 'thumb.png': INTEGRITY, [other]: integrityOfDriveHash('Z'.repeat(43)) },
+                thumbnail: 'asset:thumb.png',
+                initialEntities: [image('b', `asset:${other}`), image('a', 'asset:thumb.png')],
+            },
+        });
+        // エディタで素材を差し替えた直後（新しい素材はまだ spec.assets に無く、外した素材が残っている）
+        const def = { ...parsed, spec: { ...parsed.spec, assets: { 'thumb.png': INTEGRITY, 'gone.png': INTEGRITY } } };
+        const next = withDriveAssets(def);
+        expect(Object.keys(next.spec)).toEqual(Object.keys(def.spec));
+        expect(Object.keys(next.spec.assets ?? {})).toEqual(['thumb.png', other]);
+        // もう一度通しても書き出しは変わらない
+        expect(JSON.stringify(withDriveAssets(next))).toBe(JSON.stringify(next));
+        expect(withDriveAssets(next)).toBe(next);
+    });
+
+    it('素材の無いワールドに素材を足すと、assets は spec の後ろに付く', () => {
+        const def = WorldDefinitionSchema.parse(raw({}, WORLD_API_VERSION_V1ALPHA1));
+        const { initialEntities } = WorldDefinitionSchema.parse(
+            raw({
+                assets: { [drivePath]: integrityOfDriveHash(HASH) },
+                initialEntities: [image('a', `asset:${drivePath}`)],
+            }),
+        ).spec;
+        const next = withDriveAssets({ ...def, spec: { ...def.spec, initialEntities } });
+        expect(Object.keys(next.spec).at(-1)).toBe('assets');
+        expect(next.apiVersion).toBe(V2);
     });
 });
 

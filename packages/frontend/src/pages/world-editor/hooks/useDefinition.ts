@@ -11,11 +11,10 @@ import {
     type WorldDefinition,
     type WorldVisibility,
     withDriveAssets,
-    withoutWorldLock,
 } from '@ubichill/shared';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import yaml from 'yaml';
 import { API_BASE } from '@/lib/api';
+import { isUnsaved, loadedDefinition } from '../lib/savedDefinition';
 import { loadWorldCopy } from '../lib/worldCopy';
 
 /** 新しいワールドの metadata.name（作者のワールドの中で一意な識別子。保存後は変えない）。 */
@@ -140,8 +139,9 @@ export function useDefinition({
                     publishedVersion?: string | null;
                     visibility?: WorldVisibility;
                 };
-                setDefinition(data.definition);
-                setSavedYaml(yaml.stringify(withoutWorldLock(data.definition)));
+                const loaded = loadedDefinition(data.definition);
+                setDefinition(loaded.definition);
+                setSavedYaml(loaded.savedYaml);
                 setPublishState({
                     published: data.published,
                     hasDraft: data.hasDraft,
@@ -190,10 +190,7 @@ export function useDefinition({
         return () => ctrl.abort();
     }, [copyFrom, isEdit, onError, onCopied, setDefinition]);
 
-    const dirty = useMemo(() => {
-        if (savedYaml === null) return true;
-        return yaml.stringify(withoutWorldLock(definition)) !== savedYaml;
-    }, [definition, savedYaml]);
+    const dirty = useMemo(() => isUnsaved(definition, savedYaml), [definition, savedYaml]);
 
     const updateEntities = useCallback(
         (mutate: (prev: InitialEntity[]) => InitialEntity[]) => {

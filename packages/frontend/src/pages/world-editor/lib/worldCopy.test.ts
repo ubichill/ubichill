@@ -81,6 +81,27 @@ describe('loadWorldCopy', () => {
         );
     });
 
+    it('GitHub の blob の URL のワールドは、YAML も素材も raw の URL から読む', async () => {
+        const integrity = 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=';
+        const blob = 'https://github.com/o/r/blob/main/worlds/w.yaml';
+        const fetchText = vi.fn(async () =>
+            yaml.stringify({
+                ...source,
+                apiVersion: 'ubichill.com/v1alpha2',
+                spec: { ...source.spec, thumbnail: 'asset:thumbnail.png', assets: { 'thumbnail.png': integrity } },
+            }),
+        );
+        const copy = await loadWorldCopy(blob, {
+            resolve: async () => ({ source: { url: blob }, lock }),
+            fetchText,
+            newName: () => 'fresh',
+        });
+        expect(fetchText).toHaveBeenCalledWith('https://raw.githubusercontent.com/o/r/main/worlds/w.yaml');
+        expect(copy.spec.thumbnail).toBe(
+            'https://raw.githubusercontent.com/o/r/main/worlds/w.assets/thumbnail.png?v=47DEQpj8HBSa-_TI',
+        );
+    });
+
     it('ワールドの形でない YAML は失敗する', async () => {
         await expect(
             loadWorldCopy('https://example.com/w.yaml', {

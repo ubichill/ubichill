@@ -10,18 +10,19 @@ import {
     ModLockSchema,
     unpackPrefab,
     updatePrefabInstance,
-    WorldDefinitionSchema,
+    withInitialEntities,
 } from '@ubichill/shared';
 import type { Logger } from '@ubichill/terminal';
 import yaml from 'yaml';
 import { targetWorld } from './packages.ts';
+import { parseLocalWorld } from './worldFile.ts';
 
 export async function runPrefab(args: string[], log: Logger): Promise<void> {
     const [action, target] = args;
     const path = targetWorld(args);
     const raw = readFileSync(path, 'utf8');
     const doc = yaml.parseDocument(raw);
-    const world = WorldDefinitionSchema.parse(doc.toJS());
+    const world = parseLocalWorld(path, doc.toJS());
     const lock = ModLockSchema.parse(JSON.parse(readFileSync(path.replace(/\.ya?ml$/i, '.lock.json'), 'utf8')));
     const modsDir = resolve(args.find((a) => a.startsWith('--mods-dir='))?.slice(11) ?? 'dist');
     const fetchBytes: PackageFetch = async (url) => {
@@ -86,8 +87,10 @@ export async function runPrefab(args: string[], log: Logger): Promise<void> {
         throw new Error(
             '使い方: ubichill prefab add <mod/プレハブ> | update <Entity ID> [--apply] | unpack <Entity ID> --world=world.yaml',
         );
-    WorldDefinitionSchema.parse({ ...world, spec: { ...world.spec, initialEntities: entities } });
+    // 奥の層のプレハブを置くと版が上がる（版を付け直してから確かめる）
+    const next = parseLocalWorld(path, withInitialEntities(world, entities));
     doc.setIn(['spec', 'initialEntities'], entities);
+    if (next.apiVersion !== world.apiVersion) doc.set('apiVersion', next.apiVersion);
     writeWorldFiles([{ path, text: String(doc), expected: raw }]);
     log.success(
         `プレハブを${action === 'unpack' ? 'Unpack' : action === 'add' ? '配置' : '更新'}しました`,

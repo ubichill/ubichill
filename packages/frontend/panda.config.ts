@@ -33,7 +33,7 @@ export default defineConfig({
                     '0%': { strokeDashoffset: '0' },
                     '100%': { strokeDashoffset: '100' },
                 },
-                // core:image の動き（world/imageMotion.ts）。alternate で往復させる
+                // core:image の動き（秒は world/CoreImageSurface.tsx の MOTION_PERIOD）。alternate で往復させる
                 ubiSway: {
                     '0%': { transform: 'rotate(-1.4deg)' },
                     '100%': { transform: 'rotate(1.4deg)' },

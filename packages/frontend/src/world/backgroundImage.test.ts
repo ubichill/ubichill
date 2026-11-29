@@ -20,3 +20,25 @@ describe('backgroundImageStyle', () => {
         expect(backgroundImageStyle({})).toBeNull();
     });
 });
+
+describe('backgroundImageStyle の止めたコマ', () => {
+    const environment = { backgroundImage: 'https://a.example/anim.gif', backgroundImageFit: 'cover' as const };
+
+    it('このページが作った blob: の URL だけを止めたコマとして使う', () => {
+        expect(backgroundImageStyle(environment, 'blob:https://ubi.example/1234')?.backgroundImage).toBe(
+            'url("blob:https://ubi.example/1234")',
+        );
+    });
+
+    it('blob: でない値・壊れた値は使わず、元の画像を出す', () => {
+        for (const still of ['https://evil.example/x.gif', 'javascript:alert(1)', 'blob:', null, undefined]) {
+            expect(backgroundImageStyle(environment, still)?.backgroundImage, String(still)).toBe(
+                'url("https://a.example/anim.gif")',
+            );
+        }
+    });
+
+    it('元の画像が無ければ、止めたコマがあっても描かない', () => {
+        expect(backgroundImageStyle({ backgroundImage: undefined }, 'blob:https://ubi.example/1')).toBeNull();
+    });
+});
