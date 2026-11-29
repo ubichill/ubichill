@@ -2,6 +2,8 @@ import type { StoredFile } from '@ubichill/shared';
 import { describe, expect, it } from 'vitest';
 import {
     acceptedName,
+    driveAssetRefOf,
+    driveAssetUrlOf,
     fileInputAccept,
     pickableFiles,
     uploadedAssetProblem,
@@ -80,5 +82,34 @@ describe('pickableFiles', () => {
         expect(pickableFiles(files, 'video').map((f) => f.id)).toEqual(['b']);
         expect(pickableFiles(files, ['video', 'image']).map((f) => f.id)).toEqual(['a', 'b', 'c']);
         expect(pickableFiles([], 'image')).toEqual([]);
+    });
+});
+
+describe('ワールドに含める参照', () => {
+    const hash = `${'A'.repeat(42)}b`;
+
+    it('上げた・選んだドライブの素材の URL は asset:<hash>.<拡張子> にする', () => {
+        expect(driveAssetRefOf(`https://ubi.example/api/v1/assets/${hash}.webp`)).toBe(`asset:${hash}.webp`);
+        expect(driveAssetRefOf(`/api/v1/assets/${hash}.mp4`)).toBe(`asset:${hash}.mp4`);
+    });
+
+    it('ドライブの形でない URL（外のサイト・知らない拡張子・短いハッシュ）はそのまま', () => {
+        for (const url of [
+            'https://cdn.example/a.webp',
+            `https://ubi.example/api/v1/assets/${hash}.png`,
+            'https://ubi.example/api/v1/assets/short.webp',
+            `https://ubi.example/api/v1/assets/${hash}.webp?x=1`,
+            `https://evil.example/files/api/v1/assets/${hash}.webp/extra`,
+        ]) {
+            expect(driveAssetRefOf(url), url).toBe(url);
+        }
+    });
+
+    it('ドライブのファイル名のパスだけ、このサーバーの URL にする', () => {
+        expect(driveAssetUrlOf(`${hash}.webm`, '')).toBe(`/api/v1/assets/${hash}.webm`);
+        expect(driveAssetUrlOf(`${hash}.webm`, 'https://ubi.example')).toBe(
+            `https://ubi.example/api/v1/assets/${hash}.webm`,
+        );
+        expect(driveAssetUrlOf('hill.svg', '')).toBeNull();
     });
 });

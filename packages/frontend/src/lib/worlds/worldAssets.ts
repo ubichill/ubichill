@@ -2,6 +2,7 @@
  * エディタの素材の欄の見せ方（API を呼ばない純粋な部分。呼ぶのは worldAssetsApi.ts）。
  * 欄ごとに受け付ける種類（画像・動画）を決め、上げる前の確かめ・ドライブの一覧の絞り込み・ファイルを選ぶ画面の種類に使う。
  */
+import { ASSET_REF_PREFIX } from '@ubichill/core-components';
 import {
     formatBytes,
     type StoredFile,
@@ -10,6 +11,7 @@ import {
     WORLD_ASSET_VIDEO_MAX_BYTES,
     type WorldAsset,
     type WorldAssetMedia,
+    worldAssetFileOf,
     worldAssetMediaOf,
 } from '@ubichill/shared';
 
@@ -74,3 +76,17 @@ export const pickableFiles = (files: readonly StoredFile[], accept: AssetAccept)
     const allowed = acceptedMedia(accept);
     return files.filter((file) => allowed.includes(storedFileMedia(file)));
 };
+
+/**
+ * このサーバーのドライブの素材の URL（上げた・選んだ素材）を、ワールドに含める参照（`asset:<hash>.<拡張子>`）にする。
+ * ドライブの URL でなければそのまま返す（外のサイトの素材）。
+ */
+export function driveAssetRefOf(url: string): string {
+    const match = /\/api\/v1\/assets\/([^/?#]+)$/.exec(url);
+    const file = match?.[1];
+    return file && worldAssetFileOf(file) ? `${ASSET_REF_PREFIX}${file}` : url;
+}
+
+/** ワールドに含めた素材のパスが、このサーバーのドライブのファイルなら、その URL（エディタで描くとき）。違えば null */
+export const driveAssetUrlOf = (path: string, apiBase: string): string | null =>
+    worldAssetFileOf(path) ? `${apiBase}/api/v1/assets/${path}` : null;

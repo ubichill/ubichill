@@ -1,4 +1,5 @@
 import { type RefObject, useEffect, useMemo, useRef, useState } from 'react';
+import { driveAssetRefOf } from '@/lib/worlds/worldAssets';
 import { uploadWorldAsset } from '@/lib/worlds/worldAssetsApi';
 import { css } from '@/styled-system/css';
 import { captureThumbnail } from '../lib/captureThumbnail';
@@ -62,7 +63,8 @@ export function ThumbnailCamera({
             const inElement = moveFrame(frame, layer.current.getBoundingClientRect(), element.getBoundingClientRect());
             const shot = await captureThumbnail(element, inElement);
             const asset = await uploadWorldAsset(shot.file);
-            onTaken({ url: asset.url, missingImages: shot.missingImages });
+            // 撮ったサムネイルもワールドに含める（欄で上げたときと同じ）
+            onTaken({ url: driveAssetRefOf(asset.url), missingImages: shot.missingImages });
         } catch (e) {
             setError(e instanceof Error ? e.message : '撮れませんでした');
             setShooting(false);

@@ -1,5 +1,6 @@
 import type { WorldDefinition } from '@ubichill/shared';
 import { useState } from 'react';
+import { editorAssetValue } from '@/lib/worlds/editorAssets';
 import { toWorldName, WORLD_NAME_MAX_LENGTH } from '@/lib/worlds/worldName';
 import { css } from '@/styled-system/css';
 import { editorButton } from '../../recipes/button';
@@ -204,7 +205,7 @@ function ThumbnailPicker({
             >
                 {showImage ? (
                     <img
-                        src={url}
+                        src={editorAssetValue(url)}
                         alt=""
                         onError={() => setFailedUrl(url)}
                         className={css({ width: '100%', height: '100%', objectFit: 'cover' })}

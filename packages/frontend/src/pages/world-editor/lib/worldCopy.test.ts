@@ -52,6 +52,35 @@ describe('loadWorldCopy', () => {
         expect(copy.spec.lock).toEqual(lock);
     });
 
+    it('含めた素材は、元のワールドの隣の URL にする（このサーバーには中身が無い）', async () => {
+        const integrity = 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=';
+        const withAssets = {
+            ...source,
+            apiVersion: 'ubichill.com/v1alpha2',
+            spec: {
+                ...source.spec,
+                thumbnail: 'asset:thumbnail.png',
+                assets: { 'thumbnail.png': integrity, 'art/hill.svg': integrity },
+                initialEntities: [
+                    {
+                        id: 'hill',
+                        transform: { x: 0, y: 0 },
+                        components: [{ type: 'core:image', data: { src: 'asset:art/hill.svg' } }],
+                    },
+                ],
+            },
+        };
+        const copy = await loadWorldCopy('https://example.com/w.yaml', {
+            resolve: async () => ({ source: { url: 'https://cdn.example.com/worlds/w.yaml' }, lock }),
+            fetchText: async () => yaml.stringify(withAssets),
+            newName: () => 'fresh',
+        });
+        expect(copy.spec.thumbnail).toBe('https://cdn.example.com/worlds/w.assets/thumbnail.png');
+        expect(copy.spec.initialEntities[0]?.components[0]?.data.src).toBe(
+            'https://cdn.example.com/worlds/w.assets/art/hill.svg',
+        );
+    });
+
     it('ワールドの形でない YAML は失敗する', async () => {
         await expect(
             loadWorldCopy('https://example.com/w.yaml', {
