@@ -10,11 +10,11 @@ import {
     type ResolvedWorld,
     type WorldDefinition,
     type WorldVisibility,
-    withoutWorldLock,
+    withDriveAssets,
 } from '@ubichill/shared';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import yaml from 'yaml';
 import { API_BASE } from '@/lib/api';
+import { isUnsaved, loadedDefinition } from '../lib/savedDefinition';
 import { loadWorldCopy } from '../lib/worldCopy';
 
 /** 新しいワールドの metadata.name（作者のワールドの中で一意な識別子。保存後は変えない）。 */
@@ -99,7 +99,12 @@ export function useDefinition({
     onError,
     onCopied,
 }: UseDefinitionOptions): UseDefinitionResult {
-    const [definition, setDefinition] = useState<WorldDefinition>(createInitialDefinition);
+    const [definition, setRawDefinition] = useState<WorldDefinition>(createInitialDefinition);
+    // 欄で上げた・選んだ素材（asset:<hash>.<拡張子>）を spec.assets に載せ、使う機能に合う版（apiVersion）を付ける
+    const setDefinition = useCallback<React.Dispatch<React.SetStateAction<WorldDefinition>>>(
+        (next) => setRawDefinition((prev) => withDriveAssets(typeof next === 'function' ? next(prev) : next)),
+        [],
+    );
     const [savedYaml, setSavedYaml] = useState<string | null>(null);
     const [loading, setLoading] = useState(isEdit || !!copyFrom);
     const [loadError, setLoadError] = useState<string | null>(null);
@@ -134,8 +139,9 @@ export function useDefinition({
                     publishedVersion?: string | null;
                     visibility?: WorldVisibility;
                 };
-                setDefinition(data.definition);
-                setSavedYaml(yaml.stringify(withoutWorldLock(data.definition)));
+                const loaded = loadedDefinition(data.definition);
+                setDefinition(loaded.definition);
+                setSavedYaml(loaded.savedYaml);
                 setPublishState({
                     published: data.published,
                     hasDraft: data.hasDraft,
@@ -154,7 +160,7 @@ export function useDefinition({
                 setLoading(false);
             });
         return () => ctrl.abort();
-    }, [worldId, isEdit, onError]);
+    }, [worldId, isEdit, onError, setDefinition]);
 
     useEffect(() => {
         if (isEdit || !copyFrom) return;
@@ -182,19 +188,19 @@ export function useDefinition({
                 setLoading(false);
             });
         return () => ctrl.abort();
-    }, [copyFrom, isEdit, onError, onCopied]);
+    }, [copyFrom, isEdit, onError, onCopied, setDefinition]);
 
-    const dirty = useMemo(() => {
-        if (savedYaml === null) return true;
-        return yaml.stringify(withoutWorldLock(definition)) !== savedYaml;
-    }, [definition, savedYaml]);
+    const dirty = useMemo(() => isUnsaved(definition, savedYaml), [definition, savedYaml]);
 
-    const updateEntities = useCallback((mutate: (prev: InitialEntity[]) => InitialEntity[]) => {
-        setDefinition((prev) => ({
-            ...prev,
-            spec: { ...prev.spec, initialEntities: mutate(prev.spec.initialEntities) },
-        }));
-    }, []);
+    const updateEntities = useCallback(
+        (mutate: (prev: InitialEntity[]) => InitialEntity[]) => {
+            setDefinition((prev) => ({
+                ...prev,
+                spec: { ...prev.spec, initialEntities: mutate(prev.spec.initialEntities) },
+            }));
+        },
+        [setDefinition],
+    );
 
     return {
         definition,

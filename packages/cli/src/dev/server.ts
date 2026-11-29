@@ -1,10 +1,10 @@
 /**
- * dev サーバーの HTTP。世代の成果物（メモリ）・`world.html`・SSE・Go への中継。
+ * dev サーバーの HTTP。世代の成果物（メモリ）・`world.html`・ワールドの素材（world.yaml の隣）・SSE・Go への中継。
  * 判断（何をビルドし、いつ世代を切り替えるか）は pipeline.ts。ここは配るだけ。
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { join, resolve, sep } from 'node:path';
+import { basename, join, resolve, sep } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import type { Duplex } from 'node:stream';
 import {
@@ -21,7 +21,7 @@ import {
 import { formatDuration, type Logger, silentLogger } from '@ubichill/terminal';
 import { findGeneration, type Generation, type GenerationState } from './generation.ts';
 import { isRealtimePath, proxyHttp, proxyUpgrade } from './proxy.ts';
-import { contentTypeOf, matchRoute, withDevMeta } from './routes.ts';
+import { contentTypeOf, matchRoute, parseByteRange, withDevMeta } from './routes.ts';
 
 export interface DevServerDeps {
     /** 今の世代の状態を読む（pipeline が持つ）。 */
@@ -32,6 +32,8 @@ export interface DevServerDeps {
     goPort: () => number | undefined;
     /** `world.html` と assets のディレクトリ。 */
     worldDist: string;
+    /** world.yaml の隣の素材の置き場所（`<名前>.assets`。ワールドが無ければ undefined）。 */
+    worldAssetsDir?: string;
     /** 「部屋を作り直す」ボタン。 */
     onReconfigure: () => void;
     /** 要求ごとの 1 行（debug）を出す先。 */
@@ -149,6 +151,43 @@ export function createDevServer(deps: DevServerDeps): DevServer {
                     return;
                 }
                 proxyHttp(req, res, port);
+                return;
+            }
+            case 'world-asset': {
+                const root = deps.worldAssetsDir === undefined ? undefined : resolve(deps.worldAssetsDir);
+                if (!root || basename(root) !== route.dir) return notFound(res);
+                const path = resolve(root, ...route.file.split('/'));
+                const stat = path.startsWith(root + sep) ? statSync(path, { throwIfNoEntry: false }) : undefined;
+                if (!stat?.isFile()) return notFound(res);
+                const range = parseByteRange(req.headers.range, stat.size);
+                if (range === 'unsatisfiable') {
+                    res.writeHead(416, { 'Content-Range': `bytes */${stat.size}`, 'Cache-Control': 'no-store' });
+                    res.end();
+                    return;
+                }
+                // 作者が手で直す素材なので、同じ URL でも毎回読み直させる（ワールドの URL も素材の中身で変わる）
+                const headers = {
+                    'Content-Type': contentTypeOf(path),
+                    'Cache-Control': 'no-store',
+                    'Accept-Ranges': 'bytes',
+                };
+                res.writeHead(
+                    range ? 206 : 200,
+                    range
+                        ? {
+                              ...headers,
+                              'Content-Range': `bytes ${range.start}-${range.end}/${stat.size}`,
+                              'Content-Length': range.end - range.start + 1,
+                          }
+                        : { ...headers, 'Content-Length': stat.size },
+                );
+                if (req.method === 'HEAD') {
+                    res.end();
+                    return;
+                }
+                createReadStream(path, range ?? {})
+                    .on('error', () => res.destroy())
+                    .pipe(res);
                 return;
             }
             case 'asset': {

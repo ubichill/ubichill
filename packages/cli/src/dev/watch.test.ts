@@ -42,6 +42,10 @@ describe('planChanges', () => {
         expect(planChanges(['/p/world.yaml'], input)).toMatchObject({ rescan: false, reconfigure: true });
         expect(planChanges(['/p/world.lock.json'], input)).toMatchObject({ rescan: false, reconfigure: true });
         expect(planChanges(['/p/other.lock.json'], input).reconfigure).toBe(false);
+        // 隣の素材（中のファイル・ディレクトリ自身の追加）もワールドの作り直し。似た名前は違う
+        expect(planChanges(['/p/world.assets/sub/hill.svg'], input)).toMatchObject({ reconfigure: true });
+        expect(planChanges(['/p/world.assets'], input)).toMatchObject({ reconfigure: true });
+        expect(planChanges(['/p/world.assets2/hill.svg'], input).reconfigure).toBe(false);
         // JSON で書いたワールドに横の lock は無い（ワールドのファイル自身を lock として読まない）
         expect(worldLockPath('/p/world.json')).toBeUndefined();
         expect(worldLockPath('/p/World.YML')).toBe('/p/World.lock.json');
@@ -68,14 +72,22 @@ describe('planChanges', () => {
 });
 
 describe('watchTargets', () => {
-    it('mod は再帰、外の入力は親ディレクトリ、mod の一覧と world.yaml のディレクトリは直下だけ', () => {
+    it('mod は再帰、外の入力は親ディレクトリ、mod の一覧と world.yaml のディレクトリは直下だけ、隣の素材は再帰', () => {
         expect(watchTargets(input)).toEqual([
             { path: '/p/mods/pen', recursive: true },
             { path: '/p/mods/danmaku', recursive: true },
             { path: '/p/shared', recursive: false },
             { path: '/p/mods', recursive: false },
             { path: '/p', recursive: false },
+            { path: '/p/world.assets', recursive: true },
         ]);
+    });
+    it('mod のルートの world.yaml の素材は、mod の再帰の監視に任せる（同じ場所を 2 回見ない）', () => {
+        const targets = watchTargets({ ...input, worldPath: '/p/mods/pen/world.yaml' });
+        expect(targets.map((t) => t.path)).not.toContain('/p/mods/pen/world.assets');
+        expect(
+            planChanges(['/p/mods/pen/world.assets/a.svg'], { ...input, worldPath: '/p/mods/pen/world.yaml' }),
+        ).toMatchObject({ reconfigure: true });
     });
     it('node_modules の中と、再帰で見ている mod の中の入力は別に監視しない', () => {
         const targets = watchTargets({ ...input, modsRoot: undefined, worldPath: undefined });

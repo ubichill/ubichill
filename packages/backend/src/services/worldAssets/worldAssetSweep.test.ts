@@ -1,3 +1,4 @@
+import { integrityOfDriveHash, WORLD_ASSET_REFERENCE_PATTERN } from '@ubichill/shared';
 import { describe, expect, it } from 'vitest';
 import type { LeaseGate } from '../cluster/leaseGate';
 import { createWorldAssetSweep, WORLD_ASSET_SWEEP } from './worldAssetSweep';
@@ -89,5 +90,62 @@ describe('createWorldAssetSweep', () => {
         expect(state.calls).toHaveLength(1);
         expect(state.pending).toBe(1000);
         expect(logs).toEqual(['使われていないワールドの素材を 500 個（250.0 MB）消しました']);
+    });
+});
+
+/**
+ * 何を「使われている」とするか。repository の SQL は定義（jsonb）を文字列にして同じ正規表現で探し、1 つ目の括弧をハッシュとする。
+ * 本物の SQL は worldAssetRepository.integration.test.ts（DATABASE_URL があるとき）が確かめる。
+ */
+describe('使われている素材の見つけ方（WORLD_ASSET_REFERENCE_PATTERN）', () => {
+    const referenced = (definition: unknown): string[] =>
+        [...JSON.stringify(definition).matchAll(new RegExp(WORLD_ASSET_REFERENCE_PATTERN, 'g'))].map(
+            (match) => match[1] as string,
+        );
+    const [thumb, video, child, declaredOnly] = ['t', 'v', 'c', 'd'].map((c) => `${c.repeat(41)}-_`) as [
+        string,
+        string,
+        string,
+        string,
+    ];
+
+    it('ワールドに含めた素材（asset:<hash>.<拡張子> の参照と、spec.assets のパス）を使っているとみなす。ハッシュ（SRI）の値は数えない', () => {
+        const definition = {
+            apiVersion: 'ubichill.com/v1alpha2',
+            spec: {
+                thumbnail: `asset:${thumb}.webp`,
+                environment: { backgroundVideo: `asset:${video}.mp4` },
+                assets: {
+                    [`${thumb}.webp`]: integrityOfDriveHash(thumb),
+                    [`${video}.mp4`]: integrityOfDriveHash(video),
+                    [`${child}.webp`]: integrityOfDriveHash(child),
+                    // 参照から外れて spec.assets にだけ残った素材も、定義が持つ限り残す
+                    [`${declaredOnly}.webm`]: integrityOfDriveHash(declaredOnly),
+                },
+                initialEntities: [
+                    {
+                        id: 'parent',
+                        components: [],
+                        children: [
+                            { id: 'img', components: [{ type: 'core:image', data: { src: `asset:${child}.webp` } }] },
+                        ],
+                    },
+                ],
+            },
+        };
+        expect(new Set(referenced(definition))).toEqual(new Set([thumb, video, child, declaredOnly]));
+    });
+
+    it('ほかのワールドの素材を指す URL（コピーしたワールド）・ドライブの URL も同じく数える', () => {
+        expect(
+            referenced({
+                spec: {
+                    environment: {
+                        backgroundImage: `https://ubi.example/api/v1/authors/alice/worlds/home.assets/${thumb}.webp`,
+                    },
+                    thumbnail: `https://ubi.example/api/v1/assets/${video}.mp4`,
+                },
+            }),
+        ).toEqual([thumb, video]);
     });
 });

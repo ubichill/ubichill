@@ -1,4 +1,10 @@
-import { type ModLock, type WorldDefinition, WorldDefinitionSchema } from '@ubichill/shared';
+import {
+    type ModLock,
+    resolveWorldAssets,
+    toRawGitHubUrl,
+    type WorldDefinition,
+    WorldDefinitionSchema,
+} from '@ubichill/shared';
 import yaml from 'yaml';
 
 /**
@@ -23,10 +29,16 @@ export interface WorldCopyDeps {
     newName: () => string;
 }
 
-/** 外部のワールドを読み、コピーにする。YAML がワールドの形でなければ失敗する。 */
+/**
+ * 外部のワールドを読み、コピーにする。YAML がワールドの形でなければ失敗する。
+ * YAML はサーバーと同じ規則で読む（GitHub の blob の URL は raw の URL から）。
+ * ワールドに含めた素材は、元のワールドの隣（<名前>.assets/）の URL にする（コピーはこのサーバーの別の URL になり、
+ * 素材の中身はこのサーバーに無いため）。spec.assets は定義の側で外れる。
+ */
 export async function loadWorldCopy(url: string, deps: WorldCopyDeps): Promise<WorldDefinition> {
     const world = await deps.resolve(url);
-    const parsed = WorldDefinitionSchema.safeParse(yaml.parse(await deps.fetchText(world.source.url)));
+    const parsed = WorldDefinitionSchema.safeParse(yaml.parse(await deps.fetchText(toRawGitHubUrl(world.source.url))));
     if (!parsed.success) throw new Error('ワールドの YAML を読めません');
-    return worldCopy(parsed.data, deps.newName(), world.lock);
+    const pinned = resolveWorldAssets(parsed.data, world.source.url);
+    return worldCopy(pinned, deps.newName(), world.lock);
 }

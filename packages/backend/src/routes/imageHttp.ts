@@ -45,16 +45,25 @@ export const sendImageNotFound = (res: Response): void => {
     res.status(404).set('Cache-Control', 'no-store').json({ error: 'Not found' });
 };
 
+/**
+ * 画像・動画を配るときの安全の頭。URL を直接開かれても何も実行させない（SVG のスクリプトも）。
+ * ほかのオリジン（開発時のフロント・連合先のサーバー）の <img>・<video> からは読めるようにする（helmet の既定は same-origin）。
+ */
+export function mediaSafetyHeaders(contentType: string): Record<string, string> {
+    return {
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': contentType.startsWith('video/') ? VIDEO_CSP : IMAGE_CSP,
+        'Cross-Origin-Resource-Policy': 'cross-origin',
+    };
+}
+
 /** ハッシュ入りの URL の画像・動画の頭（長く cache させる） */
 export function setMediaHeaders(res: Response, hash: string, contentType: string): void {
     res.set({
         'Content-Type': contentType,
         'Cache-Control': IMMUTABLE,
         ETag: `"${hash}"`,
-        'X-Content-Type-Options': 'nosniff',
-        'Content-Security-Policy': contentType.startsWith('video/') ? VIDEO_CSP : IMAGE_CSP,
-        // ほかのオリジン（開発時のフロント・連合先のサーバー）の <img>・<video> からも読めるようにする
-        'Cross-Origin-Resource-Policy': 'cross-origin',
+        ...mediaSafetyHeaders(contentType),
     });
 }
 

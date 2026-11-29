@@ -64,6 +64,8 @@ Docker・DB・Go のツールチェーンは要らない。`http://localhost:333
   開いているページを読み直す。entity と共有状態は Go にあるので残る（消えるのは Worker の中のローカルな状態だけ）。
   ビルドに失敗したら前の世代が動き続け、失敗は画面の診断に出る（直せば消える。後から開いたタブにも出る）。
 - **`world.yaml` を変えると**: 新しいインスタンスを作ってから切り替える（配置は初期状態に戻る）。Go が定義を断ったら前のインスタンスのまま。
+- **ワールドに含めた素材**（`asset:<パス>`）: 隣の `<名前>.assets/` を dev サーバーが配る。`spec.assets` は手元のファイルで埋めて動かすので
+  `ubichill install` の前でも試せる（YAML は書き換えず、食い違いは警告する）。素材を変えるとインスタンスを作り直して読み直す。
   画面の「インスタンスを作り直す」も同じ。
 - **署名**: 手元のビルドは署名が無いので「署名なし・ローカル」として動かす。lock の照合・権限の確認は本番と同じ。
 - mod の外の共有コードも、import していれば監視する（その mod をビルドし直す）。
@@ -93,19 +95,19 @@ CI で `build` しか使わないなら `npm install --omit=optional` で外せ�
 ubichill init    mod|world <名前>
 ubichill build   [--mods-dir=<dir>] [--public-mods-dir=<dir>] [--dist-dir=<dir>] [--registry-url=<url>] [--layout=registry]
 ubichill install @<作者>@<サーバー>/<mod>[@<版>] | <作品ページの URL> [--world=<world.yaml>] [--accept-capabilities]
-ubichill install <world.yaml> [--mods-dir=<dir>] [--base-url=<url>] [--out=<path>] [--check] [--accept-capabilities]
-ubichill update  <world.yaml> [<modName>] [--mods-dir=<dir>] [--out=<path>] [--accept-capabilities]
+ubichill install <world.yaml> [--mods-dir=<dir>] [--base-url=<url>] [--out=<path>] [--check] [--require-asset-files] [--accept-capabilities]
+ubichill update  <world.yaml> [<modName>] [--mods-dir=<dir>] [--out=<path>] [--require-asset-files] [--accept-capabilities]
 ubichill search  <名前> [--server=<url>]
 ubichill prefab  add <mod>/<プレハブ> | update <Entity ID> [--apply] | unpack <Entity ID> [--world=<world.yaml>] [--mods-dir=<dir>]
 ubichill verify  [--dist-dir=<dir>] [--require-signatures]
-ubichill verify  <world.yaml>
+ubichill verify  <world.yaml> [--require-asset-files]
 ubichill login   [--server=<url>] [--device] [--name=<表示名>] [--no-browser]
 ubichill logout  [--server=<url>]
 ubichill whoami  [--server=<url>]
 ubichill ci create --name=<表示名> [--server=<url>] [--device]
 ubichill publish <world.yaml>... [--server=<url>] [--out=<dir>] [--public-url=<url>] [--require-registration] [--no-install] [--accept-capabilities]
 ubichill publish <mods のビルド出力>... [--server=<url>] [--public-url=<url>] [--check-public] [--require-registration]
-ubichill world build <world.yaml> [--id=<instanceId>] [--max-users=<n>] [--out=<path>]
+ubichill world build <world.yaml> [--id=<instanceId>] [--max-users=<n>] [--world-url=<url>] [--out=<path>]
 ```
 
 - **`build`**: `src/**/*.worker.ts(x)` のうち `export const config` を持つファイルを Component
@@ -128,6 +130,7 @@ ubichill world build <world.yaml> [--id=<instanceId>] [--max-users=<n>] [--out=<
   実際に配布するバイト列と一致するかを独立に再計算して突き合わせ、ズレていれば非ゼロ終了する。
   作者署名（`lock.sig.json`）があれば今の lock に対して有効かも調べ、`--require-signatures` で署名の無い mod も不合格にする。
   `verify <world.yaml>` は、兄弟の `.sig.json` が今の `world.yaml` と `.lock.json` に対して有効か調べる。
+  隣の `<名前>.assets/` の素材が `spec.assets` のハッシュと合うかも調べる。
 - **`install`**: ワールド定義（YAML）が参照する mod の `lock.json` 断片を集約し、
   兄弟ファイル `<world>.lock.json` に書き出す。Host はこのロックで mod の完全性（hash 固定 + 権限天井）を強制する。
   - 外部配布するワールドでは、各 dependency の `source.url` に mod レジストリ URL を書く。
@@ -135,12 +138,19 @@ ubichill world build <world.yaml> [--id=<instanceId>] [--max-users=<n>] [--out=<
   - `--base-url` は、URL を持たない複数 dependency を同じ HTTP レジストリから取得する場合の
     一括 fallback。`--mods-dir` はローカルの mod を同時開発する場合の fallback。
   - lock を取得できない dependency が 1 つでもあれば、不完全な lock を書かず非ゼロ終了する。
+  - ワールドに含めた素材: 素材を `<名前>.assets/`（`worlds/x.yaml` なら `worlds/x.assets/`）に置き、`asset:hill.svg` のように参照する。
+    `install`（と `update`）が参照している素材のハッシュを `spec.assets` に、使う機能に合った `apiVersion` を YAML に書く
+    （ほかの整形とコメントは残す）。ファイルが無ければ失敗し、`--check` は書き直していない YAML を落とす。
+    エディタで上げた素材（パスが `<hash>.webp` などのドライブのファイル名）は手元に無くても名前のハッシュを使うが、
+    `--require-asset-files` を付けるとファイルを求める（`verify` も同じ）。
+    `install @作者/mod`・`prefab` は、参照を書いただけで `spec.assets` がまだのワールドを断るので、先に `ubichill install <world.yaml>` を実行する。
 - **`login` / `publish`**: ワールド・mod を作者アカウントで署名して公開する。
   - `login` はブラウザで承認して、この端末を「公開環境」にする（鍵はこの端末だけにあり、サーバーには公開鍵だけが登録される）。
     ブラウザを開けない環境では `--device` で、表示したコードを別の端末で承認する。認証情報は
     `~/.config/ubichill/credentials.json`（0600）に保存する。
   - `publish <world.yaml>` は mod の固定（`install`）・作者アカウント付きの署名・公開を一度に行う。
-    `--out=<dir>` なら GitHub Pages など外部に置く `world.yaml` / `.lock.json` / `.sig.json` を書き出す。
+    `--out=<dir>` なら GitHub Pages など外部に置く `world.yaml` / `.lock.json` / `.sig.json` と、素材（`<名前>.assets/`）を書き出す。
+    本体が配れる素材はエディタで上げたものだけなので、手元の素材を含むワールドは `--out` で外部に置く。
   - `publish <ビルド出力>` は mod の配布物に `v<version>/lock.sig.json` を書き出す（mod はサーバーへ送らない）。
     Host は作者署名を確認できた mod だけを実行する。
   - `--public-url=<url> --check-public` を渡すと、配置先で内容と署名を確認してから作者のサーバーへ登録される。配置前の署名だけでは既存登録を切り替えない。
@@ -151,7 +161,8 @@ ubichill world build <world.yaml> [--id=<instanceId>] [--max-users=<n>] [--out=<
 - **`world build`**: 手元の `world.yaml` と兄弟の `.lock.json` から、Go のインスタンスサーバー（`ubichill-instance`）に
   渡す定義 JSON を作る。本体がインスタンスを作るときと同じ変換なので、`ubichill-instance --guests --world=<出力>` で
   起動したインスタンスは本体と同じ初期状態を持つ。`--id` は省略時 `metadata.name`、`--max-users` は省略時ワールドの定員の上限。
-  lock に無い mod を参照していれば失敗する（先に `ubichill install`）。
+  lock に無い mod を参照していれば失敗する（先に `ubichill install`）。`--world-url` はワールドを配る URL で、
+  ワールドに含めた素材（`asset:<パス>`）の URL をその隣の `<名前>.assets/` から決める（省略時は手元のファイルの URL）。
 
 ## CI から公開する
 

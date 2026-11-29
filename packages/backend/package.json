@@ -32,6 +32,7 @@
     },
     "dependencies": {
         "@redis/client": "^6.4.0",
+        "@ubichill/core-components": "workspace:*",
         "@ubichill/db": "workspace:*",
         "@ubichill/shared": "workspace:*",
         "@ubichill/terminal": "workspace:*",

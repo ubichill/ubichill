@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import type { ModLock } from '@ubichill/shared';
 import { recordingLogger, silentLogger } from '@ubichill/terminal';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import yaml from 'yaml';
 import { runInstall } from './installDependencies';
 
 const REMOTE_BASE = 'https://cdn.example.test/mods';
@@ -311,6 +312,138 @@ describe('runInstall', () => {
 
             expect(process.exitCode).toBe(1);
             expect(entries.map((e) => e.level)).toEqual(['error']);
+        });
+    });
+
+    describe('ワールドに含めた素材（<名前>.assets/）', () => {
+        // 作者が手で書いたまま: asset: の参照だけ書き、spec.assets も新しい版も書いていない
+        const authored = [
+            'apiVersion: ubichill.com/v1alpha1',
+            'kind: World',
+            'metadata:',
+            '  name: hill-world',
+            '  version: 1.0.0',
+            'spec:',
+            '  displayName: 丘 # 表示名',
+            '  thumbnail: asset:thumbnail.png',
+            '  environment:',
+            '    backgroundColor: "#050b1f"',
+            '  requires:',
+            '    protocol: 1',
+            '  initialEntities:',
+            '    # 丘の絵',
+            '    - id: hill',
+            '      transform: { x: 0, y: 0, w: 100, h: 50 }',
+            '      components:',
+            '        - type: core:image',
+            '          data: { src: asset:art/hill.svg }',
+            '',
+        ].join('\n');
+        const paths = () => {
+            const worldPath = join(dir, 'hill.yaml');
+            return { worldPath, assetsDir: join(dir, 'hill.assets'), outPath: join(dir, 'hill.lock.json') };
+        };
+        const setUp = () => {
+            const { worldPath, assetsDir } = paths();
+            writeFileSync(worldPath, authored);
+            mkdirSync(join(assetsDir, 'art'), { recursive: true });
+            writeFileSync(join(assetsDir, 'thumbnail.png'), 'PNG');
+            writeFileSync(join(assetsDir, 'art', 'hill.svg'), '<svg/>');
+            // 参照していないファイルは spec.assets に入れない
+            writeFileSync(join(assetsDir, 'unused.svg'), '<svg/>');
+            return paths();
+        };
+
+        it('参照している素材のハッシュをパスの順に spec.assets へ書き、apiVersion を上げる（コメントは残す）', async () => {
+            const { worldPath, outPath } = setUp();
+            const { logger, entries } = recordingLogger();
+            await runInstall([worldPath, `--out=${outPath}`], logger);
+            expect(process.exitCode).toBe(0);
+            const written = readFileSync(worldPath, 'utf-8');
+            expect(written).toBe(
+                authored
+                    .replace('ubichill.com/v1alpha1', 'ubichill.com/v1alpha2')
+                    .replace(
+                        '  requires:',
+                        `  assets:\n    art/hill.svg: ${sri('<svg/>')}\n    thumbnail.png: ${sri('PNG')}\n  requires:`,
+                    ),
+            );
+            expect(entries).toEqual([
+                {
+                    level: 'success',
+                    message: `${outPath} に mod を固定しました`,
+                    detail: `mod 0/0  素材 2。${worldPath} に素材のハッシュを書きました`,
+                },
+            ]);
+            // 書いた YAML は --check に通り、もう一度 install しても変わらない
+            await runInstall([worldPath, `--out=${outPath}`, '--check'], silentLogger);
+            expect(process.exitCode).toBe(0);
+            await runInstall([worldPath, `--out=${outPath}`], silentLogger);
+            expect(readFileSync(worldPath, 'utf-8')).toBe(written);
+        });
+
+        it('--check は素材の中身が変わった・参照を足したのに書き直していない YAML を、違いと直し方つきで落とす', async () => {
+            const { worldPath, assetsDir, outPath } = setUp();
+            await runInstall([worldPath, `--out=${outPath}`], silentLogger);
+            const installed = readFileSync(worldPath, 'utf-8');
+            writeFileSync(join(assetsDir, 'art', 'hill.svg'), '<svg>v2</svg>');
+
+            const { logger, entries } = recordingLogger();
+            await runInstall([worldPath, `--out=${outPath}`, '--check'], logger);
+            expect(process.exitCode).toBe(1);
+            expect(entries).toHaveLength(1);
+            expect(entries[0]?.message).toContain('中身が変わった素材: art/hill.svg');
+            expect(entries[0]?.message).toContain(`ubichill install ${worldPath}`);
+            expect(readFileSync(worldPath, 'utf-8')).toBe(installed);
+        });
+
+        it('参照している素材のファイルが無ければ、どこに置くかを示して失敗し、何も書かない', async () => {
+            const { worldPath, assetsDir, outPath } = setUp();
+            rmSync(join(assetsDir, 'art', 'hill.svg'));
+            for (const extra of [[], ['--check']]) {
+                const { logger, entries } = recordingLogger();
+                await runInstall([worldPath, `--out=${outPath}`, ...extra], logger);
+                expect(process.exitCode).toBe(1);
+                expect(entries).toEqual([
+                    {
+                        level: 'error',
+                        message: `素材のファイルがありません: ${join(assetsDir, 'art', 'hill.svg')}\n${assetsDir}/ に置くか、asset: の参照を直してください`,
+                    },
+                ]);
+                process.exitCode = 0;
+            }
+            expect(readFileSync(worldPath, 'utf-8')).toBe(authored);
+            expect(existsSync(outPath)).toBe(false);
+        });
+
+        it('--require-asset-files なら、手元に無いドライブの素材を名前のハッシュで通さない（本体はファイルしか配らない）', async () => {
+            const { worldPath, outPath } = setUp();
+            const drive = `${'A'.repeat(42)}g.webp`;
+            writeFileSync(worldPath, authored.replace('asset:art/hill.svg', `asset:${drive}`));
+            await runInstall([worldPath, `--out=${outPath}`], silentLogger);
+            expect(process.exitCode).toBe(0);
+            await runInstall([worldPath, `--out=${outPath}`, '--check'], silentLogger);
+            expect(process.exitCode).toBe(0);
+
+            const { logger, entries } = recordingLogger();
+            await runInstall([worldPath, `--out=${outPath}`, '--check', '--require-asset-files'], logger);
+            expect(process.exitCode).toBe(1);
+            expect(entries[0]?.message).toContain(`素材のファイルがありません: ${join(dir, 'hill.assets', drive)}`);
+        });
+
+        it('素材を使わなくなったら spec.assets を消し、apiVersion を v1alpha1 に戻す', async () => {
+            const { worldPath, outPath } = setUp();
+            await runInstall([worldPath, `--out=${outPath}`], silentLogger);
+            writeFileSync(
+                worldPath,
+                readFileSync(worldPath, 'utf-8')
+                    .replace('  thumbnail: asset:thumbnail.png\n', '  thumbnail: https://example.com/t.png\n')
+                    .replace('asset:art/hill.svg', 'https://example.com/hill.svg'),
+            );
+            await runInstall([worldPath, `--out=${outPath}`], silentLogger);
+            const parsed = yaml.parse(readFileSync(worldPath, 'utf-8'));
+            expect(parsed.apiVersion).toBe('ubichill.com/v1alpha1');
+            expect(parsed.spec).not.toHaveProperty('assets');
         });
     });
 });

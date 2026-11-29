@@ -37,8 +37,15 @@ import {
     createHttpLockEntryGetter,
     type LockEntryGetter,
 } from './buildWorldLock.ts';
+import {
+    describeAssetDrift,
+    describeMissingAssets,
+    readWorldAssets,
+    withWorldAssets,
+    worldAssetsOptionsOf,
+} from './worldAssets.ts';
 import { writeWorldFiles } from './worldFiles.ts';
-import { pinWorldYaml } from './worldPins.ts';
+import { pinWorldYaml, writeWorldAssetsYaml } from './worldPins.ts';
 
 function argValue(argv: string[], name: string): string | undefined {
     const hit = argv.find((a) => a.startsWith(`--${name}=`));
@@ -74,9 +81,13 @@ function createFsLockEntryGetter(modsDir: string): LockEntryGetter {
  * `--mods-dir` 既定は `process.cwd()` 直下の `mods`。ただし外部 world の標準フローでは
  * `dependencies[].source.url` が優先されるため、この暗黙値は参照されない。
  *
+ * ワールドに含めた素材（`asset:<パス>`）は YAML の隣の `<名前>.assets/` から読んでハッシュを計算し、spec.assets と
+ * apiVersion に書く（参照している分だけ。ファイルが無ければ失敗）。`--require-asset-files` なら、ドライブのファイル名の素材も
+ * 手元のファイルを要る（本体のリポジトリのワールド）。
+ *
  * `--check`: ファイルを書き換えず、現在の mod ビルドから再計算したロックと既存ファイルを
- * 比較するだけ（CI 用の drift 検出）。不一致 or ファイル不在なら `process.exitCode = 1` にして返す
- * （意図した「検証失敗」は例外にせず、理由と直し方を出して exitCode だけ立てて終える）。
+ * 比較するだけ（CI 用の drift 検出）。素材のハッシュ・apiVersion も今のファイルと比べる。不一致 or ファイル不在なら
+ * `process.exitCode = 1` にして返す（意図した「検証失敗」は例外にせず、理由と直し方を出して exitCode だけ立てて終える）。
  */
 export async function runInstall(
     argv: string[],
@@ -91,7 +102,15 @@ export async function runInstall(
     }
 
     const worldText = readFileSync(worldPath, 'utf-8');
-    const def = WorldDefinitionSchema.parse(yaml.parse(worldText));
+    const raw: unknown = yaml.parse(worldText);
+    // スキーマは spec.assets に無い参照を断るので、素材を入れてから検証する
+    const assets = readWorldAssets(worldPath, raw, worldAssetsOptionsOf(argv));
+    if (assets.missing.length > 0) {
+        log.error(describeMissingAssets(worldPath, assets.missing));
+        process.exitCode = 1;
+        return;
+    }
+    const def = WorldDefinitionSchema.parse(withWorldAssets(raw, assets.update));
     const outPath = argValue(argv, 'out') ?? worldPath.replace(/\.ya?ml$/i, '.lock.json');
     const previousText = existsSync(outPath) ? readFileSync(outPath, 'utf8') : null;
     const previous = previousText ? ModLockSchema.parse(JSON.parse(previousText)) : undefined;
@@ -132,11 +151,22 @@ export async function runInstall(
         return;
     }
 
-    const pinnedText = pinWorldYaml(worldText, lock);
+    const assetsText = writeWorldAssetsYaml(worldText, assets.update);
+    const pinnedText = pinWorldYaml(assetsText, lock);
 
     if (argv.includes('--check')) {
         const current = existsSync(outPath) ? readFileSync(outPath, 'utf-8') : null;
-        if (pinnedText !== worldText) {
+        if (assetsText !== worldText) {
+            const drift = describeAssetDrift(raw, assets.update);
+            log.error(
+                `${worldPath} の spec.assets・apiVersion が素材のファイルと合いません\n` +
+                    `${drift.map((line) => `  ${line}`).join('\n')}\n` +
+                    `ubichill install ${worldPath} --mods-dir=${modsDir} で書き直してください`,
+            );
+            process.exitCode = 1;
+            return;
+        }
+        if (pinWorldYaml(worldText, lock) !== worldText) {
             log.error(
                 `${worldPath} に固定していない版があります（latest か、ubichill の版が無い）\n` +
                     `ubichill install ${worldPath} --mods-dir=${modsDir} で固定してください`,
@@ -152,7 +182,10 @@ export async function runInstall(
             process.exitCode = 1;
             return;
         }
-        log.success(`${outPath} は今の mod のビルドと一致しています`, `mod ${lockedIds.length}/${modIds.length}`);
+        log.success(
+            `${outPath} は今の mod のビルドと一致しています`,
+            installSummary(lockedIds.length, modIds.length, assets.update.assets),
+        );
         return;
     }
 
@@ -161,8 +194,17 @@ export async function runInstall(
         ...(pinnedText === worldText ? [] : [{ path: worldPath, text: pinnedText, expected: worldText }]),
         { path: outPath, text: nextJson, expected: previousText },
     ]);
+    const written = [
+        ...(pinnedText !== assetsText ? ['版'] : []),
+        ...(assetsText !== worldText ? ['素材のハッシュ'] : []),
+    ];
     log.success(
         `${outPath} に mod を固定しました`,
-        `mod ${lockedIds.length}/${modIds.length}${pinnedText === worldText ? '' : `。${worldPath} に版を書きました`}`,
+        `${installSummary(lockedIds.length, modIds.length, assets.update.assets)}${written.length > 0 ? `。${worldPath} に${written.join('と')}を書きました` : ''}`,
     );
 }
+
+const installSummary = (locked: number, required: number, assets: Readonly<Record<string, string>>): string => {
+    const count = Object.keys(assets).length;
+    return `mod ${locked}/${required}${count > 0 ? `  素材 ${count}` : ''}`;
+};

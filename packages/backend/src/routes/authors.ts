@@ -2,8 +2,10 @@ import { HANDLE_PATTERN, WORLD_VISIBILITY_HEADER } from '@ubichill/shared';
 import { Router } from 'express';
 import { publishingEnvironmentService } from '../services/authors/publishingEnvironmentService';
 import { modCatalog, modDescriptor } from '../services/mods/catalog';
+import { worldAssetFileService } from '../services/worlds/worldAssetFileService';
 import { worldRegistry } from '../services/worlds/worldRegistry';
 import { logger } from '../utils/logger';
+import { createWorldAssetFilesRouter } from './worldAssetFiles';
 
 /**
  * GET /api/v1/authors/:handle/signing-keys
@@ -40,6 +42,9 @@ router.get('/:handle/signing-keys', async (req, res) => {
     res.set('Cache-Control', 'public, max-age=60');
     res.json(keys);
 });
+
+// GET /api/v1/authors/:handle/worlds/:name.assets/<パス>（ワールドに含めた素材）
+router.use(createWorldAssetFilesRouter({ files: worldAssetFileService }));
 
 /**
  * GET /api/v1/authors/:handle/worlds/:name.yaml（と兄弟の .lock.json / .sig.json）

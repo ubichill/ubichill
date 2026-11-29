@@ -18,6 +18,7 @@ import {
     ENV_KEYS,
     effectiveWorldVisibility,
     HANDLE_PATTERN,
+    hostedAssetProblems,
     isPublishable,
     limitsFor,
     type ModLock,
@@ -58,6 +59,7 @@ import {
 } from './externalWorks';
 import { federatedCandidates, uniqueByWorldId } from './federatedWorlds';
 import { createRemoteWorldCache } from './remoteWorldCache';
+import type { WorldAssetHost } from './worldAssetFiles';
 import {
     asRemotePrivateWorld,
     normalizeWorldUrl,
@@ -625,7 +627,9 @@ class WorldRegistry {
     private async _locate(
         handle: string,
         name: string,
-    ): Promise<{ id: string; repository?: { filePath: string }; record?: WorldRecord } | undefined> {
+    ): Promise<
+        { id: string; repository?: { filePath: string; hosted: HostedWorldDocument }; record?: WorldRecord } | undefined
+    > {
         const repository = this._repository.get(name);
         if (repository) {
             const owner = repositoryWorldOwner(
@@ -849,6 +853,9 @@ class WorldRegistry {
                 message: `ワールドの定義が不正です: ${issue?.path.join('.') ?? ''} ${issue?.message ?? ''}`,
             };
         }
+        // 素材の中身はドライブにしか置けない（このサーバーが配れない素材を書かせない）。下書きも同じ
+        const assetProblem = hostedAssetProblems(parsed.data)[0];
+        if (assetProblem) return { ok: false, reason: 'invalid-definition', message: assetProblem };
         // 公開（署名付き）だけに求める。下書き・署名なしの保存はサムネイルが無くてもよい
         const publishProblem = bundle.signature === undefined ? null : worldPublishProblem(parsed.data.spec);
         if (publishProblem) return { ok: false, reason: 'thumbnail-required', message: publishProblem };
@@ -1199,6 +1206,29 @@ class WorldRegistry {
         if (kind === 'yaml') return { contentType, body: yaml.stringify(served.definition), visibility };
         const value = kind === 'lock.json' ? served.lock : served.signature;
         return value ? { contentType, body: JSON.stringify(value), visibility } : undefined;
+    }
+
+    /**
+     * ワールドに含めた素材（`<name>.assets/<パス>`）を配るための、配っているワールドの定義と素材の置き場所。
+     * 探し方と配る条件は {@link worldFile} と同じ（以前の名前でもたどれ、プライベートでも配る）。
+     * リポジトリのワールドの素材は YAML の隣（`.lock.json` と同じ並び）の `<名前>.assets/`。
+     * DB のワールドは配っている中身（公開中の版か、未公開なら下書き）。部屋はこの中身からしか作らないので、
+     * 公開中の版の後の下書きは見ない（エディタはドライブの URL で描く）。
+     */
+    async worldAssetHost(handle: string, name: string): Promise<WorldAssetHost | undefined> {
+        const located = await this._locate(handle, name);
+        if (located?.repository) {
+            if (!(await this.getWorld(located.id))) return undefined;
+            const { filePath, hosted } = located.repository;
+            return {
+                kind: 'repository',
+                definition: hosted.definition,
+                assetsDir: filePath.replace(/\.ya?ml$/i, '.assets'),
+            };
+        }
+        const state = located?.record ? await worldRepository.findState(located.record.id) : undefined;
+        const served = state ? servedWorldOf(state) : undefined;
+        return state && served ? { kind: 'hosted', worldId: state.world.id, definition: served.definition } : undefined;
     }
 
     // ================================================================

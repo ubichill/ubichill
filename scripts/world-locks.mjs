@@ -4,6 +4,7 @@
  * 公式ワールドは同じリポジトリの mod と一緒に出すので、`ubichill update` でリポジトリの今の版に上げて YAML に固定する
  * （mod の版を上げた PR では、公式ワールドの版の変更も差分に出る）。
  * `--check` 付きなら書き込まず、版が固定されていて既存ファイルと一致するかだけ検証して不一致なら非ゼロ終了する（CI 用の drift 検出）。
+ * 本体はリポジトリのワールドの素材をファイルからしか配らないので、ドライブのファイル名の素材もファイルを要る（`--require-asset-files`）。
  *
  * `worlds/*.lock.json` はコミットされる、レビュー可能な固定ピン（`pnpm-lock.yaml` と同じ位置づけ）。
  * 署名（`.sig.json`）はリポジトリに置かない。main に入ったら CI が公式アカウントの公開環境（Secret UBICHILL_CREDENTIALS）で
@@ -38,7 +39,10 @@ const run = (args) => {
 const results = worldFiles
     .sort()
     .map((relPath) =>
-        run(check ? ['install', relPath, `--mods-dir=${modsDir}`, '--check'] : ['update', relPath, `--mods-dir=${modsDir}`]),
+        run([
+            ...(check ? ['install', relPath, `--mods-dir=${modsDir}`, '--check'] : ['update', relPath, `--mods-dir=${modsDir}`]),
+            '--require-asset-files',
+        ]),
     );
 
 process.exit(results.every(Boolean) ? 0 : 1);

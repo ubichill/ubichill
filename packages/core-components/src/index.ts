@@ -10,6 +10,7 @@ import { TextDataSchema } from './text/schema.js';
 import { UiDataSchema } from './ui/schema.js';
 import { WarpDataSchema } from './warp/schema.js';
 
+export * from './assetRef.js';
 export * from './collider/index.js';
 export * from './image/index.js';
 export * from './media/index.js';

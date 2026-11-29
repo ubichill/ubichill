@@ -1,5 +1,30 @@
-import { type ModLock, PROTOCOL_VERSION, type WorldDefinition, worldRequirementsFor } from '@ubichill/shared';
+import {
+    type ModLock,
+    PROTOCOL_VERSION,
+    type WorldDefinition,
+    withDriveAssets,
+    withoutWorldLock,
+    worldRequirementsFor,
+} from '@ubichill/shared';
+import yaml from 'yaml';
 import { pinDependencies } from './modSelection';
+
+/** 保存する YAML（lock は YAML に書かず別に送る）。未保存かもこの YAML で比べる */
+export const definitionYaml = (definition: WorldDefinition): string => yaml.stringify(withoutWorldLock(definition));
+
+/**
+ * 読み込んだ定義を、エディタで持つ形（ドライブの素材と版を付け直したもの。編集のたびに同じ形にする）にし、
+ * 未保存かを比べる YAML も同じ形から作る。読み込んだだけで未保存にすると、閉じたときに下書きを自動で保存し、
+ * 何も変えない公開でも版が上がり、離れるときに確認が出る。
+ */
+export function loadedDefinition(definition: WorldDefinition): { definition: WorldDefinition; savedYaml: string } {
+    const editable = withDriveAssets(definition);
+    return { definition: editable, savedYaml: definitionYaml(editable) };
+}
+
+/** 最後に保存してから変えたか。保存していない（新しい・コピーした）ワールドは変えたものとする */
+export const isUnsaved = (definition: WorldDefinition, savedYaml: string | null): boolean =>
+    savedYaml === null || definitionYaml(definition) !== savedYaml;
 
 /** 保存のたびにエディタが決める項目。作者は書かない。 */
 export interface SavedFields {

@@ -112,6 +112,14 @@ describe('synthesizeWorld', () => {
 });
 
 describe('componentsFromManifest', () => {
+    it('奥の層（overlay: backdrop）の Component を置くときだけ v1alpha2 にし、スキーマを通る', () => {
+        const sky = { id: 'sky', components: [{ type: 'sky:starry', overlay: 'backdrop' }] };
+        const raw = synthesizeWorld([videoplayer, sky]) as { apiVersion: string };
+        expect(raw.apiVersion).toBe('ubichill.com/v1alpha2');
+        expect(flat(raw)['sky:starry']?.overlay).toBe('backdrop');
+        expect((synthesizeWorld([videoplayer]) as { apiVersion: string }).apiVersion).toBe('ubichill.com/v1alpha1');
+    });
+
     it('manifest から defaultTransform と overlay を読み、読めなければ型だけ', () => {
         const manifest = new TextEncoder().encode(
             JSON.stringify({ components: { 'a:x': { defaultTransform: { w: 10, h: 20 }, overlay: true }, 'a:y': {} } }),

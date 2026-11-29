@@ -14,9 +14,17 @@
  * - 型を宣言した参照フィールド（`entityRef` の `component`）は、その型を置いた Entity に配線しておく
  *   （mod の開発者が world.yaml を書かずにすぐ動かせるように）。entityRef は 1 つ目、entityRefArray は全部。
  *
+ * - 形式の版は使う機能に合わせる（奥の層 `overlay: backdrop` の Component があれば v1alpha2。書く側と同じ worldApiVersionFor）。
+ *
  * 戻り値は YAML をパースしたのと同じ生の定義（`definitionToResolved` に渡す）。
  */
-import { refFieldEntries } from '@ubichill/shared';
+import {
+    refFieldEntries,
+    WORLD_API_VERSION_V1ALPHA1,
+    type WorldApiVersion,
+    WorldDefinitionSchema,
+    worldApiVersionFor,
+} from '@ubichill/shared';
 import type { FieldsOf } from './references.ts';
 
 export interface SynthesizedComponent {
@@ -173,26 +181,28 @@ export function synthesizeWorld(
     ).list;
     const width = Math.max(WORLD.width, ...laid.map((mod, i) => (origins[i] ?? 0) + mod.width + GAP));
     const height = Math.max(WORLD.height, ...laid.map((mod) => ORIGIN.y + mod.height + GAP));
-    return {
-        apiVersion: 'ubichill.com/v1alpha1',
-        kind: 'World',
-        metadata: { name: 'dev', version: '0.0.0' },
-        spec: {
-            displayName: 'ubichill dev',
-            capacity: { default: 10, max: 20 },
-            environment: { backgroundColor: '#F0F8FF', worldSize: { width, height } },
-            dependencies: mods.map((mod) => ({ name: mod.id, source: { version: 'latest' } })),
-            initialEntities: wireTypedRefs(
-                mods.map((_, i) => ({
-                    id: keys[i] as string,
-                    transform: { x: origins[i] ?? ORIGIN.x, y: ORIGIN.y },
-                    components: [],
-                    children: (laid[i]?.children ?? []) as RawEntity[],
-                })),
-                fieldsOf,
-            ),
-        },
+    const spec = {
+        displayName: 'ubichill dev',
+        capacity: { default: 10, max: 20 },
+        environment: { backgroundColor: '#F0F8FF', worldSize: { width, height } },
+        dependencies: mods.map((mod) => ({ name: mod.id, source: { version: 'latest' } })),
+        initialEntities: wireTypedRefs(
+            mods.map((_, i) => ({
+                id: keys[i] as string,
+                transform: { x: origins[i] ?? ORIGIN.x, y: ORIGIN.y },
+                components: [],
+                children: (laid[i]?.children ?? []) as RawEntity[],
+            })),
+            fieldsOf,
+        ),
     };
+    return { apiVersion: apiVersionOf(spec), kind: 'World', metadata: { name: 'dev', version: '0.0.0' }, spec };
+}
+
+/** spec が使う機能に合う版。spec がスキーマに通らなければ古い版のまま（誤りは定義の検証で出す） */
+function apiVersionOf(spec: unknown): WorldApiVersion {
+    const parsed = WorldDefinitionSchema.shape.spec.safeParse(spec);
+    return parsed.success ? worldApiVersionFor({ spec: parsed.data }) : WORLD_API_VERSION_V1ALPHA1;
 }
 
 /**

@@ -8,61 +8,34 @@
  * （時刻・[dev] / [build] / [instance]・記号・本文）。画面は消さない（前の失敗を追えるように）。
  */
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import { basename, join, relative, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { pathToFileURL } from 'node:url';
-import { lockedMods, ModLockSchema } from '@ubichill/shared';
+import { worldAssetsDirOf } from '@ubichill/loader/world-assets';
+import { lockedMods } from '@ubichill/shared';
 import { colorEnabled, HintedError, onceLogger, remapLevels, type Terminal } from '@ubichill/terminal';
-import yaml from 'yaml';
 import { compileMod } from '../build.ts';
 import { describeBuildFailure } from '../buildFailure.ts';
 import { findInstanceBinary } from '../instanceBinary.ts';
 import { cliVersion } from '../output.ts';
-import { devOrigins, devUrls, listenHost, parseHostOption } from './address.ts';
+import { devOrigins, devUrls, listenHost, parseHostOption, worldOrigin } from './address.ts';
 import { discoverModDirs } from './discover.ts';
 import { currentGeneration, initialGenerationState } from './generation.ts';
 import { superviseGo } from './goRuntime.ts';
-import { createPipeline, type WorldSource } from './pipeline.ts';
+import { createPipeline } from './pipeline.ts';
 import { createDevServer } from './server.ts';
 import { handleShutdown } from './shutdown.ts';
 import { bannerRows, listenFailure } from './startup.ts';
-import { createWatcher, planChanges, watchTargets, worldLockPath } from './watch.ts';
+import { createWatcher, planChanges, watchTargets } from './watch.ts';
 import { findWorldDist } from './worldAssets.ts';
+import { readWorldSource } from './worldSource.ts';
 
 const USAGE = 'usage: ubichill dev [world.yaml] [--port=<n>] [--host[=<addr>]] [--mods-dir=<dir>] [--max-users=<n>]';
 const DEFAULT_PORT = 3333;
 
 const argValue = (argv: string[], name: string): string | undefined =>
     argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
-
-/** world.yaml と、横に `.lock.json` があればそれも読む（壊れていればワールドの診断になる）。 */
-function readWorld(worldPath: string): WorldSource {
-    const lockPath = worldLockPath(worldPath);
-    const lock =
-        lockPath && existsSync(lockPath)
-            ? (() => {
-                  const parsed = (() => {
-                      try {
-                          return ModLockSchema.safeParse(JSON.parse(readFileSync(lockPath, 'utf-8')));
-                      } catch (error) {
-                          throw new Error(
-                              `${basename(lockPath)} が読めません: ${error instanceof Error ? error.message : error}`,
-                          );
-                      }
-                  })();
-                  if (!parsed.success)
-                      throw new Error(`${basename(lockPath)} が lock の形ではありません: ${parsed.error.message}`);
-                  return parsed.data;
-              })()
-            : undefined;
-    return {
-        raw: yaml.parse(readFileSync(worldPath, 'utf-8')) as unknown,
-        url: pathToFileURL(worldPath).href,
-        ...(lock ? { lock } : {}),
-    };
-}
 
 export async function runDev(argv: string[], term: Terminal): Promise<void> {
     if (argv.includes('--help')) {
@@ -112,6 +85,19 @@ export async function runDev(argv: string[], term: Terminal): Promise<void> {
     log.dev.debug(`手元の mod: ${[...modDirs.keys()].join('、') || 'なし'}`, modsRoot);
 
     const urls = devUrls(host, port, networkInterfaces());
+    // spec.assets が手元の素材と違うときは、違いが変わったときだけ知らせる（保存のたびに同じ警告を並べない）
+    const warnedDrift = { text: '' };
+    const loadWorld = (path: string) => {
+        const { source, drift } = readWorldSource(path, worldOrigin(urls, port));
+        const text = drift.join('\n');
+        if (text !== '' && text !== warnedDrift.text)
+            log.dev.warn(
+                `spec.assets・apiVersion が素材のファイルと合いません（手元のファイルで動かします）\n${drift.map((line) => `  ${line}`).join('\n')}`,
+                '公開の前に ubichill install で書き直してください',
+            );
+        warnedDrift.text = text;
+        return source;
+    };
     const go = superviseGo({
         binary: binary.path,
         origins: devOrigins(urls, port),
@@ -128,7 +114,7 @@ export async function runDev(argv: string[], term: Terminal): Promise<void> {
         {
             discoverMods: async () => discoverModDirs(cwd, modsDirArg).modDirs,
             compile: (dir) => compileMod(dir, compileLog),
-            loadWorld: async () => (worldPath ? readWorld(worldPath) : undefined),
+            loadWorld: async () => (worldPath ? loadWorld(worldPath) : undefined),
             go: () => go.current,
             broadcast: (event) => server.broadcast(event),
             log: { dev: log.dev, build: log.build },
@@ -142,6 +128,7 @@ export async function runDev(argv: string[], term: Terminal): Promise<void> {
         diagnostics: () => pipeline.diagnostics,
         goPort: () => go.current?.port,
         worldDist: worldDist.path,
+        worldAssetsDir: worldPath ? worldAssetsDirOf(worldPath) : undefined,
         onReconfigure: () => {
             log.dev.info('ブラウザからインスタンスを作り直します');
             pipeline.schedule({ mods: new Set(), reconfigure: true });

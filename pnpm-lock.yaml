@@ -308,6 +308,9 @@ importers:
       '@redis/client':
         specifier: ^6.4.0
         version: 6.4.0
+      '@ubichill/core-components':
+        specifier: workspace:*
+        version: link:../core-components
       '@ubichill/db':
         specifier: workspace:*
         version: link:../db

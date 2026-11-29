@@ -1,12 +1,15 @@
-apiVersion: ubichill.com/v1alpha1
+apiVersion: ubichill.com/v1alpha2
 kind: World
 metadata:
   name: wasm-demo
-  version: 1.0.0
+  version: 1.0.1
 spec:
   displayName: WASM デモ
   description: "mod に同梱した WASM で、同梱アセットと外部から取得したバイト列のチェックサムを計算するサンプル"
-  thumbnail: https://ubichill.com/world-thumbnails/wasm-demo.png
+  thumbnail: asset:thumbnail.png
+  # ワールドに含めた素材（中身は wasm-demo.assets/ に置き、ハッシュで固定する。ubichill install で書き直す）
+  assets:
+    thumbnail.png: sha256-IyHsxxJz3+I/KkCR7hDGVa7pl/1keBTp5EgEwCLqN/I=
   environment:
     worldSize:
       width: 800

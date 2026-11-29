@@ -1,6 +1,6 @@
-import type { InitialEntity } from '@ubichill/shared';
+import { type InitialEntity, type WorldDefinition, WorldDefinitionSchema, withInitialEntities } from '@ubichill/shared';
 import { drawnBoxesOf, enclosing, keepInside, type StageRect } from './drawnBounds';
-import { flattenForStage } from './entityTree';
+import { type EntityPath, flattenForStage, insertEntity } from './entityTree';
 
 /** 親の原点からの位置で、中身が描かれる範囲（描く側と同じ大きさ）。大きさの分かる Entity が無ければ null。 */
 export const contentBounds = (entities: readonly InitialEntity[]): StageRect | null =>
@@ -33,4 +33,17 @@ export function placementFor(
         x: whole(fit(point.x - b.x - b.width / 2, b.width, b.x, worldSize?.width)),
         y: whole(fit(point.y - b.y - b.height / 2, b.height, b.y, worldSize?.height)),
     };
+}
+
+/**
+ * プレハブ（置いた一式の親）を parent の子（null ならルート）に足したワールド。版を付け直してから確かめる
+ * （奥の層のプレハブを v1alpha1 のワールドに置くと、版を上げる前の検証で断られる）。通らなければ投げる。
+ */
+export function definitionWithPlaced(
+    definition: WorldDefinition,
+    parent: EntityPath | null,
+    placed: InitialEntity,
+): WorldDefinition {
+    const entities = insertEntity(definition.spec.initialEntities, parent, placed);
+    return WorldDefinitionSchema.parse(withInitialEntities(definition, entities));
 }

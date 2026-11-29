@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { devOrigins, devUrls, lanAddresses, listenHost, parseHostOption } from './address.ts';
+import { devOrigins, devUrls, lanAddresses, listenHost, parseHostOption, worldOrigin } from './address.ts';
 
 const interfaces = {
     lo0: [
@@ -87,5 +87,19 @@ describe('devUrls / devOrigins', () => {
 
     it('LAN の口が無い機械でも全部の口で起動できる（Network が空）', () => {
         expect(devUrls({ kind: 'all' }, 3333, {}).network).toEqual([]);
+    });
+});
+
+describe('worldOrigin（ワールドと素材の URL に使うオリジン）', () => {
+    it('手元だけなら localhost、LAN に出すなら LAN の URL（ほかの機械にも同じ素材の URL が配られる）', () => {
+        expect(worldOrigin(devUrls({ kind: 'loopback' }, 3333, interfaces), 3333)).toBe('http://localhost:3333');
+        expect(worldOrigin(devUrls({ kind: 'all' }, 3333, interfaces), 3333)).toBe('http://192.168.1.10:3333');
+        expect(worldOrigin(devUrls({ kind: 'address', host: 'fe80::1' }, 3333, interfaces), 3333)).toBe(
+            'http://[fe80::1]:3333',
+        );
+    });
+
+    it('LAN の口が無ければ localhost', () => {
+        expect(worldOrigin(devUrls({ kind: 'all' }, 4000, {}), 4000)).toBe('http://localhost:4000');
     });
 });

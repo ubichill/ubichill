@@ -1,7 +1,21 @@
-import { isCoreComponentNamespace, isCoreComponentType, readCoreComponentData } from '@ubichill/core-components';
+import {
+    assetKindOf,
+    isAssetPath,
+    isAssetRef,
+    isCoreComponentNamespace,
+    isCoreComponentType,
+    readCoreComponentData,
+} from '@ubichill/core-components';
 import { z } from 'zod';
 import { OVERLAY_MODES } from '../mod/entities';
 import { PackageAuthorSchema } from '../mod/packageRef';
+import {
+    ASSET_INTEGRITY_PATTERN,
+    assetRefUses,
+    v1alpha2FeaturesOf,
+    WORLD_API_VERSION_V1ALPHA2,
+    WORLD_API_VERSIONS,
+} from '../world/assetRefs';
 import { ModLockSchema } from './modLock.schema';
 import { WorldIdentitySchema } from './worldIdentity.schema';
 import { WorldVisibilitySchema } from './worldVisibility.schema';
@@ -16,6 +30,8 @@ export const LIMITS = {
     MAX_PUBLISH_REQUEST_SIZE: 512 * 1024,
     MAX_STRING_LENGTH: 1000,
     MAX_INITIAL_ENTITIES: 500,
+    /** ワールドに含める素材の数 */
+    MAX_WORLD_ASSETS: 500,
     MAX_COMPONENTS_PER_ENTITY: 32,
     MAX_DEPENDENCY_DEPTH: 3,
     MAX_TAGS: 10,
@@ -178,10 +194,34 @@ export function worldSourceLabel(source: WorldSource): string {
 /** 背景の画像の敷き方。cover はワールドの広さいっぱいに広げ、tile は元の大きさで並べる。 */
 export const BACKGROUND_IMAGE_FITS = ['cover', 'tile'] as const;
 
+/** 背景の画像・動画。http(s) の URL か、ワールドに含めた素材（`asset:<パス>`。種類は定義全体で確かめる） */
 const BackgroundImageUrl = z
     .string()
     .max(2048)
-    .refine((value) => z.url({ protocol: /^https?$/ }).safeParse(value).success, 'http(s) の URL を入れてください');
+    .refine(
+        (value) => z.url({ protocol: /^https?$/ }).safeParse(value).success || isAssetRef(value),
+        'http(s) の URL か、ワールドに含めた素材（asset:<パス>）を入れてください',
+    );
+
+/** サムネイル。今までどおりの URL か、ワールドに含めた画像 */
+const ThumbnailUrl = z
+    .string()
+    .refine(
+        (value) => z.url().safeParse(value).success || isAssetRef(value),
+        'URL か、ワールドに含めた画像（asset:<パス>）を入れてください',
+    );
+
+/** ワールドに含めた素材（パス → ハッシュ）。中身は YAML の隣の `<名前>.assets/<パス>` */
+const WorldAssetsSchema = z
+    .record(
+        z
+            .string()
+            .refine(isAssetPath, '素材のパスは <名前>.assets/ の中の相対パス（含められる拡張子）で書いてください'),
+        z.string().regex(ASSET_INTEGRITY_PATTERN, '素材のハッシュは sha256-<base64> で書いてください'),
+    )
+    .refine((assets) => Object.keys(assets).length <= LIMITS.MAX_WORLD_ASSETS, {
+        message: `素材は ${LIMITS.MAX_WORLD_ASSETS} 個までです`,
+    });
 
 /** Entity の視差（`parallax`）に入れられる範囲。 */
 export const PARALLAX_RANGE = { min: 0, max: 3 } as const;
@@ -457,30 +497,57 @@ export const WorldRequirementsSchema = z.object({
 });
 export type WorldRequirements = z.infer<typeof WorldRequirementsSchema>;
 
-export const WorldDefinitionSchema = z.object({
-    apiVersion: z.literal('ubichill.com/v1alpha1'),
-    kind: z.literal('World'),
-    metadata: z.object({
-        name: KebabCaseId,
-        version: SemVer,
-        author: AuthorSchema.optional(),
-    }),
-    spec: z.object({
-        displayName: SafeString,
-        description: SafeString.optional(),
-        thumbnail: z.string().url().optional(),
-        capacity: WorldCapacitySchema.default({ default: 10, max: 20 }),
-        environment: WorldEnvironmentSchema.optional(),
-        // 依存関係
-        dependencies: z.array(DependencySchema).optional(),
-        initialEntities: InitialEntitiesSchema,
-        permissions: WorldPermissionsSchema.optional(),
-        requires: WorldRequirementsSchema.optional(),
-        // mod 完全性ロック（保存時に焼き込む）。外部 provenance のワールドでは
-        // ロード時にこの hash と照合し、不一致 mod の実行を拒否する。
-        lock: ModLockSchema.optional(),
-    }),
-});
+export const WorldDefinitionSchema = z
+    .object({
+        apiVersion: z.enum(WORLD_API_VERSIONS, {
+            message: 'この ubichill が知らない形式の版です（新しい ubichill で作ったワールドかもしれません）',
+        }),
+        kind: z.literal('World'),
+        metadata: z.object({
+            name: KebabCaseId,
+            version: SemVer,
+            author: AuthorSchema.optional(),
+        }),
+        spec: z.object({
+            displayName: SafeString,
+            description: SafeString.optional(),
+            thumbnail: ThumbnailUrl.optional(),
+            capacity: WorldCapacitySchema.default({ default: 10, max: 20 }),
+            environment: WorldEnvironmentSchema.optional(),
+            assets: WorldAssetsSchema.optional(),
+            // 依存関係
+            dependencies: z.array(DependencySchema).optional(),
+            initialEntities: InitialEntitiesSchema,
+            permissions: WorldPermissionsSchema.optional(),
+            requires: WorldRequirementsSchema.optional(),
+            // mod 完全性ロック（保存時に焼き込む）。外部 provenance のワールドでは
+            // ロード時にこの hash と照合し、不一致 mod の実行を拒否する。
+            lock: ModLockSchema.optional(),
+        }),
+    })
+    .superRefine((def, ctx) => {
+        const listed = def.spec.assets ?? {};
+        for (const use of assetRefUses(def.spec)) {
+            if (!Object.hasOwn(listed, use.path)) {
+                ctx.addIssue({ code: 'custom', path: use.at, message: `素材 ${use.path} が spec.assets にありません` });
+            } else if (assetKindOf(use.path) !== use.kind) {
+                ctx.addIssue({
+                    code: 'custom',
+                    path: use.at,
+                    message: use.kind === 'video' ? '動画（mp4・webm）を入れてください' : '画像を入れてください',
+                });
+            }
+        }
+        // 新しい機能を使うワールドは新しい版で書く（古いサーバーには、知らない版として断らせる）
+        const features = v1alpha2FeaturesOf(def);
+        if (features.length > 0 && def.apiVersion !== WORLD_API_VERSION_V1ALPHA2) {
+            ctx.addIssue({
+                code: 'custom',
+                path: ['apiVersion'],
+                message: `${features.join('・')}を使うワールドは apiVersion を ${WORLD_API_VERSION_V1ALPHA2} にしてください`,
+            });
+        }
+    });
 
 export type WorldDefinition = z.infer<typeof WorldDefinitionSchema>;
 export type WorldEnvironment = z.infer<typeof WorldEnvironmentSchema>;

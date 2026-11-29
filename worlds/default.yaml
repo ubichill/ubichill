@@ -5,13 +5,23 @@ spec:
     default: 10
   displayName: Ubichill Home
   description: "Ubichill公式のホームワールド"
-  thumbnail: https://ubichill.com/world-thumbnails/home.png
+  thumbnail: asset:thumbnail.png
   environment:
     worldSize:
       width: 2000
       height: 1500
     # 星空（奥の層の mod）を読み込むまでの色。空のいちばん上の色にそろえる
     backgroundColor: "#050b1f"
+  # ワールドに含めた素材（中身は default.assets/ に置き、ハッシュで固定する。ubichill install で書き直す）
+  assets:
+    grass.svg: sha256-VNha+9oISIXdCu2o7eJqiRT9zCFM4NKGXjsK8FaePk8=
+    hill.svg: sha256-ew26f74S/CLEsP1/vZm56Jp/ILxzzdaKsQ8tC7L8YFM=
+    lantern.svg: sha256-WziyKYXXFIbz+0TYEXqTeu/pKTlZeiIGYGDiKNVhBEY=
+    mountains.svg: sha256-ux4pNIKWWjU9GpPsuiND7Xgw9k6/bkW4D5s29sCOU+g=
+    pines.svg: sha256-mt73OCfuoBNZEc7WGhg13/kCkZANWg0YFGxHenVn7i4=
+    signpost.svg: sha256-4+0g1AE+Cz/RzR9qUElOEHBUUdBCZfhk5EoDI/Y3NCU=
+    table.svg: sha256-+9DvLxexSiBmGdwCXx6n/jZCf5AsPo4Od9yKDR/feT8=
+    thumbnail.png: sha256-hjn542FtmqjccotltwokQhXMWxGabXvToTuYJnQFpBg=
   dependencies:
     - name: pen
       source:
@@ -51,7 +61,7 @@ spec:
         - type: core:image
           parallax: 0.7
           data:
-            src: https://ubichill.com/world-assets/home/mountains.svg
+            src: asset:mountains.svg
             fit: fill
             alt: ""
     - id: hill
@@ -61,7 +71,7 @@ spec:
       components:
         - type: core:image
           data:
-            src: https://ubichill.com/world-assets/home/hill.svg
+            src: asset:hill.svg
             fit: fill
             alt: ""
     - id: pines
@@ -71,7 +81,7 @@ spec:
       components:
         - type: core:image
           data:
-            src: https://ubichill.com/world-assets/home/pines.svg
+            src: asset:pines.svg
             fit: contain
             alt: ""
     - id: grass-left
@@ -81,7 +91,7 @@ spec:
       components:
         - type: core:image
           data:
-            src: https://ubichill.com/world-assets/home/grass.svg
+            src: asset:grass.svg
             fit: contain
             alt: ""
             motion: sway
@@ -92,7 +102,7 @@ spec:
       components:
         - type: core:image
           data:
-            src: https://ubichill.com/world-assets/home/grass.svg
+            src: asset:grass.svg
             fit: contain
             alt: ""
             motion: sway
@@ -115,7 +125,7 @@ spec:
       components:
         - type: core:image
           data:
-            src: https://ubichill.com/world-assets/home/signpost.svg
+            src: asset:signpost.svg
             fit: contain
             alt: ""
     - id: table
@@ -125,7 +135,7 @@ spec:
       components:
         - type: core:image
           data:
-            src: https://ubichill.com/world-assets/home/table.svg
+            src: asset:table.svg
             fit: contain
             alt: ""
     - id: lantern
@@ -135,7 +145,7 @@ spec:
       components:
         - type: core:image
           data:
-            src: https://ubichill.com/world-assets/home/lantern.svg
+            src: asset:lantern.svg
             fit: contain
             alt: ""
             motion: flicker
@@ -198,4 +208,4 @@ spec:
 metadata:
   name: default
   version: 1.1.0
-apiVersion: ubichill.com/v1alpha1
+apiVersion: ubichill.com/v1alpha2

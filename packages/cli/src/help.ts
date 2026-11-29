@@ -11,7 +11,7 @@ export const COMMANDS: readonly (readonly [usage: string, summary: string])[] = 
     ['prefab add|update|unpack <対象>', 'package のプレハブを配置・差分更新・Unpackする'],
     ['dev [world.yaml]', '手元の mod を本番と同じ Go で動かす開発サーバー'],
     ['build', 'mod をビルドする'],
-    ['install <world.yaml>', 'ワールドが使う mod を固定する（<world>.lock.json）'],
+    ['install <world.yaml>', 'ワールドが使う mod と素材を固定する（<world>.lock.json・spec.assets）'],
     ['update <world.yaml>', '版を固定した mod を最新にする'],
     ['verify [world.yaml]', 'mod のビルド（lock と署名）か、ワールドの署名を確かめる'],
     ['world build <world.yaml>', 'Go に渡すワールドの定義 JSON を作る'],

@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from 'react';
 import { HudIcon } from '@/components/hud/HudIcon';
-import { type AssetAccept, fileInputAccept } from '@/lib/worlds/worldAssets';
+import { type AssetAccept, driveAssetRefOf, fileInputAccept } from '@/lib/worlds/worldAssets';
 import { uploadWorldAsset } from '@/lib/worlds/worldAssetsApi';
 import { css } from '@/styled-system/css';
 import { editorButton } from '../recipes/button';
@@ -8,8 +8,9 @@ import { DrivePickerDialog } from './DrivePickerDialog';
 import { inputStyle } from './inspector/shared';
 
 /**
- * 素材（画像・動画）の URL の欄。「アップロード」でこのサーバーに上げ、「ドライブから選ぶ」で前に上げたものを選ぶ。
- * どちらも選んだらその場で URL を入れる。外のサイトの素材なら URL を直接入れる。accept で受け付ける種類を絞る。
+ * 素材（画像・動画）の欄。「アップロード」でこのサーバーに上げ、「ドライブから選ぶ」で前に上げたものを選ぶ。
+ * どちらも選んだらその場で、ワールドに含める参照（`asset:<hash>.<拡張子>`）を入れる（一覧 spec.assets は定義の側で付く）。
+ * 外のサイトの素材なら URL を直接入れる。accept で受け付ける種類を絞る。
  */
 export function WorldAssetField({
     value,
@@ -37,7 +38,7 @@ export function WorldAssetField({
         setUploading(true);
         setError(null);
         try {
-            onChange((await uploadWorldAsset(file, accept)).url);
+            onChange(driveAssetRefOf((await uploadWorldAsset(file, accept)).url));
         } catch (e) {
             setError(e instanceof Error ? e.message : '上げられませんでした');
         } finally {
@@ -48,7 +49,8 @@ export function WorldAssetField({
     return (
         <div className={css({ display: 'flex', flexDirection: 'column', gap: '1.5', w: 'full', minW: 0 })}>
             <input
-                type="url"
+                type="text"
+                inputMode="url"
                 name={name}
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
@@ -101,7 +103,7 @@ export function WorldAssetField({
                     accept={accept}
                     onClose={() => setPicking(false)}
                     onPick={(file) => {
-                        onChange(file.url);
+                        onChange(driveAssetRefOf(file.url));
                         setPicking(false);
                     }}
                 />

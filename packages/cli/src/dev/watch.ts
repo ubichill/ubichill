@@ -2,11 +2,12 @@
  * ファイルの変更を、どの mod をビルドし直すか・ワールドを作り直すかに分ける。
  *
  * 監視するのは mod のディレクトリ（再帰）と、mod の外で import しているファイルのディレクトリ、mod の一覧のディレクトリ、
- * world.yaml のディレクトリだけ（プロジェクト全体を再帰で見ない: node_modules を抱える monorepo で重く、Linux では
- * inotify の上限にも当たる）。
+ * world.yaml のディレクトリと隣の素材（`<名前>.assets/`、再帰）だけ（プロジェクト全体を再帰で見ない: node_modules を
+ * 抱える monorepo で重く、Linux では inotify の上限にも当たる）。
  */
 import { type FSWatcher, watch } from 'node:fs';
 import { dirname, resolve, sep } from 'node:path';
+import { worldAssetsDirOf } from '@ubichill/loader/world-assets';
 
 export interface ChangePlanInput {
     /** mod の id → ディレクトリ（絶対パス）。 */
@@ -47,7 +48,12 @@ export function planChanges(paths: readonly string[], input: ChangePlanInput): C
     for (const raw of paths) {
         const path = resolve(raw);
         if (isIgnoredPath(path)) continue;
-        if (input.worldPath && (path === input.worldPath || path === worldLockPath(input.worldPath)))
+        if (
+            input.worldPath &&
+            (path === input.worldPath ||
+                path === worldLockPath(input.worldPath) ||
+                within(path, worldAssetsDirOf(input.worldPath)))
+        )
             plan.reconfigure = true;
         if (input.modsRoot && dirname(path) === input.modsRoot) plan.rescan = true;
         for (const [id, dir] of input.modDirs) {
@@ -65,7 +71,10 @@ export interface WatchTarget {
     recursive: boolean;
 }
 
-/** 監視する場所: mod のディレクトリ（再帰）、外の入力のディレクトリ、mod の一覧のディレクトリ、world.yaml のディレクトリ。 */
+/**
+ * 監視する場所: mod のディレクトリ（再帰）、外の入力のディレクトリ、mod の一覧のディレクトリ、world.yaml のディレクトリと
+ * 隣の素材（再帰。まだ無ければ開けずに飛ばし、作られたら world.yaml のディレクトリの変更で見直す）。
+ */
 export function watchTargets(input: ChangePlanInput): WatchTarget[] {
     const targets = new Map<string, boolean>();
     for (const dir of input.modDirs.values()) targets.set(dir, true);
@@ -82,6 +91,8 @@ export function watchTargets(input: ChangePlanInput): WatchTarget[] {
     if (input.worldPath) {
         const dir = dirname(input.worldPath);
         targets.set(dir, targets.get(dir) ?? false);
+        const assets = worldAssetsDirOf(input.worldPath);
+        if (![...targets].some(([t, recursive]) => recursive && within(assets, t))) targets.set(assets, true);
     }
     return [...targets].map(([path, recursive]) => ({ path, recursive }));
 }

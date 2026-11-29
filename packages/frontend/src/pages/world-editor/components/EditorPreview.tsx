@@ -15,6 +15,7 @@ import {
     type InitialEntity,
     initiallyHiddenEntities,
     type ModLock,
+    resolveEntityAssetRefs,
     type WorldDefinition,
     type WorldEnvironmentData,
 } from '@ubichill/shared';
@@ -24,6 +25,7 @@ import { HOST_MOD_SOURCE, MOD_CDN_URL } from '@/lib/mods/modCdn';
 import { useSession } from '@/lib/session';
 import { useBlocks } from '@/lib/social/blocks';
 import { blockedAuthorsOf } from '@/lib/social/blocksState';
+import { editorAssetUrl, editorAssetValue } from '@/lib/worlds/editorAssets';
 import { fetchWorld } from '@/lib/worlds/instancesApi';
 import { createPortalLookup } from '@/lib/worlds/portalDestination';
 import { css } from '@/styled-system/css';
@@ -84,7 +86,7 @@ interface EditorPreviewProps {
  * - 編集オーバーレイは `overlay` で渡し、その上に重ねる（pointer-events: auto を持つ）
  */
 export function EditorPreview({
-    definition,
+    definition: written,
     overlay,
     fillContainer = false,
     hiddenIndices,
@@ -93,14 +95,23 @@ export function EditorPreview({
     roomLook = false,
     rootRef,
 }: EditorPreviewProps) {
+    // ワールドに含めた素材（エディタで上げたドライブの素材）は、このサーバーのドライブから描く
+    const initialEntities = useMemo(
+        () => resolveEntityAssetRefs(written.spec.initialEntities, editorAssetUrl),
+        [written.spec.initialEntities],
+    );
+    const definition = useMemo(
+        () => ({ ...written, spec: { ...written.spec, initialEntities } }),
+        [written, initialEntities],
+    );
     const env = definition.spec.environment;
     const environment: WorldEnvironmentData = useMemo(
         () => ({
             backgroundColor: env?.backgroundColor ?? '#F0F8FF',
             worldSize: env?.worldSize ?? { width: 2000, height: 1500 },
-            backgroundImage: env?.backgroundImage,
+            backgroundImage: env?.backgroundImage && editorAssetValue(env.backgroundImage),
             backgroundImageFit: env?.backgroundImageFit,
-            backgroundVideo: env?.backgroundVideo,
+            backgroundVideo: env?.backgroundVideo && editorAssetValue(env.backgroundVideo),
             backgroundVideoFade: env?.backgroundVideoFade,
             backgroundParallax: env?.backgroundParallax,
         }),

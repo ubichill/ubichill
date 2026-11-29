@@ -24,9 +24,6 @@ describe('staticAssetHeaders', () => {
         expect(staticAssetHeaders('/app/frontend/dist/world-thumbnails/home.png')).toEqual({
             'Access-Control-Allow-Origin': '*',
         });
-        expect(staticAssetHeaders('/app/frontend/dist/world-assets/home/hill.svg')).toEqual({
-            'Access-Control-Allow-Origin': '*',
-        });
         expect(staticAssetHeaders('/app/frontend/dist/icon.png')).toEqual({});
     });
 

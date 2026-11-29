@@ -1,9 +1,15 @@
-import { flattenGameObject, type InitialEntity, resolveOverlayMode } from '@ubichill/shared';
+import {
+    flattenGameObject,
+    type InitialEntity,
+    resolveOverlayMode,
+    type WorldDefinition,
+    WorldDefinitionSchema,
+} from '@ubichill/shared';
 import { describe, expect, it } from 'vitest';
 import { entityWithComponentAt } from './addComponent';
 import { decodePrefabDrag, encodePrefabDrag } from './dnd';
 import { drawnBox, enclosing } from './drawnBounds';
-import { centerOf, contentBounds, placementFor } from './prefabPlacement';
+import { centerOf, contentBounds, definitionWithPlaced, placementFor } from './prefabPlacement';
 
 const box = (id: string, x: number, y: number, w?: number, h?: number, children: InitialEntity[] = []) => ({
     id,
@@ -245,5 +251,32 @@ describe('prefab drag', () => {
         expect(decodePrefabDrag('https://example.com/a/b')).toBeNull();
         expect(decodePrefabDrag('pen/pen-set/extra')).toBeNull();
         expect(decodePrefabDrag('Pen/Set')).toBeNull();
+    });
+});
+
+describe('definitionWithPlaced', () => {
+    const world = (): WorldDefinition =>
+        WorldDefinitionSchema.parse({
+            apiVersion: 'ubichill.com/v1alpha1',
+            kind: 'World',
+            metadata: { name: 'room', version: '1.0.0' },
+            spec: { displayName: 'Room', initialEntities: [box('ground', 0, 0, 100, 100)] },
+        });
+
+    it('奥の層のプレハブを v1alpha1 のワールドに置くと、v1alpha2 にして置ける', () => {
+        const sky = withParts(box('sky', 0, 0), [part({ type: 'sky:starry', overlay: 'backdrop' })]);
+        const placed = definitionWithPlaced(world(), null, sky);
+        expect(placed.apiVersion).toBe('ubichill.com/v1alpha2');
+        expect(placed.spec.initialEntities.map((e) => e.id)).toEqual(['ground', 'sky']);
+    });
+
+    it('子として置ける。新しい機能を使わなければ版はそのまま', () => {
+        const placed = definitionWithPlaced(world(), [0], box('tree', 10, 10, 20, 20));
+        expect(placed.apiVersion).toBe('ubichill.com/v1alpha1');
+        expect(placed.spec.initialEntities[0]?.children.map((e) => e.id)).toEqual(['tree']);
+    });
+
+    it('検証に通らなければ投げる（同じ id）', () => {
+        expect(() => definitionWithPlaced(world(), null, box('ground', 0, 0))).toThrow();
     });
 });

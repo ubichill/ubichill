@@ -154,4 +154,41 @@ describe('runUpdate', () => {
         const rewritten = readFileSync(worldPath, 'utf-8');
         expect(rewritten).toMatch(/version: 1\.0\.0/); // pen は対象外なので書き換わらない
     });
+
+    describe('ワールドに含めた素材', () => {
+        const withThumbnail = () =>
+            writeFileSync(
+                worldPath,
+                readFileSync(worldPath, 'utf-8').replace(
+                    '  displayName: test # コメントは保持されるべき',
+                    '  displayName: test # コメントは保持されるべき\n  thumbnail: asset:thumb.png',
+                ),
+            );
+
+        it('版を上げるときも spec.assets と apiVersion を今のファイルから書き直す（消さない）', async () => {
+            withThumbnail();
+            mkdirSync(join(dir, 'world.assets'));
+            writeFileSync(join(dir, 'world.assets', 'thumb.png'), 'v1');
+            await runUpdate([worldPath, `--mods-dir=${modsDir}`], silentLogger);
+            const first = yaml.parse(readFileSync(worldPath, 'utf-8'));
+            expect(first.apiVersion).toBe('ubichill.com/v1alpha2');
+            expect(first.spec.assets).toEqual({ 'thumb.png': sri('v1') });
+            expect(first.spec.dependencies[0].source.version).toBe('2.0.0');
+
+            writeFileSync(join(dir, 'world.assets', 'thumb.png'), 'v2');
+            await runUpdate([worldPath, `--mods-dir=${modsDir}`], silentLogger);
+            const rewritten = readFileSync(worldPath, 'utf-8');
+            expect(yaml.parse(rewritten).spec.assets).toEqual({ 'thumb.png': sri('v2') });
+            expect(rewritten).toContain('# コメントは保持されるべき');
+        });
+
+        it('素材のファイルが無ければ、何も書き換えずに失敗する', async () => {
+            withThumbnail();
+            const before = readFileSync(worldPath, 'utf-8');
+            await expect(runUpdate([worldPath, `--mods-dir=${modsDir}`], silentLogger)).rejects.toThrow(
+                /素材のファイルがありません: .*world\.assets\/thumb\.png/,
+            );
+            expect(readFileSync(worldPath, 'utf-8')).toBe(before);
+        });
+    });
 });
