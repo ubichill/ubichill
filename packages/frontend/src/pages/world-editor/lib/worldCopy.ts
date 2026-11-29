@@ -1,10 +1,4 @@
-import {
-    assetUrlOf,
-    type ModLock,
-    resolveAssetRefs,
-    type WorldDefinition,
-    WorldDefinitionSchema,
-} from '@ubichill/shared';
+import { type ModLock, resolveWorldAssets, type WorldDefinition, WorldDefinitionSchema } from '@ubichill/shared';
 import yaml from 'yaml';
 
 /**
@@ -38,6 +32,6 @@ export async function loadWorldCopy(url: string, deps: WorldCopyDeps): Promise<W
     const world = await deps.resolve(url);
     const parsed = WorldDefinitionSchema.safeParse(yaml.parse(await deps.fetchText(world.source.url)));
     if (!parsed.success) throw new Error('ワールドの YAML を読めません');
-    const pinned = resolveAssetRefs(parsed.data, (path) => assetUrlOf(world.source.url, path));
+    const pinned = resolveWorldAssets(parsed.data, world.source.url);
     return worldCopy(pinned, deps.newName(), world.lock);
 }

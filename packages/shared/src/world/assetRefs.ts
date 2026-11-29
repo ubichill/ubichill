@@ -112,9 +112,23 @@ export function assetBaseOf(worldUrl: string): string {
     return `${clean.replace(/\.ya?ml$/i, '')}.assets/`;
 }
 
-/** 素材の URL（パスの区切りごとにエンコードする） */
-export const assetUrlOf = (worldUrl: string, path: string): string =>
-    `${assetBaseOf(worldUrl)}${path.split('/').map(encodeURIComponent).join('/')}`;
+/** 素材の URL に付ける、中身ごとに変わる印の長さ（cache を分けるだけなので短くてよい） */
+const ASSET_VERSION_LENGTH = 16;
+
+/**
+ * 素材の URL（パスの区切りごとにエンコードする）。ハッシュがあれば中身から作った `?v=` を付ける。
+ * 同じパスの中身が次の版で変わっても URL が変わるので、置き場所や CDN の cache の設定に頼らず古い絵を見せない
+ * （Cloudflare は svg・png に、配る側の no-cache を無視して長い cache を付ける）。配る側は `?v=` を読まない。
+ */
+export function assetUrlOf(worldUrl: string, path: string, integrity?: string): string {
+    const url = `${assetBaseOf(worldUrl)}${path.split('/').map(encodeURIComponent).join('/')}`;
+    const version = integrity === undefined ? null : driveHashOfIntegrity(integrity);
+    return version === null ? url : `${url}?v=${version.slice(0, ASSET_VERSION_LENGTH)}`;
+}
+
+/** 定義の中の素材の参照を、ワールドの URL の隣の素材の URL にする（部屋で読むとき・別の URL に移すとき） */
+export const resolveWorldAssets = (def: WorldDefinition, worldUrl: string): WorldDefinition =>
+    resolveAssetRefs(def, (path) => assetUrlOf(worldUrl, path, def.spec.assets?.[path]));
 
 /** v1alpha2 で足した機能のうち、定義が使っているもの（人に見せる名前） */
 export function v1alpha2FeaturesOf(def: Pick<WorldDefinition, 'spec'>): string[] {

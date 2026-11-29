@@ -128,17 +128,36 @@ describe('素材の URL', () => {
         });
         const on = (url: string) => definitionToResolved(world, url, { kind: WorldSourceKind.Url, url });
         const a = on('https://a.example/api/v1/authors/ubichill/worlds/home.yaml');
-        expect(a.thumbnail).toBe('https://a.example/api/v1/authors/ubichill/worlds/home.assets/thumbnail.png');
+        expect(a.thumbnail).toBe(
+            'https://a.example/api/v1/authors/ubichill/worlds/home.assets/thumbnail.png?v=47DEQpj8HBSa-_TI',
+        );
         expect(a.environment.backgroundVideo).toBe(
-            'https://a.example/api/v1/authors/ubichill/worlds/home.assets/bg.webm',
+            'https://a.example/api/v1/authors/ubichill/worlds/home.assets/bg.webm?v=47DEQpj8HBSa-_TI',
         );
         expect(a.initialEntities[0]?.components[0]?.data.src).toBe('https://cdn.example/x.webp');
         expect(a.initialEntities[0]?.children[0]?.components[0]?.data.src).toBe(
-            'https://a.example/api/v1/authors/ubichill/worlds/home.assets/art/hill.svg',
+            'https://a.example/api/v1/authors/ubichill/worlds/home.assets/art/hill.svg?v=47DEQpj8HBSa-_TI',
         );
         // 同じ定義でも、配るサーバーごとに自分の素材を指す
         const b = on('https://b.example/api/v1/authors/ubichill/worlds/home.yaml');
-        expect(b.thumbnail).toBe('https://b.example/api/v1/authors/ubichill/worlds/home.assets/thumbnail.png');
+        expect(b.thumbnail).toBe(
+            'https://b.example/api/v1/authors/ubichill/worlds/home.assets/thumbnail.png?v=47DEQpj8HBSa-_TI',
+        );
+    });
+
+    it('中身から作った ?v= を付ける（同じパスの中身が変われば URL も変わり、CDN の cache に古い絵が残らない）', () => {
+        const other = 'sha256-ew26f74S/CLEsP1/vZm56Jp/ILxzzdaKsQ8tC7L8YFM=';
+        expect(assetUrlOf('https://a.example/w.yaml', 'hill.svg', INTEGRITY)).toBe(
+            'https://a.example/w.assets/hill.svg?v=47DEQpj8HBSa-_TI',
+        );
+        expect(assetUrlOf('https://a.example/w.yaml', 'hill.svg', other)).toBe(
+            'https://a.example/w.assets/hill.svg?v=ew26f74S_CLEsP1_',
+        );
+        // ハッシュが無い・読めないときは付けない
+        expect(assetUrlOf('https://a.example/w.yaml', 'hill.svg')).toBe('https://a.example/w.assets/hill.svg');
+        expect(assetUrlOf('https://a.example/w.yaml', 'hill.svg', 'sha384-x')).toBe(
+            'https://a.example/w.assets/hill.svg',
+        );
     });
 
     it('mod の data は src という名前でも参照として読まない', () => {

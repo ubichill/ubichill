@@ -75,9 +75,9 @@ describe('loadWorldCopy', () => {
             fetchText: async () => yaml.stringify(withAssets),
             newName: () => 'fresh',
         });
-        expect(copy.spec.thumbnail).toBe('https://cdn.example.com/worlds/w.assets/thumbnail.png');
+        expect(copy.spec.thumbnail).toBe('https://cdn.example.com/worlds/w.assets/thumbnail.png?v=47DEQpj8HBSa-_TI');
         expect(copy.spec.initialEntities[0]?.components[0]?.data.src).toBe(
-            'https://cdn.example.com/worlds/w.assets/art/hill.svg',
+            'https://cdn.example.com/worlds/w.assets/art/hill.svg?v=47DEQpj8HBSa-_TI',
         );
     });
 

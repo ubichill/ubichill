@@ -64,9 +64,9 @@ spec:
             buildInstanceDefinition({ worldPath: '/w/home.yaml', worldText: withAsset, worldUrl }).snapshot.entities[0]
                 ?.data;
         expect(srcOf('https://worlds.example/home.yaml')).toMatchObject({
-            src: 'https://worlds.example/home.assets/hill.svg',
+            src: `https://worlds.example/home.assets/hill.svg?v=${'A'.repeat(16)}`,
         });
-        expect(srcOf()).toMatchObject({ src: 'file:///w/home.assets/hill.svg' });
+        expect(srcOf()).toMatchObject({ src: `file:///w/home.assets/hill.svg?v=${'A'.repeat(16)}` });
         expect(() => srcOf('file:///w/home.yaml')).toThrow('--world-url は http(s) の URL です');
     });
 

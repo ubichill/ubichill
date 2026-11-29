@@ -215,7 +215,7 @@ spec:
 ```
 
 - 参照（`asset:<パス>`）を書ける場所: `thumbnail`・`environment.backgroundImage`・`environment.backgroundVideo`・`core:image` の `src`。mod の data には書けない（mod の約束は mod が決める）。
-- 読む側は、読んだワールドの URL から素材の URL を決める: `https://a.example/worlds/default.yaml` なら `https://a.example/worlds/default.assets/hill.svg`。作者は別の場所を指せない。同じ定義でも、配るサーバーごとに自分の素材を使う（本体の Home はどのサーバーでも自分の `default.assets/` を使う）。
+- 読む側は、読んだワールドの URL から素材の URL を決める: `https://a.example/worlds/default.yaml` なら `https://a.example/worlds/default.assets/hill.svg`。作者は別の場所を指せない。同じ定義でも、配るサーバーごとに自分の素材を使う（本体の Home はどのサーバーでも自分の `default.assets/` を使う）。読む側は中身のハッシュから作った `?v=<16 文字>` を付けて読む（中身が変われば URL が変わり、CDN やブラウザの cache に古い絵が残らない）。置く側は `?v=` を読まずにファイルを返せばよい。
 - パス: `<名前>.assets/` の中の相対パス（区切りは `/`）。`.`・`..`・空の区切り、`\`・`?`・`#`・`:`・`%`・空白は書けない。拡張子は小文字で、画像は `svg`・`webp`・`png`・`jpg`・`gif`・`avif`、動画は `mp4`・`webm`。背景の動画には動画、ほかの場所には画像だけ。
 - ハッシュは定義の中にあるので、作者の署名が素材の中身まで守る。参照した素材が `spec.assets` に無い定義は不正。
 - 書くのは手でなくてよい: 参照を書いて `ubichill install <world.yaml>` を実行すると、`<名前>.assets/` のファイルからハッシュを計算して `spec.assets` と `apiVersion` を書く。CI の `install --check` は、書いた値とファイルが食い違うと落ちる。`ubichill publish --out=<dir>` は素材も書き出す。
