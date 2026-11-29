@@ -45,6 +45,7 @@ const IMAGE_REJECTION_STATUS: Readonly<Record<ImageRejectionCode, number>> = {
     'too-large': 413,
     unsupported: 415,
     'too-many-pixels': 422,
+    'too-many-frames': 422,
     undecodable: 422,
 };
 

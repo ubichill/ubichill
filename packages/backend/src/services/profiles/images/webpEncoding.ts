@@ -14,6 +14,11 @@ export const LOSSLESS_WEBP: WebpOptions = { lossless: true };
  * 256 色以下なら 2048×2048 でも数十 ms で終わるので、ふつうは届かない。
  */
 export const LOSSLESS_TIMEOUT_SECONDS = 1;
+/**
+ * 動く GIF を可逆でも作るのにかけてよい秒数。GIF はどのコマも 256 色以下なので可逆が小さくなりやすく、ドット絵の縁もにじまない。
+ * 全部のコマの画素数に上限があるので（WORLD_ASSET_MAX_ANIMATION_PIXELS）、ふつうは数秒で終わる。
+ */
+export const ANIMATED_LOSSLESS_TIMEOUT_SECONDS = 10;
 
 const LOSSLESS_CANDIDATES: ReadonlySet<string> = new Set(['png', 'gif']);
 const MAX_PALETTE = 256;

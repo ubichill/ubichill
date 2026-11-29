@@ -1,7 +1,7 @@
 /**
- * 使われていないワールドの画像の掃除。このサーバーのどのワールド（下書き・版）からも指されず、上げて（上げ直して）から
- * 猶予を過ぎた画像を消す。猶予は、エディタで上げてまだ保存していない画像を守る。何を「使われている」とするかと、
- * 自動で消すのを止めた人の画像を残すのは repository。
+ * 使われていないワールドの素材（画像・動画）の掃除。このサーバーのどのワールド（下書き・版）からも指されず、上げて（上げ直して）から
+ * 猶予を過ぎた素材を消す。猶予は、エディタで上げてまだ保存していない素材を守る。何を「使われている」とするか
+ * （shared の WORLD_ASSET_REFERENCE_PATTERN。拡張子は問わない）と、自動で消すのを止めた人の素材を残すのは repository。
  */
 import { WORLD_ASSET_UNUSED_GRACE_DAYS } from '@ubichill/shared';
 import type { LeaseGate } from '../cluster/leaseGate';
@@ -47,7 +47,7 @@ export function createWorldAssetSweep(deps: WorldAssetSweepDeps) {
         const total = await removeFrom({ count: 0, bytes: 0 });
         if (total.count > 0) {
             deps.log(
-                `使われていないワールドの画像を ${total.count} 枚（${(total.bytes / MB).toFixed(1)} MB）消しました`,
+                `使われていないワールドの素材を ${total.count} 個（${(total.bytes / MB).toFixed(1)} MB）消しました`,
             );
         }
         return total;

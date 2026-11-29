@@ -7,7 +7,7 @@ import { ENTITY_DRAG_MIME } from '../../lib/dnd';
 import { findEntityPath, getEntityAt, resolveEntityIdByPathKey } from '../../lib/entityTree';
 import { refTargetError } from '../../lib/referenceProblems';
 import { CloseIcon } from '../hierarchy/hierarchyIcons';
-import { ImageUrlInput } from '../ImageUrlInput';
+import { WorldAssetField } from '../WorldAssetField';
 import { defaultForType, displayedFieldValue } from './fieldValues';
 import { ColorInput, NumberInput } from './primitives';
 import { detectType, inputStyle, textareaStyle } from './shared';
@@ -211,7 +211,7 @@ function DeclaredInput({
         );
     }
     if (spec.type === 'image') {
-        return <ImageUrlInput name={name} value={String(value ?? '')} onChange={onChange} />;
+        return <WorldAssetField accept="image" name={name} value={String(value ?? '')} onChange={onChange} />;
     }
     if (spec.type === 'url') {
         return (

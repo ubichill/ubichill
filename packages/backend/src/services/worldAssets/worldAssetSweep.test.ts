@@ -50,7 +50,7 @@ describe('createWorldAssetSweep', () => {
         const { sweep, state, logs } = setup({ pending: 3, byteSize: HALF_MB });
         expect(await sweep.runOnce(AT)).toEqual({ count: 3, bytes: 3 * HALF_MB });
         expect(state.calls).toEqual([{ cutoff: new Date('2026-11-15T06:00:00Z'), limit: WORLD_ASSET_SWEEP.batch }]);
-        expect(logs).toEqual(['使われていないワールドの画像を 3 枚（1.5 MB）消しました']);
+        expect(logs).toEqual(['使われていないワールドの素材を 3 個（1.5 MB）消しました']);
     });
 
     it('リースを持っていなければ（ほかの backend が担当）何も消さない', async () => {
@@ -88,6 +88,6 @@ describe('createWorldAssetSweep', () => {
         expect(await sweep.runOnce(AT)).toEqual({ count: 500, bytes: 500 * HALF_MB });
         expect(state.calls).toHaveLength(1);
         expect(state.pending).toBe(1000);
-        expect(logs).toEqual(['使われていないワールドの画像を 500 枚（250.0 MB）消しました']);
+        expect(logs).toEqual(['使われていないワールドの素材を 500 個（250.0 MB）消しました']);
     });
 });

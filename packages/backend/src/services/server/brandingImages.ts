@@ -13,7 +13,10 @@ import {
     processImage,
 } from '../profiles/images/processImage';
 
-export type ServerImage = Omit<ProcessedImage, 'contentType'> & { variant: ServerImageVariant; contentType: string };
+export type ServerImage = Omit<ProcessedImage, 'contentType' | 'animated'> & {
+    variant: ServerImageVariant;
+    contentType: string;
+};
 
 export type ServerImageResult =
     | { ok: true; images: ServerImage[] }
