@@ -35,7 +35,7 @@ const THICKNESS_OPTIONS = [2, 4, 8, 12];
 // 見た目は置いた人が決める設定なので読むだけ（sync にすると書く権限まで要る）。
 // 読み終えるまでは ''（板を描かない。明るい板が一瞬出てから消えるのを避ける）。書いていなければ panel
 const tray = Ubi.state.define({ look: '' });
-const applyLook = (self: { data?: unknown } | undefined) => {
+const applyLook = (self: { data?: unknown } | null | undefined) => {
     const look = (self?.data as { look?: unknown } | undefined)?.look;
     tray.local.look = typeof look === 'string' ? look : 'panel';
 };
