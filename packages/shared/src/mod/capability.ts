@@ -55,6 +55,17 @@ export const CAPABILITY_CATALOG = {
         label: 'UI の描画',
         description: '自身の UI をワールド内に描画する',
     },
+    'surface:draw': {
+        // 描くのは自分の箱の中だけで、外へは何も出ない（ui:render と同じ）。大きさ・止める時は Host が決める。
+        // WebGL から GPU の名前を読む拡張は Worker の封鎖が塞ぐ。OffscreenCanvas は面が無くても Worker で作れるので、
+        // 端末を見分けられる情報はこの権限で増えない。
+        risk: 'safe',
+        commands: [CommandType.SURFACE_OPEN],
+        label: '描く面',
+        // 止める合図と大きさから mod に分かること（指紋になりうる）も書く
+        description:
+            '自分の枠の中に、2D・WebGL で絵を描く。mod には、動きを減らす設定か・画面の倍率（2 まで）・タブが見えているかが分かる',
+    },
     'asset:read': {
         // 自分の配布物（lock で固定した manifest の integrity と一致するもの）だけを読む。外部には出ない。
         risk: 'safe',
@@ -191,6 +202,7 @@ export const CAPABILITY_DETECTORS: readonly CapabilityDetector[] = [
     { cap: 'event:broadcast', api: 'Ubi.event.broadcast', test: (c) => /\.broadcast\s*\(/.test(c) },
     { cap: 'host:message', api: 'Ubi.event.sendToHost', test: (c) => /\.sendToHost\s*\(/.test(c) },
     { cap: 'canvas:draw', api: 'Ubi.canvas.*', test: (c) => /\bUbi\.canvas\b/.test(c) },
+    { cap: 'surface:draw', api: 'Ubi.surface.*', test: (c) => /\bUbi\.surface\b/.test(c) },
     { cap: 'media:control', api: 'Ubi.media.*', test: (c) => /\bUbi\.media\b/.test(c) },
 ];
 

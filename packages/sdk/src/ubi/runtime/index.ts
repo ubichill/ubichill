@@ -27,7 +27,9 @@ export type RuntimeFeature =
     /** `component: 'core:media'` の参照を `Ubi.media.*` の描画先にする。古い Host は `<video>` を作らない */
     | 'media:surface'
     /** `Ubi.canvas` のストロークの `mode: 'erase'` と `Ubi.canvas.replaceStrokes`。古い Host は消しゴムを描き足しとして描き、描き直しを捨てる */
-    | 'canvas:erase';
+    | 'canvas:erase'
+    /** `Ubi.surface`（Component の箱に描く面）。古い Host には `Ubi.surface` 自体が無い */
+    | 'surface';
 
 export type RuntimeModule = {
     /** Host のプロトコル版（`PROTOCOL_VERSION`）。 */
@@ -63,6 +65,7 @@ const HOST_FEATURE_PROTOCOL: Partial<Record<RuntimeFeature, number>> = {
     'event:ref': 6,
     'media:surface': 6,
     'canvas:erase': 7,
+    surface: 8,
 };
 
 function validates(webAssembly: typeof WebAssembly | undefined, bytes: Uint8Array<ArrayBuffer>): boolean {

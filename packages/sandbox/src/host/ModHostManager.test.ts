@@ -1,4 +1,4 @@
-import { CommandType, HostEventType, UbiErrorCode } from '@ubichill/shared';
+import { CommandType, HostEventType, UbiError, UbiErrorCode } from '@ubichill/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAX_EMIT_DATA_BYTES } from './commandDispatch';
 import { ModHostManager } from './ModHostManager';
@@ -9,12 +9,13 @@ import {
     resetDiagnosticThrottleForTests,
     setDiagnosticHandler,
 } from './modDiagnostics';
-import type { HostHandlers, ModHostManagerOptions } from './types';
+import type { HostHandlers, HostSurfaceContext, ModHostManagerOptions } from './types';
 
 /** Worker の代わり。Host が送ったものを記録し、Worker からのメッセージを流し込める。 */
 class FakeWorker {
     static last: FakeWorker | undefined;
     readonly posted: unknown[] = [];
+    readonly transfers: unknown[][] = [];
     readonly listeners: Array<(event: MessageEvent) => void> = [];
     onerror: ((event: ErrorEvent) => void) | null = null;
     constructor() {
@@ -23,8 +24,9 @@ class FakeWorker {
     addEventListener(type: string, listener: (event: MessageEvent) => void): void {
         if (type === 'message') this.listeners.push(listener);
     }
-    postMessage(message: unknown): void {
+    postMessage(message: unknown, transfer: unknown[] = []): void {
         this.posted.push(message);
+        this.transfers.push(transfer);
     }
     terminate(): void {}
     send(data: unknown): void {
@@ -127,5 +129,162 @@ describe('ModHostManager: 許されていないコマンドの拒否', () => {
             undefined,
         );
         expect(diagnostics).toEqual([expect.objectContaining({ code: UbiErrorCode.RESOURCE_LIMIT_EXCEEDED })]);
+    });
+});
+
+describe('ModHostManager: 描く面', () => {
+    class FakeOffscreenCanvas {}
+    const state = {
+        surfaceId: 's1',
+        width: 200,
+        height: 100,
+        cssWidth: 100,
+        cssHeight: 50,
+        rect: { x: 0, y: 0, width: 100, height: 50 },
+        activity: 'running' as const,
+    };
+
+    beforeEach(() => {
+        vi.stubGlobal('Worker', FakeWorker);
+        vi.stubGlobal('OffscreenCanvas', FakeOffscreenCanvas);
+    });
+
+    afterEach(() => {
+        for (const manager of managers.splice(0)) manager.destroy();
+        resetRegistryForTests();
+        vi.unstubAllGlobals();
+    });
+
+    const open = (id: string) => ({ type: CommandType.SURFACE_OPEN, id, payload: {} });
+
+    it('初期化の前に開いても、OffscreenCanvas を移すものとして積み、READY の後に一緒に送る', async () => {
+        const canvas = new FakeOffscreenCanvas();
+        const manager = new ModHostManager({
+            modCode: '',
+            modId: 'sky:starry',
+            disableAutoTick: true,
+            capabilities: ['surface:draw'],
+            handlers: { onSurfaceOpen: () => ({ canvas: canvas as OffscreenCanvas, state }) },
+        });
+        managers.push(manager);
+        const worker = FakeWorker.last as FakeWorker;
+        // mod の最上位のコードが open() を呼ぶと、READY より先に届く
+        worker.send(open('r1'));
+        await flush();
+        expect(rpcResponses(worker)).toEqual([]);
+
+        worker.send({ type: CommandType.CMD_READY, payload: { protocolVersion: 8 } });
+        const index = worker.posted.findIndex((m) => (m as { id?: string }).id === 'r1');
+        expect(worker.posted[index]).toMatchObject({ success: true, data: { canvas, state } });
+        expect(worker.transfers[index]).toEqual([canvas]);
+    });
+
+    it('頼み直されたら前の面を片付けてから置き直す（応答を受け取り損ねた open() を開き直せる。面は常に 1 つ）', async () => {
+        const contexts: HostSurfaceContext[] = [];
+        const onSurfaceOpen = vi.fn((context: HostSurfaceContext) => {
+            // 置き直すときは、新しい面を置く前に前の面が片付いている
+            expect(contexts.every((previous) => previous.signal.aborted)).toBe(true);
+            contexts.push(context);
+            return { canvas: new FakeOffscreenCanvas() as OffscreenCanvas, state };
+        });
+        const worker = start({ capabilities: ['surface:draw'], handlers: { onSurfaceOpen } });
+        worker.send(open('r1'));
+        worker.send(open('r2'));
+        await flush();
+        expect(onSurfaceOpen).toHaveBeenCalledTimes(2);
+        expect(rpcResponses(worker)).toEqual([
+            expect.objectContaining({ id: 'r1', success: true }),
+            expect.objectContaining({ id: 'r2', success: true }),
+        ]);
+        const [first, second] = contexts;
+        expect(first?.signal.aborted).toBe(true);
+        expect(second?.signal.aborted).toBe(false);
+
+        // 片付けた面の状態は送らない
+        first?.sendState({ ...state, activity: 'paused' });
+        second?.sendState({ ...state, width: 300 });
+        const surfaceEvents = worker.posted.filter((m) => (m as { type?: string }).type === 'EVT_SURFACE_STATE');
+        expect(surfaceEvents).toEqual([{ type: 'EVT_SURFACE_STATE', payload: { ...state, width: 300 } }]);
+
+        for (const manager of managers.splice(0)) manager.destroy();
+        expect(second?.signal.aborted).toBe(true);
+    });
+
+    it('Host が開けなかった（例外）ときは権利を返し、次の open() で開ける', async () => {
+        const opened = { count: 0 };
+        const onSurfaceOpen = vi.fn(() => {
+            opened.count += 1;
+            if (opened.count === 1) throw new Error('まだ置く場所がない');
+            return { canvas: new FakeOffscreenCanvas() as OffscreenCanvas, state };
+        });
+        const worker = start({ capabilities: ['surface:draw'], handlers: { onSurfaceOpen } });
+        worker.send(open('r1'));
+        await flush();
+        worker.send(open('r2'));
+        await flush();
+        expect(onSurfaceOpen).toHaveBeenCalledTimes(2);
+        expect(rpcResponses(worker)).toEqual([
+            expect.objectContaining({ id: 'r1', success: false, errorCode: UbiErrorCode.RPC_HANDLER_ERROR }),
+            expect.objectContaining({ id: 'r2', success: true }),
+        ]);
+    });
+
+    it('Host が今だけ置けないと断った code（RPC_HANDLER_ERROR）はそのまま返し、開けなかった面の signal も片付ける', async () => {
+        const contexts: HostSurfaceContext[] = [];
+        const onSurfaceOpen = vi.fn((context: HostSurfaceContext) => {
+            contexts.push(context);
+            throw new UbiError(UbiErrorCode.RPC_HANDLER_ERROR, '描く面を置く場所がまだありません');
+        });
+        const worker = start({ capabilities: ['surface:draw'], handlers: { onSurfaceOpen } });
+        worker.send(open('r1'));
+        await flush();
+        expect(rpcResponses(worker)).toEqual([
+            expect.objectContaining({ id: 'r1', success: false, errorCode: UbiErrorCode.RPC_HANDLER_ERROR }),
+        ]);
+        expect(contexts[0]?.signal.aborted).toBe(true);
+    });
+
+    it('surface:draw を宣言していなければ開かせない', async () => {
+        const onSurfaceOpen = vi.fn();
+        const worker = start({ capabilities: ['ui:render'], handlers: { onSurfaceOpen } });
+        worker.send(open('r1'));
+        await flush();
+        expect(onSurfaceOpen).not.toHaveBeenCalled();
+        expect(rpcResponses(worker)).toEqual([
+            expect.objectContaining({ success: false, errorCode: UbiErrorCode.CAPABILITY_NOT_DECLARED }),
+        ]);
+    });
+
+    it('描く面に対応していない Host は UNSUPPORTED_FEATURE で断る', async () => {
+        const worker = start({ capabilities: ['surface:draw'] });
+        worker.send(open('r1'));
+        await flush();
+        expect(rpcResponses(worker)).toEqual([
+            expect.objectContaining({ success: false, errorCode: UbiErrorCode.UNSUPPORTED_FEATURE }),
+        ]);
+    });
+
+    it('Worker を止めると面の signal が abort し、その後の状態は送らない', async () => {
+        const contexts: HostSurfaceContext[] = [];
+        const worker = start({
+            capabilities: ['surface:draw'],
+            handlers: {
+                onSurfaceOpen: (context) => {
+                    contexts.push(context);
+                    return { canvas: new FakeOffscreenCanvas() as OffscreenCanvas, state };
+                },
+            },
+        });
+        worker.send(open('r1'));
+        await flush();
+        const [context] = contexts;
+        context?.sendState({ ...state, activity: 'paused' });
+        const surfaceEvents = () => worker.posted.filter((m) => (m as { type?: string }).type === 'EVT_SURFACE_STATE');
+        expect(surfaceEvents()).toEqual([{ type: 'EVT_SURFACE_STATE', payload: { ...state, activity: 'paused' } }]);
+
+        for (const manager of managers.splice(0)) manager.destroy();
+        expect(context?.signal.aborted).toBe(true);
+        context?.sendState(state);
+        expect(surfaceEvents()).toHaveLength(1);
     });
 });

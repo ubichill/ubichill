@@ -38,6 +38,7 @@ import {
     type WatchScope,
 } from '../lib/entityScope';
 import { ridingSyncRef } from '../ridingSyncRef';
+import { openModSurface } from '../surface/surfaceController';
 import { modPermissionSubject, type WorkerModDefinition } from '../types';
 import { useModWorker } from '../useModWorker';
 import { useWorkerLoading } from '../WorkerLoadingContext';
@@ -222,6 +223,7 @@ export const WorkerModHost: React.FC<WorkerModHostProps> = ({ entityId, entity, 
             ...canvasHandlers,
             ...mediaHandlers,
             ...worldHandlers,
+            onSurfaceOpen: (context) => openModSurface(hostDivRef.current, context),
             onReady: () => workerRegistrationRef.current?.markReady(),
             onRender,
             // worker が報告した Inspector 用スキーマをレジストリへ。World エディタが参照する。

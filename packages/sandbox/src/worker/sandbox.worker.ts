@@ -7,8 +7,10 @@ import {
     type ModGuestCommand,
     type ModHostEvent,
     PROTOCOL_VERSION,
+    SURFACE_LIMITS,
 } from '@ubichill/shared';
 import { currentFunctionPrototypes, findLockdownLeaks, lockdownGlobalScope } from './lockdown';
+import { markSurfaceCanvas } from './surfaceCanvasLimit';
 
 // 封鎖より前に退避する。mod コードの評価はこの参照だけが行う。
 const SafeFunction = Function;
@@ -22,6 +24,7 @@ const lockdownError = ((): string | null => {
                 console.warn('[Sandbox] postMessage の直接呼び出しは禁止されています。Ubi API を使用してください。');
             },
             functionPrototypes,
+            canvasLimits: SURFACE_LIMITS,
         });
         Object.freeze(Object.prototype);
         Object.freeze(Array.prototype);
@@ -37,10 +40,21 @@ const lockdownError = ((): string | null => {
 
 const Ubi = new UbiSDK(securePostMessage);
 
+/**
+ * 描く面の canvas（SURFACE_OPEN の応答で Host から移された OffscreenCanvas）を、大きさの上限をかける対象として覚える。
+ * SDK に渡す前に覚える（SDK は受け取るとすぐに大きさを書く）。`canvas` を持つ応答は SURFACE_OPEN だけ。
+ */
+function markTransferredSurface(event: ModHostEvent): void {
+    if (event.type !== HostEventType.EVT_RPC_RESPONSE || !event.success) return;
+    const canvas = (event.data as { canvas?: unknown } | null | undefined)?.canvas;
+    if (typeof canvas === 'object' && canvas !== null) markSurfaceCanvas(canvas);
+}
+
 self.addEventListener('message', (e: MessageEvent<ModHostEvent>) => {
     const event = e.data;
 
     if (event.type !== HostEventType.EVT_LIFECYCLE_INIT) {
+        markTransferredSurface(event);
         Ubi._dispatchEvent(event);
         return;
     }

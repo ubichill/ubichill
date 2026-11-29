@@ -288,6 +288,7 @@ export * from './mod/previewImages';
 export * from './mod/protocol';
 export * from './mod/sandboxPolicy';
 export * from './mod/serviceToken';
+export * from './mod/surface';
 export * from './mod/types';
 export * from './mod/updatePolicy';
 export * from './mod/versions';

@@ -2,6 +2,8 @@ import {
     forbiddenFetchResult,
     type HostFetchContext,
     type HostHandlers,
+    type HostSurfaceContext,
+    type HostSurfaceOpened,
     ModHostManager,
     type ModHostManagerOptions,
     reportModLog,
@@ -55,6 +57,8 @@ export type ModWorkerHandlers<TPayloadMap extends Record<string, unknown> = Reco
     onCanvasCommitStroke?: (targetId: string, stroke: import('@ubichill/shared').CanvasStrokeData) => void;
     /** Worker が Ubi.canvas.replaceStrokes() を呼んだときに発火する */
     onCanvasReplaceStrokes?: (targetId: string, strokes: import('@ubichill/shared').CanvasStrokeData[]) => void;
+    /** Worker が Ubi.surface.open() を呼んだときに発火する。箱に `<canvas>` を置いて OffscreenCanvas を返す */
+    onSurfaceOpen?: (context: HostSurfaceContext) => HostSurfaceOpened;
     /** Worker が Ubi.media.load() を呼んだときに発火する */
     onMediaLoad?: (
         targetId: string,
@@ -222,6 +226,13 @@ export function useModWorker<TPayloadMap extends Record<string, unknown> = Recor
                     handlersRef.current.onCanvasCommitStroke?.(targetId, stroke),
                 onCanvasReplaceStrokes: (targetId, strokes) =>
                     handlersRef.current.onCanvasReplaceStrokes?.(targetId, strokes),
+                onSurfaceOpen: (context) => {
+                    const open = handlersRef.current.onSurfaceOpen;
+                    if (!open) {
+                        throw new UbiError(UbiErrorCode.UNSUPPORTED_FEATURE, 'この Host は描く面に対応していません');
+                    }
+                    return open(context);
+                },
                 onMediaLoad: (targetId, url, mediaType, kind, options) =>
                     handlersRef.current.onMediaLoad?.(targetId, url, mediaType, kind, options),
                 onMediaPlay: (targetId) => handlersRef.current.onMediaPlay?.(targetId),

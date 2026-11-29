@@ -64,6 +64,12 @@ export {
 } from './media/mediaOutput';
 export { type MediaSurface, mediaSurfaces } from './media/mediaSurfaces';
 export { ridingSyncRef } from './ridingSyncRef';
+export {
+    decideSurfaceActivity,
+    type MotionPreference,
+    type MotionSource,
+    motionPreference,
+} from './surface/surfaceActivity';
 export type { WidgetDefinition, WorkerModDefinition } from './types';
 export { isWorkerMod } from './types';
 export * from './useModWorker';

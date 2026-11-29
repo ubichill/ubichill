@@ -385,15 +385,19 @@ function isPlaceable(meta: VersionedManifestComponent): boolean {
     return Object.keys(usableDataFields(meta.dataFields) ?? {}).length > 0;
 }
 
+/** 自分の箱に描く Component か（Host の canvas に描く canvasTargets と、自分で描く面の surface:draw）。 */
+const drawsInBox = (meta: VersionedManifestComponent): boolean =>
+    !!meta.canvasTargets?.length || !!meta.capabilities?.includes('surface:draw');
+
 /**
- * 見た目の描画方式を manifest の実体（canvasTargets / ui:render capability）から自動判定する。
+ * 見た目の描画方式を manifest の実体（canvasTargets / surface:draw / ui:render capability）から自動判定する。
  * 明示的な renderKind 宣言は持たず、「何を使っているか」で決める。
- *  - canvasTargets があれば Canvas2D（WebGL 含む）
+ *  - canvasTargets か surface:draw があれば Canvas（2D・WebGL）
  *  - ui:render capability（`export default` / Ubi.ui.render）があれば jsx（VNode）
  *  - どちらも無ければロジックのみ（見た目なし）
  */
 function deriveViewKind(meta: VersionedManifestComponent): 'jsx' | 'canvas' | 'logic' {
-    if (meta.canvasTargets?.length) return 'canvas';
+    if (drawsInBox(meta)) return 'canvas';
     if (meta.capabilities?.includes('ui:render')) return 'jsx';
     return 'logic';
 }
@@ -416,7 +420,7 @@ export function entityKindsFromManifest(
             singleton: meta.singleton,
             canvasTargets: meta.canvasTargets,
             mediaTargets: meta.mediaTargets,
-            suggestSize: !!(meta.canvasTargets?.length || meta.mediaTargets?.length),
+            suggestSize: drawsInBox(meta) || !!meta.mediaTargets?.length,
             defaultTransform: meta.defaultTransform,
             dataFields: usableDataFields(meta.dataFields),
             thumbnail: previewImageSource({ assetIntegrity }, versionedBase, meta.thumbnail),

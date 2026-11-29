@@ -120,12 +120,16 @@ export type {
     RpcGetEntityResult,
     RpcIdentityTokenResult,
     RpcNetworkFetchResult,
+    RpcSurfaceOpenResult,
+    SurfaceActivity,
+    SurfaceRect,
+    SurfaceState,
     TickCallback,
     UiPointerActionDetail,
     UserJoinedCallback,
     UserLeftCallback,
 } from '@ubichill/shared/mod/types';
-export type { Ubi, UbiFetchOptions } from './ubi';
+export type { Surfaces, Ubi, UbiFetchOptions } from './ubi';
 // UbiSDK クラス（実装） + mod 向け公開型
 export { UbiSDK } from './ubi';
 export type { AssetLoadOptions } from './ubi/asset';
@@ -135,6 +139,7 @@ export type { Grip, GripOptions } from './ubi/grip';
 export type { IdentityTokenOptions } from './ubi/identity';
 export type { Ride } from './ubi/ride';
 export type { RuntimeFeature } from './ubi/runtime';
+export type { Surface, SurfaceFrame, SurfacePointer } from './ubi/surface';
 export type { EntityState, EntityStateFor, OmitId, UiRenderCostStat } from './ubi/types';
 // 宣言的 grip ラッパーは別 export path: '@ubichill/sdk/gripable'
 // (sandbox / 他の sub-package が JSX なしで型解決できるよう main entry から分離)

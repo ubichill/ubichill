@@ -24,6 +24,10 @@ function makeCtx(handlers: HostHandlers, overrides: Partial<CommandContext> = {}
         closeRequest: (id) => requests.close(id),
         abortRequest: (id) => requests.abort(id),
         loadAsset: async () => new ArrayBuffer(0),
+        claimSurface: () => ({
+            context: { signal: new AbortController().signal, sendState: () => {} },
+            release: () => {},
+        }),
         ...overrides,
     };
 }

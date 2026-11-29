@@ -46,7 +46,7 @@ import { createHostRequests, type HostRequests, transferablesOf } from './hostRe
 import { getActiveWorkerCount, getWorker, registerWorker, unregisterWorker } from './ModRegistry';
 import { isMetricEnabled, reportDiagnostic, reportMetric, reportModLog } from './modDiagnostics';
 import { subscribeWorkerTick, unsubscribeWorkerTick } from './SimulationLoop';
-import type { HostHandlers, ModHostManagerOptions } from './types';
+import type { HostHandlers, HostSurfaceContext, ModHostManagerOptions } from './types';
 
 /**
  * Host環境でタッチ/ペン等の低精度ポインタが使えるか。mod へ `Ubi.hasCoarsePointer` として伝える。
@@ -70,7 +70,12 @@ export class ModHostManager<TPayloadMap extends Record<string, unknown> = Record
     private executionTimer: ReturnType<typeof setTimeout> | null = null;
     private onResourceLimitExceeded?: (reason: string) => void;
     private isInitialized = false;
-    private eventQueue: ModHostEvent[] = [];
+    /** 初期化前に送ったイベント。移すもの（OffscreenCanvas 等）は一緒に持つ（後から移せないと複製で失敗する）。 */
+    private eventQueue: { event: ModHostEvent; transfer: Transferable[] }[] = [];
+    /** Worker と同じだけ生きるもの（描く面）の後片付けの合図。destroy で abort する。 */
+    private readonly _lifetime = new AbortController();
+    /** 今置いてある描く面の後片付けの合図。置き直す・開けなかった・Worker を止めると abort する。 */
+    private _surface: AbortController | null = null;
     /** capability ゲート（許可判定を委譲）。 */
     private readonly _gate: CapabilityGate;
     /** on-demand 認可モードか（拒否時のエラーコード区別に使う）。 */
@@ -153,6 +158,7 @@ export class ModHostManager<TPayloadMap extends Record<string, unknown> = Record
             closeRequest: (id) => this._requests.close(id),
             abortRequest: (id) => this._requests.abort(id),
             loadAsset: (path, signal) => loadModAsset(path, assetSource, { signal }),
+            claimSurface: () => this._claimSurface(),
         };
 
         // tickFps は「tick を回すかどうか」の判定にのみ使う。実際の刻みはワールド共通の
@@ -173,8 +179,8 @@ export class ModHostManager<TPayloadMap extends Record<string, unknown> = Record
                 this._checkProtocolVersion(e.data.payload?.protocolVersion ?? 0);
                 this.isInitialized = true;
                 this.handlers.onReady?.();
-                for (const event of this.eventQueue) {
-                    this.worker.postMessage(event);
+                for (const { event, transfer } of this.eventQueue) {
+                    this.worker.postMessage(event, transfer);
                 }
                 this.eventQueue = [];
                 return;
@@ -361,35 +367,65 @@ export class ModHostManager<TPayloadMap extends Record<string, unknown> = Record
         }
     }
 
+    /**
+     * 描く面を置く権利を取る。置いてある面は常に 1 つで、頼み直されたら前の面を片付けてから置き直す。
+     * SDK は開けた面を覚えていて、頼み直すのは前の応答を受け取れなかったとき（Worker 側のタイムアウト・
+     * 初期化前のキューからの取りこぼし）だけ。前の面は Worker に届いていないので、断ると二度と開けなくなる。
+     */
+    private _claimSurface(): { context: HostSurfaceContext; release(): void } {
+        this._surface?.abort();
+        const surface = new AbortController();
+        this._surface = surface;
+        if (this._lifetime.signal.aborted) surface.abort();
+        const { signal } = surface;
+        return {
+            context: {
+                signal,
+                sendState: (state) => {
+                    if (!signal.aborted) {
+                        this.sendEvent({ type: HostEventType.EVT_SURFACE_STATE, payload: state });
+                    }
+                },
+            },
+            release: () => {
+                if (this._surface === surface) this._surface = null;
+                surface.abort();
+            },
+        };
+    }
+
     private _failRpc(id: string | undefined, error: string, errorCode: UbiErrorCode): void {
         if (id) this.sendEvent({ type: HostEventType.EVT_RPC_RESPONSE, id, success: false, error, errorCode });
     }
 
-    /** 初期化後に限り transfer 付きで送る（RPC 応答は初期化後にしか発生しない）。 */
+    /**
+     * 移すもの（バイト列・OffscreenCanvas）付きで送る。mod の最上位のコードが初期化の完了より前に RPC を呼ぶと、
+     * 応答は初期化前に出来上がるので、移すものと一緒にキューに積む。
+     */
     private _postEvent(event: ModHostEvent, transfer: Transferable[]): void {
-        if (transfer.length > 0 && this.isInitialized) {
+        if (this.isInitialized) {
             this.worker.postMessage(event, transfer);
             return;
         }
-        this.sendEvent(event);
+        this._enqueue(event, transfer);
     }
 
     public sendEvent(event: ModHostEvent): void {
-        if (this.isInitialized) {
-            this.worker.postMessage(event);
-        } else {
-            if (this.eventQueue.length >= ModHostManager.MAX_QUEUE_SIZE) {
-                // 初期化前に大量イベントが積まれた場合、最も古いものを破棄する
-                this.eventQueue.shift();
-                reportDiagnostic({
-                    level: 'warn',
-                    modId: this._modId,
-                    code: UbiErrorCode.RESOURCE_LIMIT_EXCEEDED,
-                    message: `eventQueue が上限 (${ModHostManager.MAX_QUEUE_SIZE}) に達したため古いイベントを破棄しました`,
-                });
-            }
-            this.eventQueue.push(event);
+        this._postEvent(event, []);
+    }
+
+    private _enqueue(event: ModHostEvent, transfer: Transferable[]): void {
+        if (this.eventQueue.length >= ModHostManager.MAX_QUEUE_SIZE) {
+            // 初期化前に大量イベントが積まれた場合、最も古いものを破棄する
+            this.eventQueue.shift();
+            reportDiagnostic({
+                level: 'warn',
+                modId: this._modId,
+                code: UbiErrorCode.RESOURCE_LIMIT_EXCEEDED,
+                message: `eventQueue が上限 (${ModHostManager.MAX_QUEUE_SIZE}) に達したため古いイベントを破棄しました`,
+            });
         }
+        this.eventQueue.push({ event, transfer });
     }
 
     /**
@@ -406,11 +442,7 @@ export class ModHostManager<TPayloadMap extends Record<string, unknown> = Record
      * Transferable は所有権が Worker に移るため、送信後は Host 側から使用できない。
      */
     public sendEventWithTransfer(event: ModHostEvent, transfer: Transferable[]): void {
-        if (this.isInitialized) {
-            this.worker.postMessage(event, transfer);
-        }
-        // 未初期化時は Transferable をキューに積めないため無視
-        // （canvas.request() は init 後に呼ばれるため実運用では発生しない）
+        this._postEvent(event, transfer);
     }
 
     public destroy(): void {
@@ -423,6 +455,8 @@ export class ModHostManager<TPayloadMap extends Record<string, unknown> = Record
             releaseSharedInput(this._instanceKey);
         }
         this._requests.abortAll();
+        this._lifetime.abort();
+        this._surface?.abort();
         this.worker.terminate();
         unregisterWorker(this._instanceKey);
     }
