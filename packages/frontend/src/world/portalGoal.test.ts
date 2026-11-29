@@ -1,6 +1,6 @@
 import type { LivelyInstance } from '@ubichill/shared';
 import { describe, expect, it } from 'vitest';
-import { planPortal } from './portalGoal';
+import { feedPortalConfirmName, planPortal, settleWithin } from './portalGoal';
 
 const lively = (id: string): LivelyInstance => ({
     id,
@@ -33,5 +33,20 @@ describe('planPortal', () => {
 
     it('フィードを書いていないポータルは、フィードを読めても固定のワールドへ', () => {
         expect(planPortal({ target: cafe, feed: null }, [lively('a')], null)).toEqual({ goal: cafe, via: null });
+    });
+});
+
+describe('settleWithin', () => {
+    it('時間までに解決すればその値、失敗・時間切れは null', async () => {
+        await expect(settleWithin(Promise.resolve([1]), 50)).resolves.toEqual([1]);
+        await expect(settleWithin(Promise.reject(new Error('x')), 50)).resolves.toBeNull();
+        await expect(settleWithin(new Promise(() => {}), 10)).resolves.toBeNull();
+    });
+});
+
+describe('feedPortalConfirmName', () => {
+    it('作者の名前があれば、押した時点の行き先のワールドの名前を添える', () => {
+        expect(feedPortalConfirmName('にぎわっている所へ', '夜のカフェ')).toBe('にぎわっている所へ（夜のカフェ）');
+        expect(feedPortalConfirmName('', '夜のカフェ')).toBe('夜のカフェ');
     });
 });

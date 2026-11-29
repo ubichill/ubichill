@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { css } from '@/styled-system/css';
 import { useDialogLayer } from './dialogLayer';
 
@@ -9,11 +9,31 @@ interface ConfirmModalProps {
     onCancel: () => void;
 }
 
+/** 開いたまま文が差し替わったとき、「確認」を押せない時間（ms） */
+export const CONFIRM_REARM_MS = 800;
+
 /**
  * 共通の確認モーダルコンポーネント。
+ * 確かめる画面は 1 つで、後から来た確認は文だけを差し替える。開いたまま文が変わったら少しの間「確認」を押せなくし、
+ * 前の確認のつもりで、差し替えた先（mod の頼んだ行き先など）を確かめてしまわないようにする。
  */
 export function ConfirmModal({ isOpen, message, onConfirm, onCancel }: ConfirmModalProps) {
     const [visible, setVisible] = useState(false);
+    const [armed, setArmed] = useState(true);
+    const shown = useRef<string | null>(null);
+    useEffect(() => {
+        if (!isOpen) {
+            shown.current = null;
+            setArmed(true);
+            return;
+        }
+        const previous = shown.current;
+        shown.current = message;
+        if (previous === null || previous === message) return;
+        setArmed(false);
+        const timer = setTimeout(() => setArmed(true), CONFIRM_REARM_MS);
+        return () => clearTimeout(timer);
+    }, [isOpen, message]);
 
     useEffect(() => {
         if (isOpen) {
@@ -102,6 +122,7 @@ export function ConfirmModal({ isOpen, message, onConfirm, onCancel }: ConfirmMo
                     <button
                         type="button"
                         onClick={onConfirm}
+                        disabled={!armed}
                         className={css({
                             flex: 1,
                             padding: '10px 0',
@@ -114,6 +135,7 @@ export function ConfirmModal({ isOpen, message, onConfirm, onCancel }: ConfirmMo
                             cursor: 'pointer',
                             transition: 'background-color 0.2s ease, opacity 0.2s ease',
                             _hover: { backgroundColor: 'primaryHover' },
+                            _disabled: { opacity: 0.5, cursor: 'default' },
                         })}
                     >
                         確認

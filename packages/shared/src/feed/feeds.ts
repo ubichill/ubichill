@@ -54,7 +54,8 @@ export const LIVELY_MIN_PEOPLE = 2;
 /**
  * にぎわっているインスタンス: だれでもそのまま入れて（パブリック・満員でない）、2 人以上いるものを人数の多い順に。
  * 同じ人数なら新しく作った方を先にする（同じ順で並び続け、ポータルの行き先がちらつかない）。
- * instances はログインしていない人から見た一覧（canJoin はその人がそのまま入れるか）。
+ * instances はログインしていない人から見た一覧。canJoin はその人が入れるかで、ログインしていない人は
+ * どこにも入れない（false）ので見ない。プライベートのワールドのインスタンスは入れない（ポータルの行き先にできない）。
  */
 export function livelyInstances(instances: readonly Instance[], limit: number): LivelyInstance[] {
     return instances
@@ -62,7 +63,7 @@ export function livelyInstances(instances: readonly Instance[], limit: number): 
             (instance) =>
                 instance.status === 'active' &&
                 instance.access.type === 'public' &&
-                instance.canJoin !== false &&
+                instance.world.visibility !== 'private' &&
                 !instance.remote &&
                 instance.stats.currentUsers >= LIVELY_MIN_PEOPLE &&
                 instance.stats.currentUsers < instance.stats.maxUsers,

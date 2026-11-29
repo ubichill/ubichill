@@ -58,11 +58,18 @@ describe('livelyInstances', () => {
             instance('full', 10),
             instance('fullStatus', 4, { status: 'full' }),
             instance('closing', 4, { status: 'closing' }),
-            instance('locked', 4, { canJoin: false }),
+            instance('privateWorld', 4, {
+                world: { id: 'w', version: '1.0.0', displayName: 'P', authorId: 'a', mods: [], visibility: 'private' },
+            }),
             instance('friends', 4, { access: { type: 'friend_plus', tags: [] } }),
             instance('remote', 4, { remote: { domain: 'b.example', url: 'https://b.example' } }),
         ];
         expect(livelyInstances([...excluded, instance('ok', 2)], 10).map((item) => item.id)).toEqual(['ok']);
+    });
+
+    it('ログインしていない人から見た一覧（だれも入れない canJoin: false）からでも選ぶ', () => {
+        const anonymous = [instance('a', 3, { canJoin: false }), instance('b', 2, { canJoin: false })];
+        expect(livelyInstances(anonymous, 5).map((item) => item.id)).toEqual(['a', 'b']);
     });
 
     it('同じ人数なら新しく作った方を先にし、作った時刻も同じなら ID の順（並びがちらつかない）', () => {

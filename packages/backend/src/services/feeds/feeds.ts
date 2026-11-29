@@ -4,8 +4,10 @@
  */
 import { FEEDS, type FeedItem, type FeedName, feedLimit, type Instance, livelyInstances } from '@ubichill/shared';
 
-/** 同じフィードを作り直さない時間 */
+/** 同じフィードを作り直さない時間（作り終えてから） */
 export const FEED_SERVE_CACHE_MS = 10_000;
+/** 作れなかったことを覚える時間（その間は同じ失敗を返す） */
+export const FEED_FAILURE_CACHE_MS = 3_000;
 
 export interface FeedsDeps {
     /** ログインしていない人から見たインスタンスの一覧（canJoin はその人がそのまま入れるか） */
@@ -14,19 +16,28 @@ export interface FeedsDeps {
 }
 
 export function createFeeds(deps: FeedsDeps) {
-    // にぎわっているインスタンスは件数の上限まで一度に作り、件数で切って返す（件数ごとに一覧を引き直さない）
-    const lively = { at: Number.NEGATIVE_INFINITY, items: null as Promise<FeedItem<'instances.lively'>[]> | null };
+    // にぎわっているインスタンスは件数の上限まで一度に作り、件数で切って返す（件数ごとに一覧を引き直さない）。
+    // 使い回す時間は作り終えたときから数える。失敗も少しの間覚え、DB が落ちている間に要求のたびに一覧を引かない
+    const lively = {
+        until: Number.NEGATIVE_INFINITY,
+        items: null as Promise<FeedItem<'instances.lively'>[]> | null,
+    };
     const readLively = (): Promise<FeedItem<'instances.lively'>[]> => {
-        if (lively.items && deps.now() - lively.at < FEED_SERVE_CACHE_MS) return lively.items;
+        if (lively.items && deps.now() < lively.until) return lively.items;
         const items = deps
             .publicInstances()
             .then((instances) => livelyInstances(instances, FEEDS['instances.lively'].maxLimit));
-        lively.at = deps.now();
         lively.items = items;
-        // 失敗は覚えない（次の要求で引き直す）
-        items.catch(() => {
-            if (lively.items === items) lively.items = null;
-        });
+        // 作っている間は同じものを返す（同時の要求を 1 回にまとめる）
+        lively.until = Number.POSITIVE_INFINITY;
+        items.then(
+            () => {
+                if (lively.items === items) lively.until = deps.now() + FEED_SERVE_CACHE_MS;
+            },
+            () => {
+                if (lively.items === items) lively.until = deps.now() + FEED_FAILURE_CACHE_MS;
+            },
+        );
         return items;
     };
 

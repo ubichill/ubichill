@@ -2,7 +2,13 @@ import { useWorld } from '@ubichill/react';
 import { useMemo } from 'react';
 import { type EntityScript, portalConfirmName } from './entityButton';
 import { useCurrentInstanceId, useFeedReader } from './feedContext';
-import { PORTAL_FEED_LIMIT, planPortal } from './portalGoal';
+import {
+    feedPortalConfirmName,
+    PORTAL_FEED_LIMIT,
+    PORTAL_FEED_TIMEOUT_MS,
+    planPortal,
+    settleWithin,
+} from './portalGoal';
 import { usePortalLookup, usePortalNavigation } from './portalNavigation';
 import { scrollWorldTo } from './scrollWorld';
 import { entityCenter } from './worldPlaces';
@@ -36,12 +42,14 @@ export function useScriptRunner() {
             } else if (go) {
                 // 押したときのにぎわいで決める（出している行き先は数十秒前のものかもしれない）
                 const lively =
-                    script.feed && reader ? await reader(script.feed, PORTAL_FEED_LIMIT).catch(() => null) : null;
+                    script.feed && reader
+                        ? await settleWithin(reader(script.feed, PORTAL_FEED_LIMIT), PORTAL_FEED_TIMEOUT_MS)
+                        : null;
                 const plan = planPortal(script, lively, here);
                 if (!plan) return;
                 if (plan.via) {
                     const look = { displayName: plan.via.worldName, thumbnail: plan.via.thumbnail };
-                    await go(plan.goal, script.label || plan.via.worldName, look);
+                    await go(plan.goal, feedPortalConfirmName(script.label, plan.via.worldName), look);
                 } else {
                     const target = plan.goal;
                     await go(target, await portalConfirmName({ label: script.label, target }, lookup, pressedName));

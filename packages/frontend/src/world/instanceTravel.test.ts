@@ -6,6 +6,26 @@ const navigateMock = () => vi.fn<PortalNavigate>(async () => false);
 const lookupReturning = (destination: PortalDestination | null): PortalLookup => vi.fn(async () => destination);
 
 describe('createInstanceTravel', () => {
+    it('ほかの確認などのダイアログが出ていれば移らず PORTAL_BUSY（利用者の確認の文を差し替えさせない）', async () => {
+        const navigate = navigateMock();
+        const travel = createInstanceTravel(navigate, null, () => true);
+        await expect(travel('room-1', '広場')).rejects.toMatchObject({ code: 'PORTAL_BUSY' });
+        expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('行き先を引いている間に開いたダイアログも見る', async () => {
+        const navigate = navigateMock();
+        const dialog = { open: false };
+        const lookup: PortalLookup = async () => {
+            dialog.open = true;
+            return { name: '夜の丘' };
+        };
+        await expect(createInstanceTravel(navigate, lookup, () => dialog.open)('room-1', null)).rejects.toMatchObject({
+            code: 'PORTAL_BUSY',
+        });
+        expect(navigate).not.toHaveBeenCalled();
+    });
+
     it('部屋へ移る流れに、本体が引いたワールドの名前とサムネイルを渡す（mod の書いた名前より先）', async () => {
         const navigate = navigateMock();
         const lookup = lookupReturning({ name: '夜の丘', thumbnail: 'https://x/t.webp' });

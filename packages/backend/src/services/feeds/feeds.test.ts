@@ -1,6 +1,6 @@
 import type { Instance } from '@ubichill/shared';
 import { describe, expect, it, vi } from 'vitest';
-import { createFeeds, FEED_SERVE_CACHE_MS } from './feeds';
+import { createFeeds, FEED_FAILURE_CACHE_MS, FEED_SERVE_CACHE_MS } from './feeds';
 
 const instance = (id: string, people: number): Instance => ({
     id,
@@ -45,10 +45,26 @@ describe('createFeeds', () => {
         expect(await feeds.read('instances.lively', 999)).toHaveLength(20);
     });
 
-    it('一覧を引けなかった結果は覚えず、次の要求で引き直す', async () => {
+    it('引けなかったことは少しの間だけ覚え（DB が落ちている間に要求のたびに引かない）、過ぎたら引き直す', async () => {
         const responses = [Promise.reject(new Error('db down')), Promise.resolve([instance('a', 2)])];
-        const { feeds } = setup(() => responses.shift() ?? Promise.resolve([]));
+        const { feeds, publicInstances, clock } = setup(() => responses.shift() ?? Promise.resolve([]));
         await expect(feeds.read('instances.lively', 5)).rejects.toThrow('db down');
+        clock.now = FEED_FAILURE_CACHE_MS - 1;
+        await expect(feeds.read('instances.lively', 5)).rejects.toThrow('db down');
+        expect(publicInstances).toHaveBeenCalledTimes(1);
+        clock.now = FEED_FAILURE_CACHE_MS;
         expect((await feeds.read('instances.lively', 5)).map((item) => item.id)).toEqual(['a']);
+    });
+
+    it('使い回す時間は作り終えたときから数える（作るのが遅くても、すぐに作り直さない）', async () => {
+        const gate = Promise.withResolvers<Instance[]>();
+        const { feeds, publicInstances, clock } = setup(() => gate.promise);
+        const first = feeds.read('instances.lively', 5);
+        clock.now = 30_000;
+        gate.resolve([instance('a', 2)]);
+        await first;
+        clock.now = 30_000 + FEED_SERVE_CACHE_MS - 1;
+        await feeds.read('instances.lively', 5);
+        expect(publicInstances).toHaveBeenCalledTimes(1);
     });
 });

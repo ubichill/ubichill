@@ -12,7 +12,6 @@ import { useEntityScript } from './useEntityScript';
 import { usePortalDestination } from './usePortalDestination';
 
 const DEFAULT_LABEL = 'ポータル';
-const QUIET_OPACITY = 0.45;
 
 /**
  * `core:portal`（ポータル）。行き先のワールドのサムネイルを丸い窓に出し、上に名前を出す。押すと、行き先のワールドの
@@ -55,7 +54,7 @@ export const CorePortal: React.FC<{ entity: ComponentInstance }> = ({ entity }) 
             >
                 <span className={portalName}>{name}</span>
                 {/* だれもいない間は、眠っているように薄く出す */}
-                <span className={frame} style={quiet ? { opacity: QUIET_OPACITY } : undefined}>
+                <span className={quiet ? quietFrame : frame}>
                     <span className={portalWindow}>
                         {thumbnail ? (
                             <img
@@ -92,6 +91,7 @@ export const CorePortal: React.FC<{ entity: ComponentInstance }> = ({ entity }) 
 };
 
 const frame = css({ position: 'relative', display: 'block', w: 'full' });
+const quietFrame = css({ position: 'relative', display: 'block', w: 'full', opacity: 0.45 });
 const caption = css({
     display: 'inline-flex',
     alignItems: 'center',
