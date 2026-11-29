@@ -3,8 +3,8 @@
   "mods": {
     "sky": {
       "id": "sky",
-      "version": "1.0.0",
-      "manifestIntegrity": "sha256-lvPGoEE29vGWmxZTGy4g4M4SMDDnkzAYeikaUl3wY0I=",
+      "version": "1.1.0",
+      "manifestIntegrity": "sha256-kmrcbqpovLqplpZ6i8I8p7l0qi/cRDocta0fduwtqlw=",
       "components": {
         "sky:starry": {
           "workerUrl": "./starry/index.45be9a7e.js",
