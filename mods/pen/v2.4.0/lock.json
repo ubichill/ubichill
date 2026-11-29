@@ -1,0 +1,37 @@
+{
+  "id": "pen",
+  "version": "2.4.0",
+  "manifestIntegrity": "sha256-yFVxGNAfyBn9Jpe2fwUczhuAQAvcPThp+up7vmrK+ik=",
+  "components": {
+    "pen:canvas": {
+      "workerUrl": "./canvas/index.de409401.js",
+      "integrity": "sha256-3kCUAWMiGPRcnLCYxLis+/lhKmLkLec5gJCzE4q08po=",
+      "capabilities": [
+        "canvas:draw",
+        "event:emit",
+        "scene:read",
+        "scene:update"
+      ]
+    },
+    "pen:pen": {
+      "workerUrl": "./pen/index.6cfd1dae.js",
+      "integrity": "sha256-bP0drjoC9LPwL2PGQI7KHdI5mN8dy+PFS42SOaxMZ6I=",
+      "capabilities": [
+        "event:emit",
+        "host:message",
+        "scene:read",
+        "scene:update",
+        "ui:render"
+      ]
+    },
+    "pen:tray": {
+      "workerUrl": "./tray/index.dfe5b3aa.js",
+      "integrity": "sha256-3+WzqiB5qIGtgrTI8ROWnXArmEV80Iis9VXE+0/oflk=",
+      "capabilities": [
+        "event:emit",
+        "scene:read",
+        "ui:render"
+      ]
+    }
+  }
+}

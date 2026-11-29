@@ -1,0 +1,12 @@
+{
+  "format": "ubichill-signature",
+  "version": 2,
+  "kind": "mod",
+  "alg": "ed25519",
+  "publicKey": "PUlU51o_Sch92myux0fHEFuRJSxUbKiN9GC54o1fKW0",
+  "author": "ubichill@ubichill.com",
+  "subject": "pen",
+  "subjectVersion": "2.4.0",
+  "contentHash": "sha256-DIvnhI67jtCOLPCtMwpK48ahU5UJ/MsLwUkflW7eIJM=",
+  "signature": "3EheTIPSx3f2vk5LNohUXW6WeAUvaj95r3t-lqDJ8-LGIgHLiggkg8M3fYuor2Cw1Db_u3Ua0ral4q73ZnK1DQ"
+}
