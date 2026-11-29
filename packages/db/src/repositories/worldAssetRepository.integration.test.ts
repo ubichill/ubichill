@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto';
-import { type WorldAssetContentType, type WorldSignature, worldAssetPath } from '@ubichill/shared';
+import {
+    integrityOfDriveHash,
+    type WorldAssetContentType,
+    type WorldSignature,
+    worldAssetPath,
+} from '@ubichill/shared';
 import { and, eq, inArray, like, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { db } from '../index';
@@ -248,6 +253,40 @@ describe.skipIf(!RUN)('worldAssetRepository (DB統合)', () => {
             expect(await sweepAll(labels)).toEqual(['alice:video-orphan']);
             expect(await remaining(labels)).toEqual(
                 ['mp4-in-draft', 'webm-in-version', 'mp4-in-text', 'mp4-as-webp'].map((l) => `alice:${l}`).sort(),
+            );
+        });
+
+        it('ワールドに含めた素材（asset:<hash>.<拡張子> の参照・spec.assets のパス）も使っているとみなす', async () => {
+            const labels = ['asset-thumb', 'asset-video', 'assets-key-only', 'asset-orphan'];
+            await upload(alice, 'asset-thumb', old);
+            await upload(alice, 'asset-video', old, 'video/mp4');
+            await upload(alice, 'assets-key-only', old);
+            await upload(alice, 'asset-orphan', old);
+            const file = (label: string, extension = 'webp') => `${hashOf(label)}.${extension}`;
+            const integrity = (label: string) => integrityOfDriveHash(hashOf(label));
+            await worldRepository.publish(
+                { authorId: alice, worldName: `sweep-asset-ref-${stamp}` },
+                publishInput({
+                    apiVersion: 'ubichill.com/v1alpha2',
+                    spec: {
+                        thumbnail: `asset:${file('asset-thumb')}`,
+                        environment: { backgroundVideo: `asset:${file('asset-video', 'mp4')}` },
+                        assets: {
+                            [file('asset-thumb')]: integrity('asset-thumb'),
+                            [file('asset-video', 'mp4')]: integrity('asset-video'),
+                        },
+                    },
+                }),
+            );
+            // 参照から外れて spec.assets にだけ残っている
+            await worldRepository.saveDraft(
+                { authorId: alice, worldName: `sweep-asset-key-${stamp}` },
+                draft({ spec: { assets: { [file('assets-key-only')]: integrity('assets-key-only') } } }),
+            );
+
+            expect(await sweepAll(labels)).toEqual(['alice:asset-orphan']);
+            expect(await remaining(labels)).toEqual(
+                ['asset-thumb', 'asset-video', 'assets-key-only'].map((l) => `alice:${l}`).sort(),
             );
         });
 
