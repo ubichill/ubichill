@@ -1,12 +1,15 @@
-apiVersion: ubichill.com/v1alpha1
+apiVersion: ubichill.com/v1alpha2
 kind: World
 metadata:
   name: danmaku
-  version: 1.0.0
+  version: 1.0.1
 spec:
   displayName: 弾幕シューティング
   description: "自機をクリックして出撃。矢印キー（スマホはスティック）で移動、Shift で低速、ショットは自動。次々に現れる敵の弾幕をよけながら撃ち落とそう。被弾すると HP が減り、0 になると撃墜されて 3 秒後に復活する。Esc で降りる。"
-  thumbnail: https://ubichill.com/world-thumbnails/danmaku.png
+  thumbnail: asset:thumbnail.png
+  # ワールドに含めた素材（中身は danmaku.assets/ に置き、ハッシュで固定する。ubichill install で書き直す）
+  assets:
+    thumbnail.png: sha256-TD70bZiHSX2ya5Kd2eEtJ/qsXdhjt1hHuzNL3VBBc7o=
   environment:
     worldSize:
       width: 800
