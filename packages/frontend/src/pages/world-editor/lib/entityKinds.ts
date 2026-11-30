@@ -6,13 +6,11 @@ import {
     IMAGE_MOTIONS,
     MEDIA_FITS,
     PORTAL_LABEL_MAX_LENGTH,
-    SWITCH_LABEL_MAX_LENGTH,
     SWITCH_MAX_TARGETS,
     TEXT_ALIGNS,
     TEXT_SIZE_RANGE,
     UI_BORDER_WIDTH_MAX,
     UI_RADIUS_MAX,
-    WARP_LABEL_MAX_LENGTH,
 } from '@ubichill/core-components';
 import { createDefaultColliderData } from '@ubichill/runtime';
 import { type ComponentCategory, FEED_TEXT_FIELDS, isComponentCategory, type OverlayMode } from '@ubichill/shared';
@@ -136,9 +134,8 @@ const FEED_SOURCE_FIELDS = {
 /** 文に差し込める名前の説明（フィードの部品を指したときの文） */
 const FEED_TEXT_HELP = `データを選ぶと、文の ${FEED_TEXT_FIELDS['instances.lively'].map((field) => `{${field.key}}`).join('・')} を、その件の値（${FEED_TEXT_FIELDS['instances.lively'].map((field) => field.label).join('・')}）に置き換えます。`;
 
-/** スクリプト（ワープ・スイッチ・ポータル）の名前の欄の説明。動かし方は UI のボタンか、標準のボタン */
-const SCRIPT_TRIGGER_HELP =
-    '同じ Entity の UI を「ボタンにする」と、その UI を押したときに動きます。UI のボタンが無ければ、この名前の標準のボタンを出します。';
+/** ワープ・スイッチを押すもの。自分では描かず、同じ Entity のボタンにした UI で動く */
+const PRESSED_BY_UI_HELP = '押すのは、同じ Entity の「ボタンにする」をオンにした UI です。';
 
 /** modのインストール有無に関係なく、Hostが必ず提供する組み込みComponent。 */
 export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
@@ -328,7 +325,7 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
                 default: '',
                 placeholder: '行き先のワールドの名前',
                 label: `名前（${PORTAL_LABEL_MAX_LENGTH} 文字まで）`,
-                help: `空なら、行き先のワールドの名前を出します。${SCRIPT_TRIGGER_HELP}`,
+                help: '空なら、行き先のワールドの名前を出します。同じ Entity の UI を「ボタンにする」と、丸い窓の代わりにその UI を押したときに動きます。',
             },
             ...FEED_SOURCE_FIELDS,
         },
@@ -346,14 +343,7 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
                 type: 'entityRef',
                 default: '',
                 label: '行き先',
-                help: '押すと、この Entity が画面の中心に来ます。ヒエラルキーから Entity をドラッグして選びます。',
-            },
-            label: {
-                type: 'string',
-                default: '',
-                placeholder: 'ワープ',
-                label: `名前（${WARP_LABEL_MAX_LENGTH} 文字まで）`,
-                help: SCRIPT_TRIGGER_HELP,
+                help: `押すと、この Entity が画面の中心に来ます。ヒエラルキーから Entity をドラッグして選びます。${PRESSED_BY_UI_HELP}`,
             },
         },
         viewKind: 'jsx',
@@ -370,14 +360,7 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
                 type: 'entityRefArray',
                 default: [],
                 label: `見え隠れさせる Entity（${SWITCH_MAX_TARGETS} 個まで）`,
-                help: '押すと、インスタンスの全員の画面で、選んだ Entity（とその子）の見える・見えないが切り替わります。最初に見せるかは、その Entity の「最初から見せる」で決めます。',
-            },
-            label: {
-                type: 'string',
-                default: '',
-                placeholder: 'スイッチ',
-                label: `名前（${SWITCH_LABEL_MAX_LENGTH} 文字まで）`,
-                help: SCRIPT_TRIGGER_HELP,
+                help: `押すと、インスタンスの全員の画面で、選んだ Entity（とその子）の見える・見えないが切り替わります。最初から隠すものは、ヒエラルキーの目で隠します。${PRESSED_BY_UI_HELP}`,
             },
         },
         viewKind: 'jsx',

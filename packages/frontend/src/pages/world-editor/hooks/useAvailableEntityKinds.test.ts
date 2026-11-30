@@ -101,7 +101,7 @@ describe('CORE_ENTITY_KINDS', () => {
         expect(placed.components[0]?.data).toMatchObject({ text: 'ようこそ' });
     });
 
-    it('スクリプト（ワープ・スイッチ・ポータル）は、置いても見た目の項目を持たず、そのまま検証を通る', () => {
+    it('スクリプト（ワープ・スイッチ・ポータル）は、置いても見た目の項目を持たず、一緒に足すボタンも含めてそのまま検証を通る', () => {
         for (const type of [CORE_COMPONENT_TYPES.warp, CORE_COMPONENT_TYPES.switch, CORE_COMPONENT_TYPES.portal]) {
             const kind = CORE_ENTITY_KINDS.find((k) => k.kind === type);
             const placed = withComponentAdded(
@@ -114,9 +114,13 @@ describe('CORE_ENTITY_KINDS', () => {
                 },
                 type,
                 kind,
-            ).components[0];
+            ).components;
             expect(Object.keys(kind?.dataFields ?? {}), type).not.toContain('look');
-            expect(validateCoreComponentData(type, placed?.data).success, type).toBe(true);
+            expect(placed.at(-1)?.type, type).toBe(type);
+            for (const { type: placedType, data } of placed) {
+                if (!isCoreComponentType(placedType)) throw new Error(`本体の部品ではない: ${placedType}`);
+                expect(validateCoreComponentData(placedType, data).success, placedType).toBe(true);
+            }
         }
     });
 });

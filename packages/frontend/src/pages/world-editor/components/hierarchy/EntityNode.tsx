@@ -40,7 +40,6 @@ export interface EntityNodeProps {
     path: EntityPath;
     depth: number;
     ancestorHidden: boolean;
-    hiddenPaths: Set<string>;
     selectedPath: EntityPath | null;
     selectedComponentIndex: number | null;
     dragOverKey: string | null;
@@ -50,7 +49,8 @@ export interface EntityNodeProps {
     onCreateEmptyEntity: (parentPath: EntityPath | null) => void;
     onDeleteEntity: (path: EntityPath) => void;
     onDeleteComponent: (path: EntityPath, componentIndex: number) => void;
-    onToggleHidden: (path: EntityPath) => void;
+    /** 隠す・見せる（Entity の visible。部屋に入った時点で見えるか） */
+    onToggleVisible: (path: EntityPath) => void;
     onDropComponent: (path: EntityPath, componentType: string) => void;
     /** プレハブをこの Entity の子として置く */
     onDropPrefab: (ref: PrefabDragRef, parent: EntityPath) => void;
@@ -75,7 +75,6 @@ export function EntityNode({
     path,
     depth,
     ancestorHidden,
-    hiddenPaths,
     selectedPath,
     selectedComponentIndex,
     dragOverKey,
@@ -85,7 +84,7 @@ export function EntityNode({
     onCreateEmptyEntity,
     onDeleteEntity,
     onDeleteComponent,
-    onToggleHidden,
+    onToggleVisible,
     onDropComponent,
     onDropPrefab,
     onMoveEntity,
@@ -102,7 +101,7 @@ export function EntityNode({
     const isDropTarget = dragOverKey === myKey;
     const hasFocus = pathsEqual(selectedPath, path);
     const selectedEntityOnly = hasFocus && selectedComponentIndex === null;
-    const selfHidden = hiddenPaths.has(myKey);
+    const selfHidden = entity.visible === false;
     const effectivelyHidden = selfHidden || ancestorHidden;
 
     const summary = useMemo(() => summarizeEntity(entity, lookup, resolveImage), [entity, lookup, resolveImage]);
@@ -182,15 +181,15 @@ export function EntityNode({
                     onContextMenu(path, e.clientX, e.clientY);
                 }}
             >
-                {/* 表示・非表示は左端にまとめ、ホバーで出す（隠した行はいつも出す） */}
+                {/* 隠す・見せるは左端にまとめ、ホバーで出す（隠した行はいつも出す）。部屋でも隠れ、スイッチで出せる */}
                 <button
                     type="button"
                     onClick={(ev) => {
                         ev.stopPropagation();
-                        onToggleHidden(path);
+                        onToggleVisible(path);
                     }}
-                    aria-label={selfHidden ? '表示する' : '非表示にする'}
-                    title={selfHidden ? '表示する' : '非表示にする'}
+                    aria-label={selfHidden ? '見せる' : '隠す'}
+                    title={selfHidden ? '見せる' : '隠す'}
                     className={cx(rowButton, reveal({ pinned: selfHidden }))}
                     style={{ width: HIERARCHY_EYE_PX }}
                 >
@@ -298,7 +297,6 @@ export function EntityNode({
                             path={[...path, ci]}
                             depth={depth + 1}
                             ancestorHidden={effectivelyHidden}
-                            hiddenPaths={hiddenPaths}
                             selectedPath={selectedPath}
                             selectedComponentIndex={selectedComponentIndex}
                             dragOverKey={dragOverKey}
@@ -308,7 +306,7 @@ export function EntityNode({
                             onCreateEmptyEntity={onCreateEmptyEntity}
                             onDeleteEntity={onDeleteEntity}
                             onDeleteComponent={onDeleteComponent}
-                            onToggleHidden={onToggleHidden}
+                            onToggleVisible={onToggleVisible}
                             onDropComponent={onDropComponent}
                             onDropPrefab={onDropPrefab}
                             onMoveEntity={onMoveEntity}

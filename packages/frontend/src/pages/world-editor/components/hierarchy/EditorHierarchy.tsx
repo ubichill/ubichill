@@ -24,13 +24,13 @@ interface EditorHierarchyProps {
     kinds: readonly AvailableEntityKind[];
     selectedPath: EntityPath | null;
     selectedComponentIndex: number | null;
-    hiddenPaths: Set<string>;
     onSelectEntity: (path: EntityPath | null) => void;
     onSelectComponent: (componentIndex: number | null) => void;
     onCreateEmptyEntity: (parentPath: EntityPath | null) => void;
     onDeleteEntity: (path: EntityPath) => void;
     onDeleteComponent: (path: EntityPath, componentIndex: number) => void;
-    onToggleHidden: (path: EntityPath) => void;
+    /** 隠す・見せる（Entity の visible） */
+    onToggleVisible: (path: EntityPath) => void;
     onDropComponent: (path: EntityPath, componentType: string) => void;
     /** プレハブを落としたとき（parent=null ならルート） */
     onDropPrefab: (ref: PrefabDragRef, parent: EntityPath | null) => void;
@@ -63,13 +63,12 @@ export function EditorHierarchy({
     kinds,
     selectedPath,
     selectedComponentIndex,
-    hiddenPaths,
     onSelectEntity,
     onSelectComponent,
     onCreateEmptyEntity,
     onDeleteEntity,
     onDeleteComponent,
-    onToggleHidden,
+    onToggleVisible,
     onDropComponent,
     onDropPrefab,
     onMoveEntity,
@@ -290,7 +289,6 @@ export function EditorHierarchy({
                             path={[i]}
                             depth={0}
                             ancestorHidden={false}
-                            hiddenPaths={hiddenPaths}
                             selectedPath={selectedPath}
                             selectedComponentIndex={selectedComponentIndex}
                             dragOverKey={dragOverKey}
@@ -300,7 +298,7 @@ export function EditorHierarchy({
                             onCreateEmptyEntity={onCreateEmptyEntity}
                             onDeleteEntity={onDeleteEntity}
                             onDeleteComponent={onDeleteComponent}
-                            onToggleHidden={onToggleHidden}
+                            onToggleVisible={onToggleVisible}
                             onDropComponent={onDropComponent}
                             onDropPrefab={onDropPrefab}
                             onMoveEntity={onMoveEntity}

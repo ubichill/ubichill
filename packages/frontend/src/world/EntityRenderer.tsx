@@ -18,16 +18,14 @@ import { CoreMediaSurface } from './CoreMediaSurface';
 import { CorePortal } from './CorePortal';
 import { CoreRoomPortal } from './CoreRoomPortal';
 import { CoreSpawnMarker } from './CoreSpawnMarker';
-import { CoreSwitch } from './CoreSwitch';
 import { CoreTextSign } from './CoreTextSign';
 import { CoreUiPanel } from './CoreUiPanel';
-import { CoreWarp } from './CoreWarp';
 import { useEditorPreview } from './editorPreview';
 import { HeldEntityPositionRegistry } from './HeldEntityPositionRegistry';
 import { readHeldOffset } from './heldOffset';
 import { useModRegistry } from './ModRegistryContext';
 import { parallaxShift } from './parallax';
-import { FeedIcon } from './partIcons';
+import { FeedIcon, SwitchIcon, WarpIcon } from './partIcons';
 import { ScriptBadge } from './ScriptBadge';
 
 interface EntityRendererProps {
@@ -53,10 +51,11 @@ function corePart(entity: ComponentInstance): React.ReactNode {
             const room = RoomPortalDataSchema.safeParse(entity.data);
             return room.success ? <CoreRoomPortal entity={entity} data={room.data} /> : <CorePortal entity={entity} />;
         }
+        // ワープ・スイッチは自分では描かず、同じ Entity のボタンにした UI で動く。エディタでだけ名札を出す
         case CORE_COMPONENT_TYPES.warp:
-            return <CoreWarp entity={entity} />;
+            return <ScriptBadge entity={entity} label="ワープ" icon={<WarpIcon size={12} />} />;
         case CORE_COMPONENT_TYPES.switch:
-            return <CoreSwitch entity={entity} />;
+            return <ScriptBadge entity={entity} label="スイッチ" icon={<SwitchIcon size={12} />} />;
         case CORE_COMPONENT_TYPES.spawn:
             return <CoreSpawnMarker entity={entity} />;
         case CORE_COMPONENT_TYPES.feed:

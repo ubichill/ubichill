@@ -31,8 +31,8 @@ export type EntityScript =
 const entityOf = (part: Part): string => part.entityId ?? part.id;
 
 /**
- * Entity に「ボタンにした UI」（`core:ui` の `button: true`）があるか。あれば、同じ Entity のスクリプトは
- * 自分のボタンを描かず、その UI を押したときに動く。
+ * Entity に「ボタンにした UI」（`core:ui` の `button: true`）があるか。同じ Entity のスクリプトは、その UI を押したときに動く。
+ * ワープ・スイッチは自分では描かないので、これが無いと押せない。ポータルは無ければ自分の丸い窓を出す。
  */
 export function hasUiButton(parts: Iterable<Part>, entityId: string): boolean {
     return [...parts].some(
