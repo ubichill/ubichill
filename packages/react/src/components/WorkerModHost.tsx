@@ -22,6 +22,7 @@ import { useModBroadcast } from '../hooks/useModBroadcast';
 import { useModCanvas } from '../hooks/useModCanvas';
 import { useModEntitySync } from '../hooks/useModEntitySync';
 import { useModFetch } from '../hooks/useModFetch';
+import { useModFeed, useModPortal } from '../hooks/useModHostServices';
 import { useModIdentity } from '../hooks/useModIdentity';
 import { useModMedia } from '../hooks/useModMedia';
 import { useModPresence } from '../hooks/useModPresence';
@@ -133,6 +134,8 @@ export const WorkerModHost: React.FC<WorkerModHostProps> = ({ entityId, entity, 
     const { getVideoRef, mediaHandlers } = useModMedia(definition, sendEventRef, entity.entityId ?? entityId);
     const onFetch = useModFetch(definition);
     const onIdentityToken = useModIdentity(definition);
+    const onFeedRead = useModFeed();
+    const onPortalTravel = useModPortal(definition);
     const filterInputEvents = useCallback(
         (events: InputFrameEvent[]) => filterRideInput(events, ridingSyncRef.get(), entityId),
         [entityId],
@@ -230,6 +233,8 @@ export const WorkerModHost: React.FC<WorkerModHostProps> = ({ entityId, entity, 
             onEditorSchema: (componentType, schema) => editorSchemaRegistry.set(componentType, schema),
             onFetch,
             onIdentityToken,
+            onFeedRead,
+            onPortalTravel,
             onNetworkBroadcast: (type, data) => onNetworkBroadcastRef.current?.(type, data),
             onEventEmit: (type, data, route, targetType, senderId) =>
                 routeEmit({

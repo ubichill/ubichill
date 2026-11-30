@@ -26,11 +26,15 @@ import { useSession } from '@/lib/session';
 import { useBlocks } from '@/lib/social/blocks';
 import { blockedAuthorsOf } from '@/lib/social/blocksState';
 import { editorAssetUrl, editorAssetValue } from '@/lib/worlds/editorAssets';
+import { apiFeedReader } from '@/lib/worlds/feedsApi';
 import { fetchWorld } from '@/lib/worlds/instancesApi';
 import { createPortalLookup } from '@/lib/worlds/portalDestination';
 import { css } from '@/styled-system/css';
 import { buildWorldLock, EntityRenderer, ModRegistryProvider, useModRegistry } from '@/world';
 import { EditorPreviewProvider } from '@/world/editorPreview';
+import { FeedViewModeProvider } from '@/world/feedBinding';
+import { FeedReaderProvider } from '@/world/feedContext';
+import { ModHostServicesBridge } from '@/world/ModHostServicesBridge';
 import { PortalLookupProvider } from '@/world/portalNavigation';
 import { useScrollVariables, WorldBackdrop, WorldBackground } from '@/world/WorldBackdrop';
 import { splitByLayer } from '@/world/worldLayers';
@@ -288,55 +292,69 @@ export function EditorPreview({
             <SocketContext.Provider value={socketValue}>
                 <WorldContext.Provider value={worldValue}>
                     <EditorPreviewProvider value={!roomLook}>
-                        <PortalLookupProvider value={portalLookup}>
-                            {/* lock に固定されていない mod は実行しないので、試し用の lock ができてから mod を読み込む */}
-                            {previewLock && !blocksPending && (
-                                <ModRegistryProvider
-                                    key={lockKey}
-                                    lock={previewLock}
-                                    source={HOST_MOD_SOURCE}
-                                    blockedAuthors={blockedAuthorsOf(blockState)}
-                                >
-                                    <PreviewScrollVariables
-                                        scrollRef={scrollRef}
-                                        stageRef={stageRef}
-                                        active={!!previewLock}
-                                    />
-                                    <div ref={stageRef} className={css({ display: 'contents' })}>
-                                        <WorldBackdrop
-                                            environment={environment}
-                                            entityIds={layers.backdropEntityIds}
-                                            position="absolute"
-                                            still={!roomLook}
-                                        />
-                                        {/* ワールド座標系のスクロール領域。overlay: true の Entity はここに置かない
-                            （実行時の InstanceRenderer と同様、スクロールの影響を受けない別レイヤーにする）。 */}
-                                        <div
-                                            ref={scrollRef}
-                                            onMouseDown={(e) => {
-                                                if (e.target === e.currentTarget) onBackgroundMouseDown?.();
-                                            }}
-                                            data-ubi-mod-surface
-                                            className={css({ position: 'absolute', inset: 0, overflow: 'auto' })}
+                        {/* フィードを指した部品: 編集中は件が無くても見本を出し、撮るときは今の値を描かない */}
+                        <FeedViewModeProvider value={roomLook ? 'capture' : 'edit'}>
+                            <PortalLookupProvider value={portalLookup}>
+                                <FeedReaderProvider value={apiFeedReader}>
+                                    {/* lock に固定されていない mod は実行しないので、試し用の lock ができてから mod を読み込む */}
+                                    {previewLock && !blocksPending && (
+                                        <ModRegistryProvider
+                                            key={lockKey}
+                                            lock={previewLock}
+                                            source={HOST_MOD_SOURCE}
+                                            blockedAuthors={blockedAuthorsOf(blockState)}
                                         >
-                                            <PreviewStage
-                                                entities={entities}
-                                                worldEntityIds={layers.worldEntityIds}
-                                                environment={environment}
-                                                overlay={overlay}
-                                                gridStep={gridStep}
-                                                showBounds={!roomLook}
-                                                still={!roomLook}
-                                                onBackgroundMouseDown={onBackgroundMouseDown}
+                                            <PreviewScrollVariables
+                                                scrollRef={scrollRef}
+                                                stageRef={stageRef}
+                                                active={!!previewLock}
                                             />
-                                        </div>
-                                        {/* overlay: true の Entity 専用レイヤー。上のスクロール領域の外側に置くことで
-                            実行画面 (InstanceRenderer の ENTITY_OVERLAY レイヤー) と配置が一致する。 */}
-                                        <EditorOverlayStage entityIds={layers.overlayEntityIds} hidden={roomLook} />
-                                    </div>
-                                </ModRegistryProvider>
-                            )}
-                        </PortalLookupProvider>
+                                            <ModHostServicesBridge>
+                                                <div ref={stageRef} className={css({ display: 'contents' })}>
+                                                    <WorldBackdrop
+                                                        environment={environment}
+                                                        entityIds={layers.backdropEntityIds}
+                                                        position="absolute"
+                                                        still={!roomLook}
+                                                    />
+                                                    {/* ワールド座標系のスクロール領域。overlay: true の Entity はここに置かない
+                                （実行時の InstanceRenderer と同様、スクロールの影響を受けない別レイヤーにする）。 */}
+                                                    <div
+                                                        ref={scrollRef}
+                                                        onMouseDown={(e) => {
+                                                            if (e.target === e.currentTarget) onBackgroundMouseDown?.();
+                                                        }}
+                                                        data-ubi-mod-surface
+                                                        className={css({
+                                                            position: 'absolute',
+                                                            inset: 0,
+                                                            overflow: 'auto',
+                                                        })}
+                                                    >
+                                                        <PreviewStage
+                                                            entities={entities}
+                                                            worldEntityIds={layers.worldEntityIds}
+                                                            environment={environment}
+                                                            overlay={overlay}
+                                                            gridStep={gridStep}
+                                                            showBounds={!roomLook}
+                                                            still={!roomLook}
+                                                            onBackgroundMouseDown={onBackgroundMouseDown}
+                                                        />
+                                                    </div>
+                                                    {/* overlay: true の Entity 専用レイヤー。上のスクロール領域の外側に置くことで
+                                実行画面 (InstanceRenderer の ENTITY_OVERLAY レイヤー) と配置が一致する。 */}
+                                                    <EditorOverlayStage
+                                                        entityIds={layers.overlayEntityIds}
+                                                        hidden={roomLook}
+                                                    />
+                                                </div>
+                                            </ModHostServicesBridge>
+                                        </ModRegistryProvider>
+                                    )}
+                                </FeedReaderProvider>
+                            </PortalLookupProvider>
+                        </FeedViewModeProvider>
                     </EditorPreviewProvider>
                 </WorldContext.Provider>
             </SocketContext.Provider>

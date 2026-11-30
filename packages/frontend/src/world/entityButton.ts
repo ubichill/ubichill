@@ -17,7 +17,16 @@ type Part = Pick<ComponentInstance, 'id' | 'type' | 'data' | 'entityId'>;
 export type EntityScript =
     | { kind: 'warp'; id: string; label: string; target: string }
     | { kind: 'switch'; id: string; label: string; ready: boolean }
-    | { kind: 'portal'; id: string; label: string; target: PortalTarget | null };
+    | {
+          kind: 'portal';
+          id: string;
+          label: string;
+          /** 固定の行き先（source があれば、指した件が無いときの行き先） */
+          target: PortalTarget | null;
+          /** 行き先を選ぶフィードの部品（Entity の ID。空なら使わない）と、その何件目か（1 から） */
+          source: string;
+          item: number;
+      };
 
 const entityOf = (part: Part): string => part.entityId ?? part.id;
 
@@ -61,6 +70,8 @@ export function entityScripts(parts: Iterable<Part>, entityId: string): EntitySc
                         id: part.id,
                         label: portal?.label.trim() ?? '',
                         target: portal ? parsePortalTarget(portal.world) : null,
+                        source: portal?.source ?? '',
+                        item: portal?.item ?? 1,
                     },
                 ];
             }

@@ -57,11 +57,13 @@ export type {
     CmdCanvasCommitStroke,
     CmdCanvasFrame,
     CmdCanvasReplaceStrokes,
+    CmdFeedRead,
     CmdIdentityToken,
     CmdLog,
     CmdNetworkBroadcast,
     CmdNetworkFetch,
     CmdNetworkSendToHost,
+    CmdPortalTravel,
     CmdReady,
     CmdSceneCreateEntity,
     CmdSceneDestroyEntity,
@@ -84,6 +86,7 @@ export type {
     EvtPlayerLeft,
     EvtRpcResponse,
     EvtSceneEntityUpdated,
+    FeedItems,
     FetchError,
     FetchOptions,
     FetchResponseType,
@@ -96,6 +99,7 @@ export type {
     InputMouseMoveData,
     InputMouseUpData,
     InputScrollData,
+    LivelyInstance,
     MediaError,
     MediaLoadOptions,
     MediaMetadata,
@@ -112,11 +116,14 @@ export type {
     MediaTimeRange,
     ModCommand,
     ModEvent,
+    ModFeedItem as FeedItem,
+    ModFeedName as FeedName,
     ModGuestCommand,
     ModHostEvent,
     ModWorkerMessage,
     RpcAssetLoadResult,
     RpcCreateEntityResult,
+    RpcFeedReadResult,
     RpcGetEntityResult,
     RpcIdentityTokenResult,
     RpcNetworkFetchResult,
@@ -135,8 +142,10 @@ export { UbiSDK } from './ubi';
 export type { AssetLoadOptions } from './ubi/asset';
 export type { ComponentConfig, DataField, DataFieldType } from './ubi/config';
 export type { EmitOptions, EmitScope, EventRegistry, RefEmitOptions } from './ubi/event';
+export type { FeedReadOptions } from './ubi/feed';
 export type { Grip, GripOptions } from './ubi/grip';
 export type { IdentityTokenOptions } from './ubi/identity';
+export type { PortalOpenOptions } from './ubi/portal';
 export type { Ride } from './ubi/ride';
 export type { RuntimeFeature } from './ubi/runtime';
 export type { Surface, SurfaceFrame, SurfacePointer } from './ubi/surface';

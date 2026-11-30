@@ -124,6 +124,10 @@ export type ModWorkerHandlers<TPayloadMap extends Record<string, unknown> = Reco
         options?: FetchOptions,
         context?: HostFetchContext,
     ) => Promise<FetchResult<string | ArrayBuffer>>;
+    /** Worker が Ubi.feed.read() を呼んだときに発火する。name・limit は sandbox が確かめた値。失敗は UbiError を投げる */
+    onFeedRead?: HostHandlers['onFeedRead'];
+    /** Worker が Ubi.portal.open() を呼んだときに発火する。確かめる画面の流れが移らずに終わったら解決する */
+    onPortalTravel?: HostHandlers['onPortalTravel'];
     /** Tick 送信直前に発火するパフォーマンスフック（setMetricHandler 登録時のみ） */
     onTickComplete?: (metric: import('@ubichill/sandbox').TickMetric) => void;
 };
@@ -277,6 +281,16 @@ export function useModWorker<TPayloadMap extends Record<string, unknown> = Recor
                     handlersRef.current.onIdentityToken?.(audience, context) ??
                     Promise.reject(
                         new UbiError(UbiErrorCode.IDENTITY_UNAVAILABLE, '身元証明のハンドラーが接続されていません'),
+                    ),
+                onFeedRead: (name, limit, context) =>
+                    handlersRef.current.onFeedRead?.(name, limit, context) ??
+                    Promise.reject(
+                        new UbiError(UbiErrorCode.FEED_UNAVAILABLE, 'フィードのハンドラーが接続されていません'),
+                    ),
+                onPortalTravel: (instanceId, travelOptions) =>
+                    handlersRef.current.onPortalTravel?.(instanceId, travelOptions) ??
+                    Promise.reject(
+                        new UbiError(UbiErrorCode.PORTAL_UNAVAILABLE, '移る案内のハンドラーが接続されていません'),
                     ),
                 onTickComplete: (metric) => handlersRef.current.onTickComplete?.(metric),
             },

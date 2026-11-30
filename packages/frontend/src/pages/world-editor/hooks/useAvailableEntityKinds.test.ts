@@ -28,6 +28,7 @@ describe('CORE_ENTITY_KINDS', () => {
             [CORE_COMPONENT_TYPES.warp]: 'ワープ',
             [CORE_COMPONENT_TYPES.switch]: 'スイッチ',
             [CORE_COMPONENT_TYPES.spawn]: 'スポーン',
+            [CORE_COMPONENT_TYPES.feed]: 'フィード',
         });
         // 本体の部品を足したら、ここに名前を足す（型の名前のまま英語で並ばないように）
         expect(Object.keys(names).sort()).toEqual(Object.values(CORE_COMPONENT_TYPES).sort());

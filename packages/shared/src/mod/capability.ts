@@ -73,6 +73,20 @@ export const CAPABILITY_CATALOG = {
         label: '同梱アセットの読み込み',
         description: 'mod に同梱された WASM・データファイルを読み込む',
     },
+    'feed:read': {
+        // 読めるのは公開のフィード（だれに見せてもよい情報）だけ。個人のフィードは Host が断る（docs/design/feeds.md）。
+        risk: 'safe',
+        commands: [CommandType.FEED_READ],
+        label: 'フィードの読み取り',
+        description: '本体が配る公開の情報（にぎわっているインスタンスなど）を読む',
+    },
+    'portal:travel': {
+        // 移るのは、本体が出す確かめる画面で見る人が選んだときだけ。行き先はこのサーバーのインスタンスに限る。
+        risk: 'safe',
+        commands: [CommandType.PORTAL_TRAVEL],
+        label: 'ほかのインスタンスへの案内',
+        description: 'ほかのインスタンスへ移るかを尋ねる（移るのは、本体の確かめる画面であなたが選んだときだけ）',
+    },
     'event:emit': {
         risk: 'safe',
         commands: [CommandType.EVENT_EMIT],
@@ -203,6 +217,8 @@ export const CAPABILITY_DETECTORS: readonly CapabilityDetector[] = [
     { cap: 'host:message', api: 'Ubi.event.sendToHost', test: (c) => /\.sendToHost\s*\(/.test(c) },
     { cap: 'canvas:draw', api: 'Ubi.canvas.*', test: (c) => /\bUbi\.canvas\b/.test(c) },
     { cap: 'surface:draw', api: 'Ubi.surface.*', test: (c) => /\bUbi\.surface\b/.test(c) },
+    { cap: 'feed:read', api: 'Ubi.feed.read', test: (c) => /\bUbi\.feed\b/.test(c) },
+    { cap: 'portal:travel', api: 'Ubi.portal.open', test: (c) => /\bUbi\.portal\b/.test(c) },
     { cap: 'media:control', api: 'Ubi.media.*', test: (c) => /\bUbi\.media\b/.test(c) },
 ];
 

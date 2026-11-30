@@ -1,6 +1,11 @@
+import { effectiveFeedLimit, isFeedName } from '@ubichill/core-components';
 import { useWorld } from '@ubichill/react';
+import { type FeedItem, feedReadCount, pickFeedItem } from '@ubichill/shared';
 import { useMemo } from 'react';
 import { type EntityScript, portalConfirmName } from './entityButton';
+import { feedSourceOf } from './feedBinding';
+import { useCurrentInstanceId, useFeedReader } from './feedContext';
+import { choosePortalVia, feedPortalConfirmName, PORTAL_FEED_TIMEOUT_MS, planPortal, settleWithin } from './portalGoal';
 import { usePortalLookup, usePortalNavigation } from './portalNavigation';
 import { scrollWorldTo } from './scrollWorld';
 import { entityCenter } from './worldPlaces';
@@ -14,25 +19,51 @@ export function useScriptRunner() {
     const { entities, environment, pressSwitch } = useWorld();
     const go = usePortalNavigation();
     const lookup = usePortalLookup();
+    const reader = useFeedReader();
+    const here = useCurrentInstanceId();
     return useMemo(() => {
         const warpPoint = (target: string) => (target ? entityCenter(entities.values(), target) : null);
-        const ready = (script: EntityScript): boolean => {
+        /** shown は押したボタンが見せていた件（フィードを指した UI・ポータル）。ポータルはそこへ移る */
+        const ready = (script: EntityScript, shown: FeedItem | null = null): boolean => {
             if (script.kind === 'warp') return warpPoint(script.target) !== null;
             if (script.kind === 'switch') return script.ready;
-            return !!go && !!script.target;
+            // フィードの行き先は押したときに読み直す（空でも固定のワールドがあれば移れる）
+            return !!go && (!!script.target || !!shown || (!!script.source && !!reader));
         };
-        const run = async (script: EntityScript, pressedName: string): Promise<void> => {
-            if (!ready(script)) return;
+        const run = async (script: EntityScript, pressedName: string, shown: FeedItem | null = null): Promise<void> => {
+            if (!ready(script, shown)) return;
             if (script.kind === 'warp') {
                 const point = warpPoint(script.target);
                 if (point) scrollWorldTo(point, environment.worldSize);
             } else if (script.kind === 'switch') {
                 pressSwitch(script.id);
-            } else if (go && script.target) {
-                const target = script.target;
-                await go(target, await portalConfirmName({ label: script.label, target }, lookup, pressedName));
+            } else if (go) {
+                // 見せていた件がまだあればそこへ、無くなっていれば押したときのにぎわいで選び直す
+                const config = script.source ? feedSourceOf(entities.values(), script.source) : null;
+                const source = config && isFeedName(config.feed) ? { ...config, feed: config.feed } : null;
+                const limit = source ? effectiveFeedLimit(source.limit) : 0;
+                const fresh =
+                    source && reader
+                        ? await settleWithin(
+                              reader(source.feed, feedReadCount(limit, source.excludeHere)),
+                              PORTAL_FEED_TIMEOUT_MS,
+                          )
+                        : null;
+                const picked =
+                    source && fresh
+                        ? pickFeedItem(fresh, { here, excludeHere: source.excludeHere, item: script.item, limit })
+                        : null;
+                const plan = planPortal(script, choosePortalVia(shown, fresh, picked));
+                if (!plan) return;
+                if (plan.via) {
+                    const look = { displayName: plan.via.worldName, thumbnail: plan.via.thumbnail };
+                    await go(plan.goal, feedPortalConfirmName(script.label, plan.via.worldName), look);
+                } else {
+                    const target = plan.goal;
+                    await go(target, await portalConfirmName({ label: script.label, target }, lookup, pressedName));
+                }
             }
         };
         return { ready, run };
-    }, [entities, environment.worldSize, pressSwitch, go, lookup]);
+    }, [entities, environment.worldSize, pressSwitch, go, lookup, reader, here]);
 }

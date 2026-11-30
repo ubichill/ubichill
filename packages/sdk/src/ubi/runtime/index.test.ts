@@ -74,6 +74,13 @@ describe('createRuntimeModule', () => {
         expect(createRuntimeModule(() => 7, {}).supports('canvas:erase')).toBe(true);
     });
 
+    it('フィードと移る案内は v9 から（古い Host には Ubi.feed・Ubi.portal 自体が無い）', () => {
+        expect(createRuntimeModule(() => 8, {}).supports('feed')).toBe(false);
+        expect(createRuntimeModule(() => 8, {}).supports('portal')).toBe(false);
+        expect(createRuntimeModule(() => 9, {}).supports('feed')).toBe(true);
+        expect(createRuntimeModule(() => 9, {}).supports('portal')).toBe(true);
+    });
+
     it('古い Host（プロトコル v3 以前）では asset・fetch:binary を持たない', () => {
         const runtime = createRuntimeModule(() => 3, { webAssembly: WebAssembly });
         expect(runtime.supports('asset')).toBe(false);

@@ -110,9 +110,13 @@ await Ubi.entity.spawn(entity)                     // 親を明示指定して�
 await Ubi.asset.bytes(path, { signal? })           // assets/ のファイル（manifest の integrity と照合済み）
 await Ubi.asset.text(path)                         // UTF-8 として読む
 await Ubi.asset.wasm(path)                         // WebAssembly.Module（同じパスは 1 回だけコンパイル）
-Ubi.runtime.supports(feature)                      // 'wasm' | 'wasm:simd' | 'wasm:exceptions' | 'wasm:threads' | 'wasm:jspi' | 'fetch:binary' | 'asset' | 'identity' | 'event:ref' | 'media:surface' | 'canvas:erase' | 'surface'
+Ubi.runtime.supports(feature)                      // 'wasm' | 'wasm:simd' | 'wasm:exceptions' | 'wasm:threads' | 'wasm:jspi' | 'fetch:binary' | 'asset' | 'identity' | 'event:ref' | 'media:surface' | 'canvas:erase' | 'surface' | 'feed' | 'portal'
 Ubi.runtime.require(feature)                       // 使えなければ UNSUPPORTED_FEATURE の UbiError
 await Ubi.identity.token(audience, { signal? })    // 外部サービスへの身元証明（短命の JWT）。→ SERVICE_TOKEN.md
+
+// ──── フィード・ほかのインスタンスへの案内（下の「Ubi.feed・Ubi.portal」）──
+await Ubi.feed.read('instances.lively', { limit? }) // 今にぎわっているインスタンス（公開の情報だけ）
+await Ubi.portal.open(instanceId, { label? })       // 本体の確かめる画面を出す。移らずに終わったら解決（移ると mod も止まる）
 
 // ──── その他 ──────────────────────────────────────────
 await Ubi.fetch(url, options?)                     // HTTP (外部はドメインごとにユーザー承認)
@@ -354,6 +358,34 @@ surface.onFrame((frame) => {
 - 古い Host（プロトコル v7 以前）には `Ubi.surface` 自体が無い。古い Host でも動かしたい mod は `Ubi.runtime?.supports('surface')` で確かめてから使う。
 - OffscreenCanvas を移せないブラウザでは `open()` が `UNSUPPORTED_FEATURE`、権限が無ければ `CAPABILITY_*` で失敗する（何度呼んでも同じ）。置く場所がまだ無い・タイムアウトなど一時的な失敗のあとは、もう一度呼べば開ける。
 - WebGL から GPU の名前を読む拡張（`WEBGL_debug_renderer_info`・`WEBGL_debug_shaders`）は無いことになっていて、`RENDERER` などは一般的な値を返す（[MOD_RUNTIME.md](./MOD_RUNTIME.md)）。
+
+---
+
+## Ubi.feed・Ubi.portal — フィードとほかのインスタンスへの案内
+
+フィードは本体が配る、ワールドから読める情報（設計は [design/feeds.md](./design/feeds.md)）。mod は `Ubi.feed.read(名前)` で読み、
+`Ubi.portal.open(インスタンスの ID)` で見る人にそのインスタンスへ移るかを尋ねる。看板・一覧・地図など、ポータル以外の形で行き先を見せられる。
+
+```ts
+const lively = await Ubi.feed.read('instances.lively', { limit: 5 });
+// [{ id, worldId, worldName, thumbnail?, people, capacity }, ...]（人数の多い順）
+
+// 見る人がボタンを押したら
+await Ubi.portal.open(lively[0].id, { label: lively[0].worldName });
+// ここに来たら移らなかった（断った・入れなかった・ほかの移る流れの途中だった）
+```
+
+| | `Ubi.feed.read(name, { limit? })` | `Ubi.portal.open(instanceId, { label? })` |
+| --- | --- | --- |
+| 権限 | `feed:read`（safe） | `portal:travel`（safe） |
+| 読める・行ける範囲 | 公開のフィードだけ（個人のフィードは本体の部品だけが読む）。今は `instances.lively`: このサーバーの、だれでもそのまま入れるインスタンスのうち 2 人以上いるものを人数の多い順に | このサーバーのインスタンス（ID だけ。ほかのサーバーの `ID@ドメイン` はまだ受けない） |
+| 結果 | `FeedItem<N>[]`。`limit` は既定 5、上限はフィードごと（`instances.lively` は 20）で、範囲の外は Host が収める。本体が少しの間使い回すので、数十秒ごとに読み直す程度でよい | 移らずに流れが終わったら `void` で解決する。移ったときは今のインスタンスを出て mod も止まるので解決しない |
+| 確かめる画面 | — | 本体が出す。名前は本体が引いた行き先のワールドの名前を出し、引けないときだけ `label`（改行・制御文字を除き 60 文字まで）を出す |
+| 失敗（`UbiError`） | `FEED_UNAVAILABLE`（この画面では読めない: world.html）/ `FEED_NOT_ALLOWED`（知らない名前・個人のフィード）/ `FEED_READ_FAILED`（通信の失敗・時間切れ。少し待てば読めることがある） | `PORTAL_UNAVAILABLE`（この画面では移れない: world.html・エディタのプレビュー）/ `PORTAL_INVALID_INSTANCE`（ID の形が違う）/ `PORTAL_BUSY`（確かめる画面が出ている・同じ mod の前の流れが終わって 3 秒以内） |
+
+- 確かめる画面はページに 1 つだけ。どの mod の頼みでも、画面が出ている間は `PORTAL_BUSY` で断る。見る人の操作（ボタンを押したなど）に応えて呼ぶ。
+- 古い Host（プロトコル v8 以前）には `Ubi.feed`・`Ubi.portal` 自体が無い。古い Host でも動かしたい mod は `Ubi.runtime?.supports('feed')`・`supports('portal')` で確かめてから使う。
+- 型は `import type { FeedItem, FeedName, LivelyInstance } from 'ubichill'`。
 
 ---
 

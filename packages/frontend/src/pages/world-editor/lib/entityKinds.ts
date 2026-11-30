@@ -1,5 +1,7 @@
 import {
     CORE_COMPONENT_TYPES,
+    FEED_NAMES,
+    FEED_PART_MAX_ITEMS,
     IMAGE_FITS,
     IMAGE_MOTIONS,
     MEDIA_FITS,
@@ -13,7 +15,7 @@ import {
     WARP_LABEL_MAX_LENGTH,
 } from '@ubichill/core-components';
 import { createDefaultColliderData } from '@ubichill/runtime';
-import type { OverlayMode } from '@ubichill/shared';
+import { FEED_TEXT_FIELDS, type OverlayMode } from '@ubichill/shared';
 import { type PreviewImageSource, previewImageSource } from '../../../lib/mods/previewImage';
 
 /**
@@ -110,6 +112,28 @@ export interface AvailableEntityKind {
     overlay?: OverlayMode;
 }
 
+/** フィードの部品を指す欄（UI・テキスト・イメージ・ポータル）。指した件が無ければ描かない */
+const FEED_SOURCE_FIELDS = {
+    source: {
+        type: 'entityRef',
+        default: '',
+        component: CORE_COMPONENT_TYPES.feed,
+        label: 'データ',
+        help: 'フィードの部品を持つ Entity をヒエラルキーからドラッグして選ぶと、その何件目かを見せます。件が無いときは描きません（エディタでは見本を薄く出します）。',
+    },
+    item: {
+        type: 'number',
+        default: 1,
+        min: 1,
+        max: FEED_PART_MAX_ITEMS,
+        step: 1,
+        label: '何件目',
+    },
+} satisfies DataFields;
+
+/** 文に差し込める名前の説明（フィードの部品を指したときの文） */
+const FEED_TEXT_HELP = `データを選ぶと、文の ${FEED_TEXT_FIELDS['instances.lively'].map((field) => `{${field.key}}`).join('・')} を、その件の値（${FEED_TEXT_FIELDS['instances.lively'].map((field) => field.label).join('・')}）に置き換えます。`;
+
 /** スクリプト（ワープ・スイッチ・ポータル）の名前の欄の説明。動かし方は UI のボタンか、標準のボタン */
 const SCRIPT_TRIGGER_HELP =
     '同じ Entity の UI を「ボタンにする」と、その UI を押したときに動きます。UI のボタンが無ければ、この名前の標準のボタンを出します。';
@@ -150,7 +174,7 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
         // 置いたときは白い角丸の四角にテキストが入る。data に無い項目は描かない（YAML で書いた UI と同じ）
         defaultData: { text: 'テキスト', size: 20, fill: '#ffffff', border: '#1b2a44', radius: 12 },
         dataFields: {
-            text: { type: 'string', multiline: true, default: '', label: 'テキスト' },
+            text: { type: 'string', multiline: true, default: '', label: 'テキスト', help: FEED_TEXT_HELP },
             size: {
                 type: 'number',
                 default: 24,
@@ -209,6 +233,7 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
                 label: 'HTML（上級者向け）',
                 help: 'テキストの代わりに、看板・説明・リンクなどを HTML 風に書けます。使えるタグ・属性は mod の UI と同じ（script やイベント属性は動かない）。リンクは新しいタブで開く。ボタンにした UI では見た目だけで、リンクは押せない。',
             },
+            ...FEED_SOURCE_FIELDS,
         },
         viewKind: 'jsx',
     },
@@ -241,6 +266,7 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
                 label: '動き',
                 help: '木や草はゆれる、灯りや火はゆらめき。設定の「動きを減らす」を選んだ人には止まって見える。',
             },
+            ...FEED_SOURCE_FIELDS,
         },
         viewKind: 'jsx',
     },
@@ -252,7 +278,7 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
         defaultTransform: { w: 320, h: 80 },
         defaultData: { text: 'ようこそ' },
         dataFields: {
-            text: { type: 'string', multiline: true, default: '', label: '文字' },
+            text: { type: 'string', multiline: true, default: '', label: '文字', help: FEED_TEXT_HELP },
             size: {
                 type: 'number',
                 default: 24,
@@ -270,6 +296,7 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
             },
             align: { type: 'enum', options: [...TEXT_ALIGNS], default: 'left', label: '揃え' },
             bold: { type: 'boolean', default: false, label: '太字' },
+            ...FEED_SOURCE_FIELDS,
         },
         viewKind: 'jsx',
     },
@@ -286,7 +313,7 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
                 default: '',
                 placeholder: '@ID/名前',
                 label: '行き先のワールド',
-                help: 'ワールドのページの @ID/名前、このサーバーのワールドの ID、ワールドの URL のどれか。',
+                help: 'ワールドのページの @ID/名前、このサーバーのワールドの ID、ワールドの URL のどれか。データを選んだときは、その件が無いときの行き先（空なら押せない）。',
             },
             label: {
                 type: 'string',
@@ -295,6 +322,7 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
                 label: `名前（${PORTAL_LABEL_MAX_LENGTH} 文字まで）`,
                 help: `空なら、行き先のワールドの名前を出します。${SCRIPT_TRIGGER_HELP}`,
             },
+            ...FEED_SOURCE_FIELDS,
         },
         viewKind: 'jsx',
     },
@@ -352,6 +380,38 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
         defaultTransform: { w: 160, h: 48 },
         dataFields: {},
         viewKind: 'jsx',
+    },
+    {
+        modName: 'core',
+        kind: CORE_COMPONENT_TYPES.feed,
+        displayName: 'フィード',
+        suggestSize: true,
+        // データの部品は描かない。エディタでだけ名札を出すので小さく置く
+        defaultTransform: { w: 120, h: 40 },
+        dataFields: {
+            feed: {
+                type: 'enum',
+                options: [...FEED_NAMES],
+                default: 'instances.lively',
+                optionLabels: { 'instances.lively': 'にぎわっているインスタンス' },
+                label: 'フィード',
+                help: 'にぎわっているインスタンス: このサーバーの、だれでもそのまま入れるインスタンスのうち 2 人以上いるものを人数の多い順に。UI・テキスト・イメージ・ポータルの「データ」でこの Entity を選ぶと、その何件目かを見せます。',
+            },
+            limit: {
+                type: 'number',
+                default: 5,
+                min: 1,
+                max: FEED_PART_MAX_ITEMS,
+                step: 1,
+                label: '読む件数',
+            },
+            excludeHere: {
+                type: 'boolean',
+                default: true,
+                label: '今いるインスタンスを除く',
+            },
+        },
+        viewKind: 'logic',
     },
 ];
 

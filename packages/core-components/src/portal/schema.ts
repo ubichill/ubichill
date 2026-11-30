@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FeedBindingShape } from '../feed.js';
 
 export const PORTAL_TARGET_MAX_LENGTH = 2048;
 export const PORTAL_LABEL_MAX_LENGTH = 60;
@@ -23,6 +24,7 @@ export function parsePortalTarget(value: string): PortalTarget | null {
 /**
  * `core:portal` の data。押すと、ほかのワールドへ移るポータル。行き先は `@ID/名前`（共有ページ）・ワールドの ID・
  * ワールドの URL のどれか。空なら押せない（エディタで置いた直後）。未知キーは拒否する。
+ * `source` でフィードの部品を指すと、行き先はそのフィードの `item` 件目のインスタンスになり、`world` はその件が無いときの行き先になる。
  */
 export const PortalDataSchema = z
     .object({
@@ -35,6 +37,8 @@ export const PortalDataSchema = z
                 '行き先は @ID/名前・ワールドの ID・ワールドの URL のどれかにしてください',
             )
             .default(''),
+        /** 行き先を、指したフィードの部品の何件目かにする（空なら world に固定） */
+        ...FeedBindingShape,
         /** ポータルに出す名前（空なら行き先の名前か「ポータル」）。UI のボタンで動かすときは、ボタンの読み上げに使う */
         label: z.string().max(PORTAL_LABEL_MAX_LENGTH).default(''),
     })

@@ -57,6 +57,8 @@ describe('entityScripts', () => {
                 id: 'door::3',
                 label: '',
                 target: { kind: 'share', path: '@alice/cafe' },
+                source: '',
+                item: 1,
             },
         ]);
     });
@@ -67,8 +69,15 @@ describe('entityScripts', () => {
             part('door', 1, 'core:portal', { world: '@alice/cafe' }),
         ];
         expect(entityScripts(parts, 'door')).toEqual([
-            { kind: 'portal', id: 'door::0', label: '', target: null },
-            { kind: 'portal', id: 'door::1', label: '', target: { kind: 'share', path: '@alice/cafe' } },
+            { kind: 'portal', id: 'door::0', label: '', target: null, source: '', item: 1 },
+            {
+                kind: 'portal',
+                id: 'door::1',
+                label: '',
+                target: { kind: 'share', path: '@alice/cafe' },
+                source: '',
+                item: 1,
+            },
         ]);
     });
 
@@ -76,6 +85,14 @@ describe('entityScripts', () => {
         const [sw, portal] = entityScripts([part('d', 0, 'core:switch', {}), part('d', 1, 'core:portal', {})], 'd');
         expect(sw).toMatchObject({ kind: 'switch', ready: false });
         expect(portal).toMatchObject({ kind: 'portal', target: null });
+    });
+
+    it('フィードの部品を指したポータルは、その Entity と何件目かを持つ（固定のワールドは空でもよい）', () => {
+        const [lively] = entityScripts([part('d', 0, 'core:portal', { source: 'lively', item: 2 })], 'd');
+        expect(lively).toMatchObject({ kind: 'portal', target: null, source: 'lively', item: 2 });
+        // Entity の ID の形でない参照は schema が断るので、行き先の無いポータルになる
+        const [broken] = entityScripts([part('d', 0, 'core:portal', { source: 'Not An Id' })], 'd');
+        expect(broken).toMatchObject({ kind: 'portal', target: null, source: '', item: 1 });
     });
 });
 
@@ -86,6 +103,8 @@ const portal = (id: string): EntityScript => ({
     id,
     label: '',
     target: { kind: 'share', path: `@alice/${id}` },
+    source: '',
+    item: 1,
 });
 const ids = (scripts: readonly EntityScript[]) => scripts.map((script) => script.id);
 
@@ -111,7 +130,7 @@ describe('planButtonPress', () => {
     });
 
     it('行き先が読めないポータルでも最初の 1 つとして数える（押せない 1 つ目の代わりに 2 つ目へ移らない）', () => {
-        const broken: EntityScript = { kind: 'portal', id: 'broken', label: '', target: null };
+        const broken: EntityScript = { kind: 'portal', id: 'broken', label: '', target: null, source: '', item: 1 };
         expect(ids(planButtonPress([broken, portal('cafe')]))).toEqual(['broken']);
     });
 
@@ -143,7 +162,7 @@ describe('idleButtonScripts', () => {
         ];
         expect(idleButtonScripts(parts, 'door')).toEqual(['door::2']);
         expect(planButtonPress(entityScripts(parts, 'door'))).toEqual([
-            { kind: 'portal', id: 'door::1', label: '', target: null },
+            { kind: 'portal', id: 'door::1', label: '', target: null, source: '', item: 1 },
         ]);
     });
 

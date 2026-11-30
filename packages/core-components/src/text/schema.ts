@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FeedBindingShape } from '../feed.js';
 
 export const TEXT_MAX_LENGTH = 2000;
 export const TEXT_ALIGNS = ['left', 'center', 'right'] as const;
@@ -19,5 +20,7 @@ export const TextDataSchema = z
         background: z.union([Color, z.literal('transparent')]).default('transparent'),
         align: z.enum(TEXT_ALIGNS).default('left'),
         bold: z.boolean().default(false),
+        /** フィードの部品を指すと、text の `{名前}` をその何件目かの値で置き換える（その件が無ければ描かない） */
+        ...FeedBindingShape,
     })
     .strict();

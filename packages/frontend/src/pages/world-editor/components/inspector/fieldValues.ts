@@ -39,3 +39,14 @@ export function defaultForType(spec: DataFieldSpec): unknown {
             return [];
     }
 }
+
+/**
+ * 数の欄の値を、刻み（step）に合わせて丸める。整数だけの項目（何件目など）に 1.5 を入れて、部品の data 全体を
+ * 不正にしない。刻みは min（無ければ 0）から数え、刻みの小数の桁で丸める（0.1 刻みの 0.30000000000000004 を残さない）。
+ */
+export function snapToStep(value: number, step: number | undefined, min: number | undefined): number {
+    if (step === undefined || !(step > 0)) return value;
+    const base = min ?? 0;
+    const decimals = (String(step).split('.')[1] ?? '').length;
+    return Number((Math.round((value - base) / step) * step + base).toFixed(decimals));
+}

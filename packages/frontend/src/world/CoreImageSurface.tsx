@@ -1,9 +1,10 @@
 import { type IMAGE_MOTIONS, ImageDataSchema, readCoreData } from '@ubichill/core-components';
-import type { ComponentInstance } from '@ubichill/shared';
+import { type ComponentInstance, feedItemImage } from '@ubichill/shared';
 import type React from 'react';
 import { useReducedMotion } from '@/lib/settings/motionSetting';
 import { css, cva } from '@/styled-system/css';
 import { useEditorPreview } from './editorPreview';
+import { useFeedBinding } from './feedBinding';
 import { motionPhase } from './parallax';
 import { useStillFrame } from './stillFrame';
 import { surfacePlacement } from './surfacePlacement';
@@ -27,17 +28,25 @@ export const CoreImageSurface: React.FC<{ entity: ComponentInstance }> = ({ enti
     const editing = useEditorPreview();
     // エディタで編集中は止める（枠と見た目をそろえる）
     const motion: ImageMotion = data && !reduced && !editing ? data.motion : 'none';
+    // フィードの部品を指していれば、その何件目かの画像（インスタンスならワールドのサムネイル）を描く
+    const binding = useFeedBinding({ source: data?.source ?? '', item: data?.item ?? 1 });
+    const src = binding.kind === 'item' ? (feedItemImage(binding.feed, binding.item) ?? '') : (data?.src ?? '');
     // 動きを減らすときは、動く画像（GIF・動く WebP）も最初のコマで止める
-    const stillFrame = useStillFrame(data?.src || undefined, reduced);
+    const stillFrame = useStillFrame(src || undefined, reduced);
+    // 指した件が無い・部屋で件に画像が無いときは描かない（置き忘れの枠はエディタでだけ）
+    if (binding.kind === 'missing' || binding.kind === 'pending' || (binding.kind === 'item' && !src && !editing))
+        return null;
+    const sample = binding.kind === 'item' && binding.sample;
     return (
         // 動くときは端が切れないよう、枠の外にはみ出してよい
         <div
             data-image-surface={entityId}
+            className={sample ? sampleLook : undefined}
             style={{ ...surfacePlacement(entity), ...(motion !== 'none' ? { overflow: 'visible' } : {}) }}
         >
-            {data && data.src !== '' ? (
+            {data && src !== '' ? (
                 <img
-                    src={stillFrame ?? data.src}
+                    src={stillFrame ?? src}
                     alt={data.alt}
                     loading="lazy"
                     decoding="async"
@@ -59,6 +68,9 @@ export const CoreImageSurface: React.FC<{ entity: ComponentInstance }> = ({ enti
         </div>
     );
 };
+
+/** エディタの見本（まだフィードに件が無い）は薄く出す */
+const sampleLook = css({ opacity: 0.55 });
 
 const image = cva({
     base: { display: 'block', w: 'full', h: 'full', userSelect: 'none' },

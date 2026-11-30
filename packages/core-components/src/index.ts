@@ -1,4 +1,5 @@
 import { ColliderDataSchema } from './collider/schema.js';
+import { FeedDataSchema } from './feed.js';
 import { ImageDataSchema } from './image/schema.js';
 import { MediaDataSchema } from './media/schema.js';
 import { PortalDataSchema } from './portal/schema.js';
@@ -12,6 +13,7 @@ import { WarpDataSchema } from './warp/schema.js';
 
 export * from './assetRef.js';
 export * from './collider/index.js';
+export * from './feed.js';
 export * from './image/index.js';
 export * from './media/index.js';
 export * from './portal/index.js';
@@ -53,6 +55,8 @@ export function coreComponentSchema(type: CoreComponentType) {
             return WarpDataSchema;
         case CORE_COMPONENT_TYPES.switch:
             return SwitchDataSchema;
+        case CORE_COMPONENT_TYPES.feed:
+            return FeedDataSchema;
     }
 }
 

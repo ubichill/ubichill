@@ -1,8 +1,20 @@
 // entities.ts から直接 import する（index.ts の barrel は schemas/* の zod スキーマを抱えており、
 // 経由すると SDK 側の型定義バンドル生成が大幅に遅くなるため避ける。entities.ts 参照）。
+// feeds.ts は型だけを取る（値を取ると core-components の zod まで Worker に入る）
+import type { FeedItems } from '../feed/feeds';
 import type { ComponentInstance, CursorPosition, EntityPatchPayload, User } from './entities';
 import type { UbiErrorCode } from './errors';
 import type { VNode } from './vnode';
+
+/** Ubi.feed が返す形。SDK が mod に見せるため、ここからも出す（中身は feed/feeds.ts） */
+export type { FeedItems, LivelyInstance } from '../feed/feeds';
+
+// feed/feeds.ts の FeedName・FeedItem と同じもの（types.test.ts が確かめる）。FeedName は core-components の名前の
+// 再エクスポートで、SDK の型定義バンドル（dts-bundle-generator）が辿れずに落とすため、FeedItems から組み立て直す。
+/** フィードの名前（`'instances.lively'` など） */
+export type ModFeedName = keyof FeedItems;
+/** フィードの 1 件の形 */
+export type ModFeedItem<N extends ModFeedName = ModFeedName> = FeedItems[N];
 
 /**
  * ペイロードマップから判別可能ユニオン型（Discriminated Union）を生成する。
@@ -430,6 +442,30 @@ export type CmdSurfaceOpen = {
     id: string; // RPC
 };
 
+// ─── Feed / Portal Commands (Guest → Host) ──────────────────────────────────
+
+/**
+ * Ubi.feed.read(name, { limit }) → RpcFeedReadResult
+ * 本体が配るフィード（docs/design/feeds.md）を読む。Worker は信頼しないので、Host が名前（mod が読める公開のフィードか）を確かめ、
+ * 件数を 1〜フィードの上限に収める。
+ */
+export type CmdFeedRead = {
+    type: 'FEED_READ';
+    payload: { name: string; limit?: number };
+    id: string; // RPC
+};
+
+/**
+ * Ubi.portal.open(instanceId, { label }) → void
+ * 見る人に、このサーバーのほかのインスタンスへ移るかを尋ねる（本体が確かめる画面を出す）。移らずに流れが終わったら応答する。
+ * 移ったときは今のインスタンスを出て Worker も止まるので、応答は届かない。インスタンスの `portal:open`（部屋にポータルを置く）とは別。
+ */
+export type CmdPortalTravel = {
+    type: 'PORTAL_TRAVEL';
+    payload: { instanceId: string; label?: string };
+    id: string; // RPC
+};
+
 // ─── Media Commands (Guest → Host) ──────────────────────────────────────────
 
 /** Host がメディアを読み込む方式。provider 固有の概念は持たない。 */
@@ -682,6 +718,8 @@ export type ModGuestCommand =
     | CmdCanvasCommitStroke
     | CmdCanvasReplaceStrokes
     | CmdSurfaceOpen
+    | CmdFeedRead
+    | CmdPortalTravel
     | CmdNetworkSendToHost
     | CmdNetworkBroadcast
     | CmdEventEmit
@@ -1106,3 +1144,6 @@ export type RpcIdentityTokenResult = { token: string; expiresAt: number };
  * shared は DOM の型を持たないので、型は使う側（SDK・Host）が決める。
  */
 export type RpcSurfaceOpenResult<TCanvas = unknown> = { canvas: TCanvas; state: SurfaceState };
+
+/** FEED_READ の戻り値。並びはフィードが決め（instances.lively は人数の多い順）、件数は limit まで。 */
+export type RpcFeedReadResult<N extends ModFeedName = ModFeedName> = ModFeedItem<N>[];

@@ -15,6 +15,7 @@ export const CORE_COMPONENT_TYPES = {
     spawn: 'core:spawn',
     warp: 'core:warp',
     switch: 'core:switch',
+    feed: 'core:feed',
 } as const;
 
 export type CoreComponentType = (typeof CORE_COMPONENT_TYPES)[keyof typeof CORE_COMPONENT_TYPES];

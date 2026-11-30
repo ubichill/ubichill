@@ -100,7 +100,8 @@ Host が持つ Component。mod を読み込まずに使え、`dependencies` に�
 | `core:ui` | Entity の大きさの四角（FigJam の図形と同じ考え方）。テキストを入れられ、ボタンにすると押したときに同じ Entity のスクリプト（`core:warp`・`core:switch`・`core:portal`）を動かす | `text`（2,000 文字まで）・`size`・`color`・`align`（既定 `center`）・`bold`。`fill`・`border`: `#RRGGBB` か `transparent`（既定）。`borderWidth`: px（0〜20、既定 2）。`radius`: 角丸の px（0〜1000、既定 0）。`button`: 押せるようにする（既定 false）。`markup`: HTML 風の文字列（2 万文字まで。書くとテキストの代わりに描く。上級者向け）。書いていない項目は描かない（塗りなし・枠なし） |
 | `core:image` | 画像（絵・写真・看板の絵）。大きさは `transform` の `w`・`h` | `src`: http(s) の URL（エディタの「アップロード」でこのサーバーに置ける）。`fit`: `contain`（既定）・`cover`・`fill`。`alt`: 説明（200 文字まで）。`motion`: `none`（既定）・`sway`（ゆれる）・`float`（ふわふわ）・`breathe`（呼吸）・`flicker`（ゆらめき）。動きを減らした人には止まって見える |
 | `core:text` | 文字（看板・案内）。改行はそのまま出す | `text`（2,000 文字まで）。`size`: px（8〜200、既定 24）。`color`: `#RRGGBB`。`background`: `#RRGGBB` か `transparent`（既定）。`align`: `left`・`center`・`right`。`bold` |
-| `core:portal` | 押すと、ほかのワールドのパブリックの部屋へ移るポータル（確かめてから今の部屋を出る。人のいちばん多い部屋に入り、無ければ作る。行き先がプライベートのワールドなら鍵を出して押せない）。行き先のワールドのサムネイルを丸い窓に出し、上に名前を出す（Ubichill の画面とエディタだけ。world.html では印だけ） | `world`: 行き先（`@ID/名前`・このサーバーのワールドの ID・ワールドの http(s) URL）。`label`: ポータルの名前（60 文字まで。空なら行き先のワールドの名前、引けなければ「ポータル」） |
+| `core:portal` | 押すと、ほかのワールドのパブリックの部屋へ移るポータル（確かめてから今の部屋を出る。人のいちばん多い部屋に入り、無ければ作る。行き先がプライベートのワールドなら鍵を出して押せない）。行き先のワールドのサムネイルを丸い窓に出し、上に名前を出す（Ubichill の画面とエディタだけ。world.html では印だけ） | `world`: 行き先（`@ID/名前`・このサーバーのワールドの ID・ワールドの http(s) URL）。`source`・`item`: 行き先を、指したフィードの部品の何件目かのインスタンスにする（下の `core:feed`。行き先のワールドと人数を出す。その件が無いときは `world` へ、それも空なら押せない）。`label`: ポータルの名前（60 文字まで。空なら行き先のワールドの名前、引けなければ「ポータル」） |
+| `core:feed` | データの部品: フィード（本体が配る、ワールドから読める情報）を見る人ごとに読む。描かない（エディタでだけ名札を出す）。UI・テキスト・イメージ・ポータルが `source`（この Entity の ID）と `item`（何件目か、1 から）で指す。指した件が無い・まだ読めていない UI・テキスト・イメージは描かない。UI のボタンで動かすポータルは、その UI が見せている件へ移る（カードのポータルには `source` を書かなくてよい。押したときに一覧からその件が消えていれば、読み直した一覧の同じ番目へ）。エディタの「画面から撮る」では、フィードを指した部品に今の値を描かない（ほかのワールドのその時の名前をサムネイルに残さない）。読む側は知らないフィード名・上限（20）を超える件数を断らず、件が無いもの・上限に丸めたものとして読む。テキスト・UI の `text` の `{worldName}`・`{people}`・`{capacity}` はその件の値に置き換える（`markup` には差し込まない）。イメージはその件の画像（ワールドのサムネイル）を描く | `feed`: `instances.lively`（このサーバーの、だれでもそのまま入れるインスタンスのうち 2 人以上いるものを人数の多い順に）。`limit`: 読む件数（1 以上、既定 5。20 を超える値は 20 として読む）。`excludeHere`: 今いるインスタンスを除く（既定 true） |
 | `core:warp` | 押すと、行き先の Entity が画面の中心に来るようにスクロールする（ワールドの中で見る場所を変えるだけ。本人の画面だけ） | `target`: 行き先の Entity の id（空なら押せない）。`label`: ボタンの名前（60 文字まで。空なら「ワープ」） |
 | `core:switch` | 押すと、対象の Entity（と子）の見える・見えないを部屋の全員の画面で切り替える。切り替えはインスタンスが行い、部屋ごとの状態（部屋が無くなると最初に戻る） | `targets`: Entity の id の列（32 個まで）。`label`: ボタンの名前（60 文字まで。空なら「スイッチ」） |
 | `core:spawn` | スポーン。部屋に入ったとき、この Entity が画面の中心に来るようにスクロールする（複数あればどれか 1 つ。見えない印は使わない）。部屋では描かない | なし |
@@ -109,7 +110,7 @@ Host が持つ Component。mod を読み込まずに使え、`dependencies` に�
 
 部屋にいる人がランチパッドから開くポータル（行き先が部屋。data は `room`・`expiresAt`・`ownerName`）も `core:portal` だが、インスタンスが作るもので、ワールドには書かない（[設計](../design/world-building.md#部屋で置くポータル)）。
 
-`core:image`・`core:text`・`core:portal`・`core:warp`・`core:switch`・`core:spawn`、`core:ui` のテキスト・四角・ボタン、Entity の `visible`・`name`、背景の画像、`overlay: backdrop`・`parallax`・背景の動画・`core:image` の `motion` は、足した後の版の Ubichill でしか使えない（`visible` を知らない版は、見える Entity として描く）。読む側が知らない部品を残すようになる前の版のサーバーは、定義の検査で断る。
+`core:image`・`core:text`・`core:portal`・`core:feed` と、部品の `source`・`item`・`core:warp`・`core:switch`・`core:spawn`、`core:ui` のテキスト・四角・ボタン、Entity の `visible`・`name`、背景の画像、`overlay: backdrop`・`parallax`・背景の動画・`core:image` の `motion` は、足した後の版の Ubichill でしか使えない（`visible` を知らない版は、見える Entity として描く）。読む側が知らない部品を残すようになる前の版のサーバーは、定義の検査で断る。
 
 ```yaml
 - id: tv

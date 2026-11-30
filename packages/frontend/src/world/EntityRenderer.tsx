@@ -27,6 +27,8 @@ import { HeldEntityPositionRegistry } from './HeldEntityPositionRegistry';
 import { readHeldOffset } from './heldOffset';
 import { useModRegistry } from './ModRegistryContext';
 import { parallaxShift } from './parallax';
+import { FeedIcon } from './partIcons';
+import { ScriptBadge } from './ScriptBadge';
 
 interface EntityRendererProps {
     entityId: string;
@@ -57,6 +59,9 @@ function corePart(entity: ComponentInstance): React.ReactNode {
             return <CoreSwitch entity={entity} />;
         case CORE_COMPONENT_TYPES.spawn:
             return <CoreSpawnMarker entity={entity} />;
+        case CORE_COMPONENT_TYPES.feed:
+            // データの部品は描かない。エディタでだけ、どの Entity に付いているかの名札を出す
+            return <ScriptBadge entity={entity} label="フィード" icon={<FeedIcon size={12} />} />;
         default:
             return null;
     }

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FeedBindingShape } from '../feed.js';
 import { TEXT_ALIGNS, TEXT_MAX_LENGTH, TEXT_SIZE_RANGE } from '../text/schema.js';
 
 /** UI データの長さの上限（文字数）。ワールドの YAML の上限（100KB）の内に収める。 */
@@ -31,5 +32,10 @@ export const UiDataSchema = z
         radius: z.number().min(0).max(UI_RADIUS_MAX).default(0),
         button: z.boolean().default(false),
         markup: z.string().max(UI_MARKUP_MAX_LENGTH).default(''),
+        /**
+         * フィードの部品を指すと、text の `{名前}` をその何件目かの値で置き換える（markup には差し込まない）。
+         * その件が無ければ描かない（カードを件数分並べた一覧で、足りない分を出さない）
+         */
+        ...FeedBindingShape,
     })
     .strict();
