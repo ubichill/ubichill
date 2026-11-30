@@ -6,6 +6,7 @@ import {
     worldCopyConfirmText,
     worldEditTarget,
     worldPagePath,
+    worldRemixPath,
 } from './worldRef';
 
 describe('instanceWorldRef', () => {
@@ -125,5 +126,24 @@ describe('worldCopyConfirmText', () => {
         expect(worldCopyConfirmText('https://ieyoukan.github.io/ubichill-worlds/worlds/chillwa.yaml')).toContain(
             'ieyoukan.github.io で公開',
         );
+    });
+});
+
+describe('worldRemixPath', () => {
+    it('このサーバーのワールドも、編集ではなくコピーを開く（押した人は作者とは限らない）', () => {
+        const url = 'https://ubichill.com/api/v1/authors/ubichill/worlds/default.yaml';
+        expect(worldRemixPath({ source: { url } })).toBe(`/worlds/new?from=${encodeURIComponent(url)}`);
+        expect(worldEditTarget({ id: 'default', source: { kind: 'local', url } }).copy).toBe(false);
+    });
+
+    it('URL の記号は道の中で崩さない', () => {
+        const url = 'https://example.com/w/a.yaml?x=1&y=2#top';
+        const path = worldRemixPath({ source: { url } });
+        expect(new URLSearchParams((path ?? '').split('?').slice(1).join('?')).get('from')).toBe(url);
+    });
+
+    it('ワールドの URL が分からなければ開かない', () => {
+        expect(worldRemixPath({})).toBeNull();
+        expect(worldRemixPath({ source: { url: '' } })).toBeNull();
     });
 });

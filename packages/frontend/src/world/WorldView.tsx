@@ -27,6 +27,7 @@ import { ServerNoticeToasts } from './ServerNoticeToasts';
 import { useInstanceLoading } from './useInstanceLoading';
 import { useUnknownCoreNotice } from './useUnknownCoreNotice';
 import { WorldStage } from './WorldStage';
+import { type RemixWorld, WorldRemixProvider } from './worldRemix';
 
 export const ENTRY_DECLINED_MESSAGE = '作者を確認できないワールドのため、入室を取りやめました';
 
@@ -68,6 +69,8 @@ export interface WorldViewProps {
     onPortal?: PortalNavigate;
     /** ポータルに出す行き先のワールドを引く（SNS だけ）。無ければポータルは名前と印だけ。 */
     portalLookup?: PortalLookup;
+    /** リミックス（core:remix）を押したときの動き（SNS だけ）。無ければリミックスは押せない。 */
+    onRemix?: RemixWorld;
     /** フィードを読む口（SNS だけ）。無ければフィードを行き先にしたポータル・mod の Ubi.feed は読めない。 */
     feedReader?: FeedReader;
     /** 入室できたあとに重ねる UI（HUD など）。 */
@@ -91,6 +94,7 @@ export function WorldView({
     onInstanceId,
     onPortal,
     portalLookup,
+    onRemix,
     feedReader,
     children,
 }: WorldViewProps) {
@@ -243,9 +247,11 @@ export function WorldView({
                             <PortalNavigationProvider value={onPortal ?? null}>
                                 <PortalLookupProvider value={portalLookup ?? null}>
                                     <FeedReaderProvider value={feedReader ?? null}>
-                                        <CurrentInstanceProvider value={instanceId}>
-                                            <WorldStage />
-                                        </CurrentInstanceProvider>
+                                        <WorldRemixProvider value={onRemix ?? null}>
+                                            <CurrentInstanceProvider value={instanceId}>
+                                                <WorldStage />
+                                            </CurrentInstanceProvider>
+                                        </WorldRemixProvider>
                                     </FeedReaderProvider>
                                 </PortalLookupProvider>
                             </PortalNavigationProvider>

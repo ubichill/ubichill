@@ -24,6 +24,7 @@ import { createPortalTrips } from '@/lib/worlds/portalTrip';
 import { ROOM_PORTAL_REFUSAL_MESSAGES, roomPortalRefusal } from '@/lib/worlds/roomPortalEntry';
 import { useRemoteVisit } from '@/lib/worlds/useRemoteVisit';
 import { worldPortalInstance } from '@/lib/worlds/worldPortalEntry';
+import { WORLD_REMIX_CONFIRM_TEXT, worldRemixPath } from '@/lib/worlds/worldRef';
 import { type InstanceFailure, InstanceNotFoundError, type PortalGoal, WorldView } from '@/world';
 
 /** 失敗したら一定時間後に自動でホームへ戻す（ロード画面で詰まらないように）。 */
@@ -218,6 +219,28 @@ export function InstancePage() {
         [confirm, id, leaveWorld, navigate, viewerId, trips],
     );
 
+    // リミックス（core:remix）: 確かめてから、今のワールドのコピーを編集画面で開く。移る流れはポータルと同じく 1 つだけ
+    const remixWorld = useCallback(async (): Promise<boolean> => {
+        const signal = id ? trips.begin() : null;
+        if (!id || !signal) return false;
+        try {
+            if (!(await confirm(WORLD_REMIX_CONFIRM_TEXT)) || signal.aborted) return false;
+            const room = await fetchInstance(id, signal).catch(() => null);
+            if (signal.aborted) return false;
+            const path = room ? worldRemixPath(room.world) : null;
+            if (!path) {
+                pushToast('このワールドのコピーを開けませんでした', 'warn');
+                return false;
+            }
+            await leaveWorld();
+            if (signal.aborted) return false;
+            navigate(path);
+            return true;
+        } finally {
+            trips.end(signal);
+        }
+    }, [confirm, id, leaveWorld, navigate, trips]);
+
     // ポータルに出す行き先。部屋へのポータルは、見る人が入れるかも引く（入れるかは少しずつ引き直す）
     const portalLookup = useMemo(
         () =>
@@ -247,6 +270,7 @@ export function InstancePage() {
             onInstanceId={handleInstanceId}
             onPortal={goThroughPortal}
             portalLookup={portalLookup}
+            onRemix={remixWorld}
             feedReader={apiFeedReader}
         >
             <InstanceHUD />

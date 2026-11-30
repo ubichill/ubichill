@@ -16,6 +16,7 @@ import { Z_INDEX } from '@/styles/layers';
 import { CoreImageSurface } from './CoreImageSurface';
 import { CoreMediaSurface } from './CoreMediaSurface';
 import { CorePortal } from './CorePortal';
+import { CoreRemix } from './CoreRemix';
 import { CoreRoomPortal } from './CoreRoomPortal';
 import { CoreSpawnMarker } from './CoreSpawnMarker';
 import { CoreSwitch } from './CoreSwitch';
@@ -57,6 +58,8 @@ function corePart(entity: ComponentInstance): React.ReactNode {
             return <CoreWarp entity={entity} />;
         case CORE_COMPONENT_TYPES.switch:
             return <CoreSwitch entity={entity} />;
+        case CORE_COMPONENT_TYPES.remix:
+            return <CoreRemix entity={entity} />;
         case CORE_COMPONENT_TYPES.spawn:
             return <CoreSpawnMarker entity={entity} />;
         case CORE_COMPONENT_TYPES.feed:

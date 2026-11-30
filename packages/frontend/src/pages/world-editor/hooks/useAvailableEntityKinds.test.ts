@@ -29,6 +29,7 @@ describe('CORE_ENTITY_KINDS', () => {
             [CORE_COMPONENT_TYPES.switch]: 'スイッチ',
             [CORE_COMPONENT_TYPES.spawn]: 'スポーン',
             [CORE_COMPONENT_TYPES.feed]: 'フィード',
+            [CORE_COMPONENT_TYPES.remix]: 'リミックス',
         });
         // 本体の部品を足したら、ここに名前を足す（型の名前のまま英語で並ばないように）
         expect(Object.keys(names).sort()).toEqual(Object.values(CORE_COMPONENT_TYPES).sort());
@@ -101,8 +102,13 @@ describe('CORE_ENTITY_KINDS', () => {
         expect(placed.components[0]?.data).toMatchObject({ text: 'ようこそ' });
     });
 
-    it('スクリプト（ワープ・スイッチ・ポータル）は、置いても見た目の項目を持たず、そのまま検証を通る', () => {
-        for (const type of [CORE_COMPONENT_TYPES.warp, CORE_COMPONENT_TYPES.switch, CORE_COMPONENT_TYPES.portal]) {
+    it('スクリプト（ワープ・スイッチ・ポータル・リミックス）は、置いても見た目の項目を持たず、そのまま検証を通る', () => {
+        for (const type of [
+            CORE_COMPONENT_TYPES.warp,
+            CORE_COMPONENT_TYPES.switch,
+            CORE_COMPONENT_TYPES.portal,
+            CORE_COMPONENT_TYPES.remix,
+        ]) {
             const kind = CORE_ENTITY_KINDS.find((k) => k.kind === type);
             const placed = withComponentAdded(
                 {

@@ -33,9 +33,10 @@ interface EntityInspectorProps {
     referenceProblems: readonly string[];
 }
 
-const IDLE_PORTAL_NOTICE = 'ボタンで動くポータルは最初の 1 つだけです。このポータルは動きません';
+const IDLE_PORTAL_NOTICE =
+    'ボタンで動く、インスタンスを出るもの（ポータル・リミックス）は最初の 1 つだけです。これは動きません';
 
-/** UI のボタンを押しても動かない Component の位置（2 つ目からのポータル）。 */
+/** UI のボタンを押しても動かない Component の位置（2 つ目からのインスタンスを出るもの）。 */
 function idleComponentIndexes(entity: InitialEntity): ReadonlySet<number> {
     const parts = entity.components.map((c, index) => ({
         id: String(index),

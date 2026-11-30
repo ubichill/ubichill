@@ -3,6 +3,7 @@ import {
     PortalDataSchema,
     type PortalTarget,
     parsePortalTarget,
+    RemixDataSchema,
     readCoreData,
     SwitchDataSchema,
     UiDataSchema,
@@ -26,7 +27,8 @@ export type EntityScript =
           /** 行き先を選ぶフィードの部品（Entity の ID。空なら使わない）と、その何件目か（1 から） */
           source: string;
           item: number;
-      };
+      }
+    | { kind: 'remix'; id: string; label: string };
 
 const entityOf = (part: Part): string => part.entityId ?? part.id;
 
@@ -44,7 +46,7 @@ export function hasUiButton(parts: Iterable<Part>, entityId: string): boolean {
 }
 
 /**
- * Entity のスクリプト（ワープ・スイッチ・ポータル）を並び順で。設定が読めないワープ・スイッチは入れない。
+ * Entity のスクリプト（ワープ・スイッチ・ポータル・リミックス）を並び順で。設定が読めないワープ・スイッチは入れない。
  * 設定が読めないポータルは、最初の 1 つを決めるときに数えるので、行き先の無いポータルとして入れる。
  */
 export function entityScripts(parts: Iterable<Part>, entityId: string): EntityScript[] {
@@ -75,21 +77,29 @@ export function entityScripts(parts: Iterable<Part>, entityId: string): EntitySc
                     },
                 ];
             }
+            if (part.type === CORE_COMPONENT_TYPES.remix) {
+                // 設定が読めなくても、部屋を出るスクリプトとして数える（最初の 1 つを決めるため）
+                const remix = readCoreData(RemixDataSchema, data).data;
+                return [{ kind: 'remix', id: part.id, label: remix?.label.trim() ?? '' }];
+            }
             return [];
         });
 }
 
+/** 部屋を出るスクリプト（ポータル・リミックス） */
+const leavesRoom = (script: EntityScript): boolean => script.kind === 'portal' || script.kind === 'remix';
+
 /**
  * ボタンを 1 回押したときに動かすスクリプトとその順番。部屋の中で済むもの（ワープ・スイッチ）を並び順に動かし、
- * 部屋を出るポータルは最初の 1 つだけを最後に動かす。ポータルが 2 つ動くと確かめる画面が重なり、行き先が決まらない。
+ * 部屋を出るもの（ポータル・リミックス）は最初の 1 つだけを最後に動かす。2 つ動くと確かめる画面が重なり、行き先が決まらない。
  */
 export function planButtonPress(scripts: readonly EntityScript[]): EntityScript[] {
-    const portal = scripts.find((script) => script.kind === 'portal');
-    const inRoom = scripts.filter((script) => script.kind !== 'portal');
-    return portal ? [...inRoom, portal] : inRoom;
+    const exit = scripts.find(leavesRoom);
+    const inRoom = scripts.filter((script) => !leavesRoom(script));
+    return exit ? [...inRoom, exit] : inRoom;
 }
 
-/** ボタンにした UI がある Entity で、押しても動かないスクリプト（2 つ目からのポータル）の Component の ID。 */
+/** ボタンにした UI がある Entity で、押しても動かないスクリプト（2 つ目からの部屋を出るもの）の Component の ID。 */
 export function idleButtonScripts(parts: Iterable<Part>, entityId: string): string[] {
     const list = [...parts];
     if (!hasUiButton(list, entityId)) return [];
