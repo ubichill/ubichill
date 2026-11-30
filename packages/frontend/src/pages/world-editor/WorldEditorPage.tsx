@@ -438,6 +438,7 @@ export function WorldEditorPage() {
             >
                 <EditorHierarchy
                     entities={definition.spec.initialEntities}
+                    kinds={kinds}
                     selectedPath={selection.selectedPath}
                     selectedComponentIndex={selection.selectedComponentIndex}
                     hiddenPaths={selection.hiddenPaths}

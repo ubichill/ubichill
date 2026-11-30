@@ -16,6 +16,7 @@ const kind = (patch: Partial<AvailableEntityKind>): AvailableEntityKind => ({
     kind: 'core:media',
     suggestSize: true,
     viewKind: 'canvas',
+    category: 'visual',
     ...patch,
 });
 

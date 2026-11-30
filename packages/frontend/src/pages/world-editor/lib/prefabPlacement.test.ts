@@ -221,6 +221,7 @@ describe('entityWithComponentAt', () => {
         defaultTransform: { w: 320, h: 180 },
         suggestSize: true,
         viewKind: 'logic' as const,
+        category: 'visual' as const,
     };
 
     it('部品の大きさで真ん中を落とした場所に置き、部品の名前を表示名にする', () => {

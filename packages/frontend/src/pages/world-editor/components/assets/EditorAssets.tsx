@@ -1,4 +1,4 @@
-import type { WorldDefinition } from '@ubichill/shared';
+import { COMPONENT_CATEGORIES, type ComponentCategory, type WorldDefinition } from '@ubichill/shared';
 import { Fragment, type ReactNode, useMemo, useState } from 'react';
 import { PreviewImage } from '@/components/mods/PreviewImage';
 import { MOD_CDN_URL } from '@/lib/mods/modCdn';
@@ -7,7 +7,9 @@ import { type PreviewImageSource, packagePreviewImage } from '@/lib/mods/preview
 import { css } from '@/styled-system/css';
 import type { AvailableEntityKind } from '../../hooks/useAvailableEntityKinds';
 import { type AssetNode, buildAssetTree } from '../../hooks/useModAssets';
+import { COMPONENT_CATEGORY_LABELS } from '../../lib/componentPicker';
 import { COMPONENT_DRAG_MIME, encodePrefabDrag, PREFAB_DRAG_MIME } from '../../lib/dnd';
+import { PartIcon } from '../PartIcon';
 
 type Dependency = NonNullable<WorldDefinition['spec']['dependencies']>[number];
 
@@ -211,12 +213,15 @@ type Entry =
       }
     | { kind: 'mod'; key: string; name: string; thumbnail?: PreviewImageSource }
     | { kind: 'folder'; key: string; name: string }
+    /** 部品の種類の見出し（Components の中） */
+    | { kind: 'heading'; key: string; name: string }
     | {
           kind: 'component';
           key: string;
           name: string;
           componentType: string;
           modName: string;
+          category: ComponentCategory;
           thumbnail?: PreviewImageSource;
       }
     | { kind: 'file'; key: string; name: string; url: string };
@@ -262,15 +267,26 @@ function buildEntries(
     }
     if (rest[0] === 'Components') {
         const comps = componentsByMod.get(modName) ?? [];
-        return comps.map((c) => ({
-            kind: 'component',
-            key: `comp:${c.kind}`,
-            // 表示名があればそれ（本体の部品は「イメージ」「テキスト」など、型の名前の読み）、無ければ型の名前
-            name: c.displayName ?? (c.kind.split(':').slice(1).join(':') || c.kind),
-            componentType: c.kind,
-            modName,
-            thumbnail: c.thumbnail,
-        }));
+        // 見た目・スクリプト・データの見出しで分ける。部品の無い種類は見出しも出さない
+        return COMPONENT_CATEGORIES.flatMap((category): Entry[] => {
+            const inCategory = comps.filter((c) => c.category === category);
+            if (inCategory.length === 0) return [];
+            return [
+                { kind: 'heading', key: `heading:${category}`, name: COMPONENT_CATEGORY_LABELS[category] },
+                ...inCategory.map(
+                    (c): Entry => ({
+                        kind: 'component',
+                        key: `comp:${c.kind}`,
+                        // 表示名があればそれ（本体の部品は「イメージ」「テキスト」など、型の名前の読み）、無ければ型の名前
+                        name: c.displayName ?? (c.kind.split(':').slice(1).join(':') || c.kind),
+                        componentType: c.kind,
+                        modName,
+                        category: c.category,
+                        thumbnail: c.thumbnail,
+                    }),
+                ),
+            ];
+        });
     }
     if (rest[0] === 'Files') {
         // path = [mod, "Files", folder1, folder2, ...]
@@ -302,6 +318,7 @@ function walkTree(nodes: AssetNode[], folders: string[]): AssetNode[] | null {
 // ============================================
 
 function EntryTile({ entry, onOpen }: { entry: Entry; onOpen: () => void }) {
+    if (entry.kind === 'heading') return <h3 className={headingStyle}>{entry.name}</h3>;
     if (entry.kind === 'prefab')
         return (
             <button
@@ -371,7 +388,11 @@ function EntryTile({ entry, onOpen }: { entry: Entry; onOpen: () => void }) {
                 })}
             >
                 <ThumbBox>
-                    <PreviewImage source={entry.thumbnail} alt="" fallback={<ComponentIcon />} />
+                    <PreviewImage
+                        source={entry.thumbnail}
+                        alt=""
+                        fallback={<PartIcon type={entry.componentType} category={entry.category} size={36} />}
+                    />
                 </ThumbBox>
                 <span className={tileLabelStyle}>{entry.name === 'core' ? '本体の標準部品' : entry.name}</span>
             </div>
@@ -482,6 +503,14 @@ const tileButtonStyle = css({
     _hover: { borderColor: 'primary' },
 });
 
+const headingStyle = css({
+    gridColumn: '1 / -1',
+    fontSize: '11px',
+    fontWeight: '600',
+    color: 'textMuted',
+    pt: '4px',
+});
+
 const tileLabelStyle = css({
     fontSize: '11px',
     color: 'text',
@@ -528,18 +557,6 @@ function ModFolderIcon() {
         <svg width="40" height="40" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="#1b2a44" />
             <path d="M8 12h8M12 8v8" stroke="white" strokeWidth="2" strokeLinecap="round" />
-        </svg>
-    );
-}
-
-function ComponentIcon() {
-    return (
-        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <rect x="4" y="4" width="16" height="16" rx="2" fill="#f5ecdf" stroke="#1b2a44" strokeWidth="1.5" />
-            <circle cx="9" cy="9" r="1.5" fill="#1b2a44" />
-            <circle cx="15" cy="9" r="1.5" fill="#1b2a44" />
-            <circle cx="9" cy="15" r="1.5" fill="#1b2a44" />
-            <circle cx="15" cy="15" r="1.5" fill="#1b2a44" />
         </svg>
     );
 }

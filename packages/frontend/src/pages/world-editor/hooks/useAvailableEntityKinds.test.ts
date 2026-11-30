@@ -179,6 +179,49 @@ describe('entityKindsFromManifest', () => {
         ]);
     });
 
+    it('種類は manifest に書いたものを使い、無ければデータ専用はデータ・描くものは見た目・描かないものはスクリプト', () => {
+        const kinds = entityKindsFromManifest(
+            'demo',
+            {
+                'demo:look': { capabilities: ['ui:render'] },
+                'demo:canvas': { canvasTargets: ['main'] },
+                'demo:logic': {},
+                'demo:enemy': { dataOnly: true, dataFields: { hp: { type: 'number' } } },
+                // 描くが、作者がスクリプトと書いたもの（書いた種類が描き方より先）
+                'demo:button': { capabilities: ['ui:render'], category: 'script' },
+                'demo:data': { capabilities: ['surface:draw'], category: 'data' },
+            },
+            base,
+        );
+        expect(Object.fromEntries(kinds.map((k) => [k.kind, k.category]))).toEqual({
+            'demo:look': 'visual',
+            'demo:canvas': 'visual',
+            'demo:logic': 'script',
+            'demo:enemy': 'data',
+            'demo:button': 'script',
+            'demo:data': 'data',
+        });
+    });
+
+    it('知らない・崩れた種類は書いていないものとして、描き方から決める（新しい種類の mod も古いエディタで置ける）', () => {
+        const kinds = entityKindsFromManifest(
+            'demo',
+            {
+                'demo:a': { capabilities: ['ui:render'], category: 'sound' },
+                'demo:b': { category: 'Script' },
+                'demo:c': { dataOnly: true, dataFields: { x: { type: 'string' } }, category: null },
+                'demo:d': { category: ['visual'] },
+            },
+            base,
+        );
+        expect(kinds.map((k) => [k.kind, k.category])).toEqual([
+            ['demo:a', 'visual'],
+            ['demo:b', 'script'],
+            ['demo:c', 'data'],
+            ['demo:d', 'script'],
+        ]);
+    });
+
     it('thumbnail は版のディレクトリで絶対化し、hash を固定したものだけ出す', () => {
         const [kind] = entityKindsFromManifest('pen', { 'pen:pen': { thumbnail: 'icon.svg' } }, base, {
             'icon.svg': 'sha256-icon',

@@ -1,6 +1,6 @@
 import type { InitialEntity } from '@ubichill/shared';
-import { useState } from 'react';
-import { css } from '@/styled-system/css';
+import { useMemo, useState } from 'react';
+import { css, cva, cx } from '@/styled-system/css';
 import {
     COMPONENT_DRAG_MIME,
     decodePrefabDrag,
@@ -8,34 +8,32 @@ import {
     PREFAB_DRAG_MIME,
     type PrefabDragRef,
 } from '../../lib/dnd';
+import { describeEntity, type ImageResolver, type KindLookup, summarizeEntity } from '../../lib/entityLook';
 import { type EntityPath, pathKey } from '../../lib/entityTree';
 import { entityLabel } from '../../lib/stageSelection';
-import { Chevron, CloseIcon, EyeIcon, EyeOffIcon, PlusIcon, PrefabIcon, WarningIcon } from './hierarchyIcons';
+import { EntityLookThumb } from './EntityLookThumb';
+import { Chevron, CloseIcon, EyeIcon, EyeOffIcon, PlusIcon, WarningIcon } from './hierarchyIcons';
 
-const INDENT_PX = 16;
+/** 行の左端（表示・非表示の欄）の幅と、1 段の字下げ。子の線と「環境」の行の位置もここから決める */
+export const HIERARCHY_EYE_PX = 22;
+export const HIERARCHY_CHEVRON_PX = 14;
+const INDENT_PX = 14;
+const ROW_PAD_PX = 4;
+const ROW_GAP_PX = 2;
+
+/** その深さの行の、開閉の印の中心（子の線を引く位置） */
+const chevronCenter = (depth: number): number =>
+    ROW_PAD_PX +
+    HIERARCHY_EYE_PX +
+    ROW_GAP_PX +
+    (depth > 0 ? depth * INDENT_PX + ROW_GAP_PX : 0) +
+    HIERARCHY_CHEVRON_PX / 2;
 
 function pathsEqual(a: EntityPath | null, b: EntityPath | null): boolean {
     if (!a || !b) return a === b;
     if (a.length !== b.length) return false;
     return a.every((v, i) => v === b[i]);
 }
-
-const iconBtn = (active: boolean) =>
-    css({
-        flexShrink: 0,
-        width: '20px',
-        height: '20px',
-        display: 'inline-flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        bg: 'transparent',
-        border: 'none',
-        color: active ? 'textOnPrimary' : 'textSubtle',
-        cursor: 'pointer',
-        borderRadius: '4px',
-        fontSize: '14px',
-        _hover: { bg: 'surfaceHover' },
-    });
 
 export interface EntityNodeProps {
     entity: InitialEntity;
@@ -62,6 +60,10 @@ export interface EntityNodeProps {
     onContextMenu: ((path: EntityPath, x: number, y: number) => void) | null;
     /** entityId → その Entity の Component の参照の問題（未設定の必須参照・壊れた参照）。 */
     referenceProblems: ReadonlyMap<string, readonly string[]>;
+    /** 型から部品の宣言（種類・表示名・画像）を引く */
+    lookup: KindLookup;
+    /** 画像の欄の値を、エディタで描ける URL にする */
+    resolveImage: ImageResolver;
 }
 
 function descendantHasProblem(children: readonly InitialEntity[], problems: ReadonlyMap<string, unknown>): boolean {
@@ -90,6 +92,8 @@ export function EntityNode({
     onEnterChild,
     onContextMenu,
     referenceProblems,
+    lookup,
+    resolveImage,
 }: EntityNodeProps) {
     // 初期は全エンティティ畳まれた状態にする (ユーザー操作で展開)。
     const [open, setOpen] = useState(false);
@@ -101,9 +105,7 @@ export function EntityNode({
     const selfHidden = hiddenPaths.has(myKey);
     const effectivelyHidden = selfHidden || ancestorHidden;
 
-    const w = entity.transform.w ?? 0;
-    const h = entity.transform.h ?? 0;
-    const sizeBadge = w > 0 && h > 0 ? `${w}×${h}` : '—';
+    const summary = useMemo(() => summarizeEntity(entity, lookup, resolveImage), [entity, lookup, resolveImage]);
     const hasChildren = (entity.children?.length ?? 0) > 0;
     const ownProblems = referenceProblems.get(entity.id) ?? [];
     // 子は既定で畳まれているので、奥の問題も親の行で知らせる
@@ -153,23 +155,11 @@ export function EntityNode({
     return (
         <div className={css({ display: 'flex', flexDirection: 'column' })}>
             <div
-                className={css({
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '2px',
-                    padding: '6px 8px',
-                    borderRadius: '6px',
-                    cursor: 'pointer',
-                    bg: selectedEntityOnly ? 'primary' : 'transparent',
-                    color: selectedEntityOnly ? 'textOnPrimary' : 'text',
-                    opacity: effectivelyHidden ? 0.45 : 1,
-                    // ドロップ可なら outline だけで示す。bg/opacity は変えない (滞留時の暗さ回避)。
-                    outline: isDropTarget ? '2px solid' : 'none',
-                    outlineColor: 'primary',
-                    outlineOffset: '-2px',
-                    _hover: { bg: selectedEntityOnly ? 'primary' : 'surfaceHover' },
-                })}
-                style={{ paddingLeft: 8 + depth * INDENT_PX }}
+                className={cx(
+                    'group',
+                    row({ selected: selectedEntityOnly, dim: effectivelyHidden }),
+                    isDropTarget && dropTarget,
+                )}
                 draggable
                 onDragStart={(e) => {
                     e.dataTransfer.setData(ENTITY_DRAG_MIME, myKey);
@@ -192,85 +182,56 @@ export function EntityNode({
                     onContextMenu(path, e.clientX, e.clientY);
                 }}
             >
-                <button
-                    type="button"
-                    onClick={(ev) => {
-                        ev.stopPropagation();
-                        if (hasChildren) setOpen((p) => !p);
-                    }}
-                    className={css({
-                        width: '16px',
-                        height: '16px',
-                        bg: 'transparent',
-                        border: 'none',
-                        color: 'inherit',
-                        cursor: 'pointer',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        flexShrink: 0,
-                    })}
-                >
-                    {hasChildren ? <Chevron open={open} /> : <span />}
-                </button>
+                {/* 表示・非表示は左端にまとめ、ホバーで出す（隠した行はいつも出す） */}
                 <button
                     type="button"
                     onClick={(ev) => {
                         ev.stopPropagation();
                         onToggleHidden(path);
                     }}
-                    aria-label={selfHidden ? '表示' : '非表示'}
+                    aria-label={selfHidden ? '表示する' : '非表示にする'}
                     title={selfHidden ? '表示する' : '非表示にする'}
-                    className={css({
-                        flexShrink: 0,
-                        width: '22px',
-                        height: '22px',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        bg: 'transparent',
-                        border: 'none',
-                        color: selectedEntityOnly ? 'textOnPrimary' : 'textMuted',
-                        cursor: 'pointer',
-                        borderRadius: '4px',
-                        _hover: { bg: 'surfaceHover' },
-                    })}
+                    className={cx(rowButton, reveal({ pinned: selfHidden }))}
+                    style={{ width: HIERARCHY_EYE_PX }}
                 >
                     {selfHidden ? <EyeOffIcon /> : <EyeIcon />}
                 </button>
-                <div className={css({ flex: 1, minW: 0, display: 'flex', flexDirection: 'column', gap: '1px' })}>
-                    <span
-                        title={entity.name ? `${entity.name}（${entity.id}）` : entity.id}
-                        className={css({
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '1',
-                            fontSize: '12px',
-                            fontWeight: '600',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                            textDecoration: selfHidden ? 'line-through' : 'none',
-                        })}
-                    >
-                        {entity.prefab && (
-                            <span
-                                aria-label="プレハブ"
-                                role="img"
-                                className={css({ display: 'inline-flex', flexShrink: 0 })}
-                            >
-                                <PrefabIcon size={12} />
-                            </span>
-                        )}
-                        <span className={css({ overflow: 'hidden', textOverflow: 'ellipsis' })}>
-                            {entityLabel(entity)}
-                        </span>
-                    </span>
-                    <span className={css({ fontSize: '11px', opacity: 0.7 })}>
-                        ({Math.round(entity.transform.x)}, {Math.round(entity.transform.y)}) · {sizeBadge} ·{' '}
-                        {entity.components.length}c
-                    </span>
-                </div>
+                {depth > 0 && <span aria-hidden style={{ width: depth * INDENT_PX, flexShrink: 0 }} />}
+                <button
+                    type="button"
+                    tabIndex={hasChildren ? 0 : -1}
+                    aria-label={hasChildren ? (open ? '子を畳む' : '子を開く') : undefined}
+                    aria-hidden={hasChildren ? undefined : true}
+                    onClick={(ev) => {
+                        ev.stopPropagation();
+                        if (hasChildren) setOpen((p) => !p);
+                    }}
+                    className={chevron}
+                    style={{ width: HIERARCHY_CHEVRON_PX }}
+                >
+                    {hasChildren && <Chevron open={open} />}
+                </button>
+                <EntityLookThumb
+                    look={summary.look}
+                    prefab={!!entity.prefab}
+                    label={describeEntity(summary, !!entity.prefab)}
+                />
+                <span
+                    title={entity.name ? `${entity.name}（${entity.id}）` : entity.id}
+                    className={css({
+                        flex: 1,
+                        minW: 0,
+                        ml: '6px',
+                        fontSize: '12px',
+                        fontWeight: '500',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                    })}
+                    style={selfHidden ? { textDecoration: 'line-through' } : undefined}
+                >
+                    {entityLabel(entity)}
+                </span>
                 {problemTitle && (
                     <span
                         role="img"
@@ -293,7 +254,7 @@ export function EntityNode({
                     }}
                     aria-label="子 Entity を追加"
                     title="子 Entity を追加"
-                    className={iconBtn(selectedEntityOnly)}
+                    className={cx(rowButton, reveal({ pinned: selectedEntityOnly }))}
                 >
                     <PlusIcon />
                 </button>
@@ -305,7 +266,7 @@ export function EntityNode({
                     }}
                     aria-label="削除"
                     title="エンティティを削除"
-                    className={iconBtn(selectedEntityOnly)}
+                    className={cx(rowButton, reveal({ pinned: selectedEntityOnly }))}
                 >
                     <CloseIcon />
                 </button>
@@ -327,7 +288,7 @@ export function EntityNode({
                             bg: 'border',
                             pointerEvents: 'none',
                         })}
-                        style={{ left: 8 + depth * INDENT_PX + 7 }}
+                        style={{ left: chevronCenter(depth) }}
                         aria-hidden
                     />
                     {entity.children?.map((child, ci) => (
@@ -354,6 +315,8 @@ export function EntityNode({
                             onEnterChild={onEnterChild}
                             onContextMenu={onContextMenu}
                             referenceProblems={referenceProblems}
+                            lookup={lookup}
+                            resolveImage={resolveImage}
                         />
                     ))}
                 </div>
@@ -361,3 +324,69 @@ export function EntityNode({
         </div>
     );
 }
+
+const row = cva({
+    base: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: `${ROW_GAP_PX}px`,
+        minH: '28px',
+        py: '3px',
+        px: `${ROW_PAD_PX}px`,
+        borderRadius: '6px',
+        cursor: 'pointer',
+    },
+    variants: {
+        selected: {
+            true: { bg: 'primary', color: 'textOnPrimary' },
+            false: { bg: 'transparent', color: 'text', _hover: { bg: 'surfaceHover' } },
+        },
+        // 自分か親を隠した行は薄くする
+        dim: { true: { opacity: 0.45 }, false: {} },
+    },
+});
+
+// ドロップ可なら outline だけで示す。bg/opacity は変えない (滞留時の暗さ回避)。
+const dropTarget = css({ outline: '2px solid', outlineColor: 'primary', outlineOffset: '-2px' });
+
+const rowButton = css({
+    flexShrink: 0,
+    width: '20px',
+    height: '20px',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    bg: 'transparent',
+    border: 'none',
+    color: 'inherit',
+    cursor: 'pointer',
+    borderRadius: '4px',
+    _hover: { bg: 'surfaceAccent', color: 'text' },
+});
+
+/**
+ * 行にホバーしたとき（キーボードで触れたとき）だけ出すボタン。押せる場所は見えなくても残す。
+ * pinned（隠した行の目・選んだ行の追加と削除）はいつも出す。タッチの端末はホバーが無いので、そこでは常に出す。
+ */
+const reveal = cva({
+    base: {
+        opacity: 0,
+        _groupHover: { opacity: 1 },
+        _focusVisible: { opacity: 1 },
+        '@media (hover: none)': { opacity: 1 },
+    },
+    variants: { pinned: { true: { opacity: 1 }, false: {} } },
+});
+
+const chevron = css({
+    flexShrink: 0,
+    height: '16px',
+    bg: 'transparent',
+    border: 'none',
+    color: 'inherit',
+    cursor: 'pointer',
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    p: 0,
+});

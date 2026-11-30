@@ -1,14 +1,27 @@
+import { assetRefPath } from '@ubichill/core-components';
 import type { InitialEntity } from '@ubichill/shared';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { editorAssetUrl } from '@/lib/worlds/editorAssets';
 import { css, cva } from '@/styled-system/css';
 import { decodePrefabDrag, ENTITY_DRAG_MIME, PREFAB_DRAG_MIME, type PrefabDragRef, ROOT_DROP_KEY } from '../../lib/dnd';
+import type { AvailableEntityKind } from '../../lib/entityKinds';
+import type { ImageResolver, KindLookup } from '../../lib/entityLook';
 import type { EntityPath } from '../../lib/entityTree';
 import { EntityContextMenu, type EntityContextMenuItem } from './EntityContextMenu';
-import { EntityNode } from './EntityNode';
+import { EntityNode, HIERARCHY_CHEVRON_PX, HIERARCHY_EYE_PX } from './EntityNode';
 import { LandscapeIcon, PlusIcon } from './hierarchyIcons';
+
+/** 画像の欄の値を、エディタで描ける URL にする（ドライブの参照と http(s) の URL。リポジトリの素材の参照は描けない） */
+const resolveImage: ImageResolver = (value) => {
+    const path = assetRefPath(value);
+    if (path !== null) return editorAssetUrl(path);
+    return /^https?:\/\//i.test(value) ? value : null;
+};
 
 interface EditorHierarchyProps {
     entities: InitialEntity[];
+    /** 置ける部品の宣言（行に出す見た目・部品の種類を引く） */
+    kinds: readonly AvailableEntityKind[];
     selectedPath: EntityPath | null;
     selectedComponentIndex: number | null;
     hiddenPaths: Set<string>;
@@ -47,6 +60,7 @@ interface ContextMenuState {
 
 export function EditorHierarchy({
     entities,
+    kinds,
     selectedPath,
     selectedComponentIndex,
     hiddenPaths,
@@ -67,6 +81,11 @@ export function EditorHierarchy({
     referenceProblems,
     onSelectEnvironment,
 }: EditorHierarchyProps) {
+    const lookup = useMemo<KindLookup>(() => {
+        const byType = new Map(kinds.map((kind) => [kind.kind, kind]));
+        return (type) => byType.get(type);
+    }, [kinds]);
+
     // ドラッグ中にハイライトする drop ターゲットの key (path-key または ROOT_DROP_KEY)。
     // 1 つだけ保持するので state が滞留しない。dragend で必ず null にする。
     const [dragOverKey, setDragOverKey] = useState<string | null>(null);
@@ -206,8 +225,13 @@ export function EditorHierarchy({
                 aria-pressed={selectedPath === null}
                 className={environmentRow({ selected: selectedPath === null })}
             >
-                <LandscapeIcon />
-                環境
+                {/* 絵と名前を Entity の行と同じ位置に置く（左端の表示・非表示の欄と、開閉の欄のぶん下げる） */}
+                <span aria-hidden style={{ width: HIERARCHY_EYE_PX, flexShrink: 0 }} />
+                <span aria-hidden style={{ width: HIERARCHY_CHEVRON_PX, flexShrink: 0 }} />
+                <span className={environmentIcon}>
+                    <LandscapeIcon />
+                </span>
+                <span className={css({ ml: '6px' })}>環境</span>
             </button>
             <div
                 className={css({
@@ -283,6 +307,8 @@ export function EditorHierarchy({
                             onEnterChild={onEnterChild}
                             onContextMenu={openContextMenu}
                             referenceProblems={referenceProblems}
+                            lookup={lookup}
+                            resolveImage={resolveImage}
                         />
                     ))
                 )}
@@ -304,12 +330,14 @@ const environmentRow = cva({
         flexShrink: 0,
         display: 'flex',
         alignItems: 'center',
-        gap: '6px',
+        gap: '2px',
         margin: '4px 4px 0',
-        padding: '6px 8px 6px 26px',
+        minH: '28px',
+        py: '3px',
+        px: '4px',
         borderRadius: '6px',
         border: 'none',
-        fontSize: '13px',
+        fontSize: '12px',
         textAlign: 'left',
         cursor: 'pointer',
     },
@@ -319,4 +347,13 @@ const environmentRow = cva({
             false: { bg: 'transparent', color: 'text', _hover: { bg: 'surfaceHover' } },
         },
     },
+});
+
+const environmentIcon = css({
+    width: '20px',
+    height: '20px',
+    flexShrink: 0,
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
 });

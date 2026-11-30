@@ -15,6 +15,7 @@ const kind = (type: string, dataFields: AvailableEntityKind['dataFields']): Avai
     suggestSize: false,
     dataFields,
     viewKind: 'jsx',
+    category: 'visual',
 });
 
 const kinds = [
