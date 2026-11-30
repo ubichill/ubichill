@@ -171,6 +171,15 @@ spec:
             source: lively
             item: 1
             label: にぎわっている所へ
+    # 遊びに行けるワールド。名前は行き先のワールドの名前を出す
+    - id: danmaku-portal
+      tags: []
+      children: []
+      transform: { x: 400, y: 975, z: 26, w: 230, h: 305, scale: 1, rotation: 0 }
+      components:
+        - type: core:portal
+          data:
+            world: danmaku
     # ペン置き場は画面に固定せず、机の上の家具として置く。
     # 重要: pen:tray:release は scope:'world' で全ペンへ配信され、タップされたトレイの x/y が
     # そのままペンの transform になる。同じワールドのペンとトレイは座標の基準（overlay の有無）までそろえる。
