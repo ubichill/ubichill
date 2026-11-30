@@ -9,6 +9,7 @@ import { choosePortalVia, feedPortalConfirmName, PORTAL_FEED_TIMEOUT_MS, planPor
 import { usePortalLookup, usePortalNavigation } from './portalNavigation';
 import { scrollWorldTo } from './scrollWorld';
 import { entityCenter } from './worldPlaces';
+import { useWorldRemix } from './worldRemix';
 
 /**
  * スクリプトを動かす。標準のボタン（スクリプトが自分で描く）と UI のボタンの両方がこれを使い、動き方を 1 か所にする。
@@ -21,12 +22,14 @@ export function useScriptRunner() {
     const lookup = usePortalLookup();
     const reader = useFeedReader();
     const here = useCurrentInstanceId();
+    const remix = useWorldRemix();
     return useMemo(() => {
         const warpPoint = (target: string) => (target ? entityCenter(entities.values(), target) : null);
         /** shown は押したボタンが見せていた件（フィードを指した UI・ポータル）。ポータルはそこへ移る */
         const ready = (script: EntityScript, shown: FeedItem | null = null): boolean => {
             if (script.kind === 'warp') return warpPoint(script.target) !== null;
             if (script.kind === 'switch') return script.ready;
+            if (script.kind === 'remix') return !!remix;
             // フィードの行き先は押したときに読み直す（空でも固定のワールドがあれば移れる）
             return !!go && (!!script.target || !!shown || (!!script.source && !!reader));
         };
@@ -37,6 +40,8 @@ export function useScriptRunner() {
                 if (point) scrollWorldTo(point, environment.worldSize);
             } else if (script.kind === 'switch') {
                 pressSwitch(script.id);
+            } else if (script.kind === 'remix') {
+                await remix?.();
             } else if (go) {
                 // 見せていた件がまだあればそこへ、無くなっていれば押したときのにぎわいで選び直す
                 const config = script.source ? feedSourceOf(entities.values(), script.source) : null;
@@ -65,5 +70,5 @@ export function useScriptRunner() {
             }
         };
         return { ready, run };
-    }, [entities, environment.worldSize, pressSwitch, go, lookup, reader, here]);
+    }, [entities, environment.worldSize, pressSwitch, go, lookup, reader, here, remix]);
 }

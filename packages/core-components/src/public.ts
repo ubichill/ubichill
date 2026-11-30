@@ -16,6 +16,7 @@ export const CORE_COMPONENT_TYPES = {
     warp: 'core:warp',
     switch: 'core:switch',
     feed: 'core:feed',
+    remix: 'core:remix',
 } as const;
 
 export type CoreComponentType = (typeof CORE_COMPONENT_TYPES)[keyof typeof CORE_COMPONENT_TYPES];

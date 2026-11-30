@@ -6,6 +6,7 @@ import {
     IMAGE_MOTIONS,
     MEDIA_FITS,
     PORTAL_LABEL_MAX_LENGTH,
+    REMIX_LABEL_MAX_LENGTH,
     SWITCH_LABEL_MAX_LENGTH,
     SWITCH_MAX_TARGETS,
     TEXT_ALIGNS,
@@ -134,7 +135,7 @@ const FEED_SOURCE_FIELDS = {
 /** 文に差し込める名前の説明（フィードの部品を指したときの文） */
 const FEED_TEXT_HELP = `データを選ぶと、文の ${FEED_TEXT_FIELDS['instances.lively'].map((field) => `{${field.key}}`).join('・')} を、その件の値（${FEED_TEXT_FIELDS['instances.lively'].map((field) => field.label).join('・')}）に置き換えます。`;
 
-/** スクリプト（ワープ・スイッチ・ポータル）の名前の欄の説明。動かし方は UI のボタンか、標準のボタン */
+/** スクリプト（ワープ・スイッチ・ポータル・リミックス）の名前の欄の説明。動かし方は UI のボタンか、標準のボタン */
 const SCRIPT_TRIGGER_HELP =
     '同じ Entity の UI を「ボタンにする」と、その UI を押したときに動きます。UI のボタンが無ければ、この名前の標準のボタンを出します。';
 
@@ -225,7 +226,7 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
                 type: 'boolean',
                 default: false,
                 label: 'ボタンにする',
-                help: '押せるようにして、押したときに同じ Entity のスクリプト（ワープ・スイッチ・ポータル）を動かします。',
+                help: '押せるようにして、押したときに同じ Entity のスクリプト（ワープ・スイッチ・ポータル・リミックス）を動かします。',
             },
             markup: {
                 type: 'string',
@@ -368,6 +369,23 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
                 placeholder: 'スイッチ',
                 label: `名前（${SWITCH_LABEL_MAX_LENGTH} 文字まで）`,
                 help: SCRIPT_TRIGGER_HELP,
+            },
+        },
+        viewKind: 'jsx',
+    },
+    {
+        modName: 'core',
+        kind: CORE_COMPONENT_TYPES.remix,
+        displayName: 'リミックス',
+        suggestSize: true,
+        defaultTransform: { w: 220, h: 56 },
+        dataFields: {
+            label: {
+                type: 'string',
+                default: '',
+                placeholder: 'コピーして編集',
+                label: `名前（${REMIX_LABEL_MAX_LENGTH} 文字まで）`,
+                help: `押すと、このワールドのコピーを、押した人の新しいワールドとして編集画面で開きます（元のワールドは変わりません）。置くと、だれでもコピーして作り変えてよいという印になります。${SCRIPT_TRIGGER_HELP}`,
             },
         },
         viewKind: 'jsx',

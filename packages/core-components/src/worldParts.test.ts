@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
     CORE_COMPONENT_TYPES,
     isCoreComponentType,
+    RemixDataSchema,
     readCoreComponentData,
     SpawnDataSchema,
     SwitchDataSchema,
@@ -76,5 +77,19 @@ describe('core:ui（四角・テキスト・ボタン）', () => {
     it('読む側は知らない項目を捨てて読む（新しい版の UI も開ける）', () => {
         const read = readCoreComponentData(CORE_COMPONENT_TYPES.ui, { text: 'a', shadow: true });
         expect(read.success && read.data.text).toBe('a');
+    });
+});
+
+describe('core:remix', () => {
+    it('行き先を書く項目は無く、名前だけを持つ', () => {
+        expect(isCoreComponentType('core:remix')).toBe(true);
+        expect(RemixDataSchema.parse({})).toEqual({ label: '' });
+        expect(RemixDataSchema.safeParse({ label: 'このワールドを編集してみる' }).success).toBe(true);
+        expect(RemixDataSchema.safeParse({ label: 'x'.repeat(61) }).success).toBe(false);
+    });
+
+    it('ほかのワールドを指す項目は断る（コピーを勧められるのは置いたワールドだけ）', () => {
+        expect(RemixDataSchema.safeParse({ world: '@alice/cafe' }).success).toBe(false);
+        expect(validateCoreComponentData('core:remix', { world: 'danmaku' }).success).toBe(false);
     });
 });

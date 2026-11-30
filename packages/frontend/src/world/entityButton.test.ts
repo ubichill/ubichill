@@ -153,6 +153,35 @@ describe('planButtonPress', () => {
     });
 });
 
+describe('リミックス（core:remix）', () => {
+    it('名前を持つスクリプトとして並び順に入る。設定が読めなくても部屋を出るものとして数える', () => {
+        const parts = [
+            part('sign', 0, 'core:ui', { button: true }),
+            part('sign', 1, 'core:remix', { label: '  編集してみる ' }),
+            part('sign', 2, 'core:remix', { world: '@alice/cafe' }),
+        ];
+        expect(entityScripts(parts, 'sign')).toEqual([
+            { kind: 'remix', id: 'sign::1', label: '編集してみる' },
+            { kind: 'remix', id: 'sign::2', label: '' },
+        ]);
+    });
+
+    it('ポータルとリミックスは、どちらも部屋を出るので最初の 1 つだけを最後に動かす', () => {
+        const remix: EntityScript = { kind: 'remix', id: 'remix', label: '' };
+        expect(ids(planButtonPress([remix, warp('w1'), portal('cafe')]))).toEqual(['w1', 'remix']);
+        expect(ids(planButtonPress([portal('cafe'), remix]))).toEqual(['cafe']);
+    });
+
+    it('ボタンにした UI のある Entity で、2 つ目の部屋を出るものを動かないものとして挙げる', () => {
+        const parts = [
+            part('sign', 0, 'core:ui', { button: true }),
+            part('sign', 1, 'core:portal', { world: '@alice/cafe' }),
+            part('sign', 2, 'core:remix', {}),
+        ];
+        expect(idleButtonScripts(parts, 'sign')).toEqual(['sign::2']);
+    });
+});
+
 describe('idleButtonScripts', () => {
     it('1 つ目のポータルの設定が読めなくても、2 つ目は動かないものとして挙げる（2 つ目へ繰り上げない）', () => {
         const parts = [
