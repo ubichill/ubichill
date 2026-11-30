@@ -7,7 +7,6 @@
  */
 export const CORE_COMPONENT_TYPES = {
     collider: 'core:collider',
-    media: 'core:media',
     ui: 'core:ui',
     image: 'core:image',
     text: 'core:text',
@@ -16,6 +15,7 @@ export const CORE_COMPONENT_TYPES = {
     warp: 'core:warp',
     switch: 'core:switch',
     feed: 'core:feed',
+    video: 'core:video',
 } as const;
 
 export type CoreComponentType = (typeof CORE_COMPONENT_TYPES)[keyof typeof CORE_COMPONENT_TYPES];

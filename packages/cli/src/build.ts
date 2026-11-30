@@ -12,7 +12,6 @@ import {
     compareVersions,
     type DataFieldsLike,
     detectCapabilities,
-    frameMediaTargets,
     isComponentCategory,
     MOD_EXPORTS_GLOBAL_NAME,
     type ModLockComponent,
@@ -226,21 +225,25 @@ function parseValue(src: string, pos: ParsePos): unknown {
     throw new Error(`config: 未対応のトークン (pos ${pos.i}): ${JSON.stringify(src.slice(pos.i, pos.i + 20))}`);
 }
 
+/** 本体から無くなった部品（参照で指しても、Host は何もしない） */
+const RETIRED_CORE_COMPONENTS = new Set(['core:media']);
+
 /**
- * `mediaTargets`（自分の枠に描く動画）と、`core:media` を指す参照フィールドで同じ名前を使っているもの。
- * どちらも `Ubi.media.*` の targetId になるので、同じ名前だと 1 つの targetId に `<video>` が 2 つできる
- * （Host は参照の方を使う）。ビルドで止めて名前を分けてもらう。
+ * 無くなった本体の部品（`core:media`）を `component` に書いた参照フィールド。指しても Host は動画を描かないので、
+ * ビルドで止めて、自分の枠に描く `mediaTargets` へ移ってもらう。
  */
-export function mediaTargetCollisions(config: Record<string, unknown> | null): string[] {
-    const mediaTargets = Array.isArray(config?.mediaTargets)
-        ? config.mediaTargets.filter((t): t is string => typeof t === 'string')
-        : [];
+export function retiredComponentRefs(config: Record<string, unknown> | null): string[] {
     const dataFields =
         typeof config?.dataFields === 'object' && config.dataFields !== null
             ? (config.dataFields as DataFieldsLike)
-            : undefined;
-    const framed = new Set(frameMediaTargets(mediaTargets, dataFields));
-    return mediaTargets.filter((name) => !framed.has(name));
+            : {};
+    return Object.entries(dataFields)
+        .filter(([, spec]) => {
+            const component =
+                typeof spec === 'object' && spec !== null ? (spec as { component?: unknown }).component : null;
+            return typeof component === 'string' && RETIRED_CORE_COMPONENTS.has(component);
+        })
+        .map(([field]) => field);
 }
 
 /**
@@ -650,10 +653,10 @@ export async function compileMod(modDir: string, log: Logger = silentLogger): Pr
         const bytes = encoder.encode(code);
         files.set(`${componentName}/${outFilename}`, bytes);
 
-        const collisions = mediaTargetCollisions(config);
-        if (collisions.length > 0) {
+        const retired = retiredComponentRefs(config);
+        if (retired.length > 0) {
             throw new Error(
-                `[${componentType}] mediaTargets の ${collisions.join(', ')} は core:media を指す参照フィールドと同じ名前です。どちらも Ubi.media の targetId になるので、名前を分けてください`,
+                `[${componentType}] ${retired.join(', ')} は core:media を指しています。core:media は無くなりました。動画は mediaTargets で自分の枠に描いてください`,
             );
         }
 

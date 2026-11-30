@@ -1,15 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-    conflictedMediaSurfaces,
     describeReferenceProblem,
     fieldLabel,
-    findMediaConflicts,
     findReferenceProblems,
-    frameMediaTargets,
-    isMediaOutputField,
     isRefField,
     type RefCheckEntity,
-    type ReferenceProblem,
     type RefFieldSpec,
     refTargets,
     remapRefs,
@@ -43,12 +38,12 @@ describe('refTargets', () => {
 describe('resolveRefs', () => {
     it('参照フィールドだけを、宣言した型とともに解決する', () => {
         const fields: Record<string, RefFieldSpec> = {
-            screen: { type: 'entityRef', component: 'core:media' },
+            screen: { type: 'entityRef', component: 'core:image' },
             targets: { type: 'entityRefArray' },
             title: { type: 'string' },
         };
         expect(resolveRefs(fields, { screen: 's', targets: ['a', 'b'], title: 'x' })).toEqual([
-            { field: 'screen', entityIds: ['s'], component: 'core:media' },
+            { field: 'screen', entityIds: ['s'], component: 'core:image' },
             { field: 'targets', entityIds: ['a', 'b'] },
         ]);
     });
@@ -80,12 +75,11 @@ describe('崩れた宣言（manifest は読み込み時に検証しない）', (
         expect(resolveRefs({ screen: { type: 'entityRef', component: ['x'] } }, { screen: 'tv' })).toEqual([]);
     });
 
-    it('null の宣言が混ざっても、解決・検査・競合の判定が落ちない', () => {
+    it('null の宣言が混ざっても、解決・検査が落ちない', () => {
         const fields = { broken: null, screen: { type: 'entityRef', required: true } };
         expect(resolveRefs(fields, { screen: 'tv' })).toEqual([{ field: 'screen', entityIds: ['tv'] }]);
         const world = [entity('a', [{ type: 'm:c', data: {} }])];
         expect(findReferenceProblems(world, () => fields).map((p) => p.kind)).toEqual(['missing']);
-        expect(() => findMediaConflicts([{ key: 'a', entityId: 'a', type: 'm:c' }], () => fields)).not.toThrow();
     });
 
     it('dataFields そのものが配列・文字列でも落ちない', () => {
@@ -203,183 +197,6 @@ describe('describeReferenceProblem', () => {
         expect(describeReferenceProblem({ ...at, kind: 'not-found', target: 'ghost' })).toBe(
             'controls の vp:controls の「screen」が指している Entity「ghost」がありません',
         );
-    });
-});
-
-describe('動画面の競合（1 つの面に出力は 1 つ）', () => {
-    const fields: Record<string, Record<string, RefFieldSpec>> = {
-        'vp:controls': { screen: { type: 'entityRef', component: 'core:media' } },
-        'm:dual': {
-            main: { type: 'entityRef', component: 'core:media' },
-            sub: { type: 'entityRef', component: 'core:media' },
-        },
-        'm:remote': { target: { type: 'entityRef' } },
-    };
-    const fieldsOf = (type: string) => fields[type];
-    const record = (key: string, entityId: string, type: string, data?: Record<string, unknown>) => ({
-        key,
-        entityId,
-        type,
-        data,
-    });
-
-    it('同じ mod の Component でも、インスタンスが 2 つあれば競合する', () => {
-        const conflicts = findMediaConflicts(
-            [
-                record('tv::0', 'tv', 'core:media'),
-                record('a::0', 'a', 'vp:controls', { screen: 'tv' }),
-                record('b::0', 'b', 'vp:controls', { screen: 'tv' }),
-            ],
-            fieldsOf,
-        );
-        expect([...conflicts.sharedSurfaces.keys()]).toEqual(['tv']);
-        expect(conflicts.sharedSurfaces.get('tv')?.map((o) => o.key)).toEqual(['a::0', 'b::0']);
-        expect([...conflictedMediaSurfaces(conflicts)]).toEqual(['tv']);
-    });
-
-    it('1 つのインスタンスでも、2 つのフィールドが同じ面を指せば競合する（出力が 2 つ）', () => {
-        const conflicts = findMediaConflicts(
-            [record('tv::0', 'tv', 'core:media'), record('d::0', 'd', 'm:dual', { main: 'tv', sub: 'tv' })],
-            fieldsOf,
-        );
-        expect(conflicts.sharedSurfaces.get('tv')?.map((o) => o.field)).toEqual(['main', 'sub']);
-    });
-
-    it('面ごとに 1 つなら競合しない。core:media を宣言しない参照は出力に数えない', () => {
-        const conflicts = findMediaConflicts(
-            [
-                record('tv::0', 'tv', 'core:media'),
-                record('tv2::0', 'tv2', 'core:media'),
-                record('a::0', 'a', 'vp:controls', { screen: 'tv' }),
-                record('b::0', 'b', 'vp:controls', { screen: 'tv2' }),
-                record('r::0', 'r', 'm:remote', { target: 'tv' }),
-            ],
-            fieldsOf,
-        );
-        expect(conflictedMediaSurfaces(conflicts).size).toBe(0);
-    });
-
-    it('core:media を 2 つ持つ Entity は、出力が 1 つでも競合する（読み込みの順で決めない）', () => {
-        const conflicts = findMediaConflicts(
-            [
-                record('tv::0', 'tv', 'core:media'),
-                record('tv::1', 'tv', 'core:media'),
-                record('a::0', 'a', 'vp:controls', { screen: 'tv' }),
-            ],
-            fieldsOf,
-        );
-        expect([...conflicts.duplicatedSurfaces]).toEqual(['tv']);
-        expect([...conflictedMediaSurfaces(conflicts)]).toEqual(['tv']);
-    });
-
-    it('面でない Entity を指す出力は数えない（型の違う参照として別に報告する）', () => {
-        const conflicts = findMediaConflicts(
-            [
-                record('x::0', 'x', 'm:remote'),
-                record('a::0', 'a', 'vp:controls', { screen: 'x' }),
-                record('b::0', 'b', 'vp:controls', { screen: 'x' }),
-            ],
-            fieldsOf,
-        );
-        expect(conflictedMediaSurfaces(conflicts).size).toBe(0);
-    });
-
-    it('競合していない面ごとに、描いてよい出力を 1 つ決める（競合した面・重複した面には無い）', () => {
-        const conflicts = findMediaConflicts(
-            [
-                record('tv::0', 'tv', 'core:media'),
-                record('tv2::0', 'tv2', 'core:media'),
-                record('tv3::0', 'tv3', 'core:media'),
-                record('tv3::1', 'tv3', 'core:media'),
-                record('a::0', 'a', 'vp:controls', { screen: 'tv' }),
-                record('b::0', 'b', 'vp:controls', { screen: 'tv2' }),
-                record('c::0', 'c', 'vp:controls', { screen: 'tv2' }),
-                record('d::0', 'd', 'vp:controls', { screen: 'tv3' }),
-            ],
-            fieldsOf,
-        );
-        expect([...conflicts.owners]).toEqual([
-            ['tv', { key: 'a::0', entityId: 'a', componentType: 'vp:controls', field: 'screen' }],
-        ]);
-    });
-
-    it('部屋の中で作られた Component（spawned）は、面を指しても競合にせず、面を奪えない', () => {
-        // 改造したクライアントが entity:create で tv を指す controls を作っても、作者の配線した出力が描き続ける
-        const conflicts = findMediaConflicts(
-            [
-                record('tv::0', 'tv', 'core:media'),
-                record('a::0', 'a', 'vp:controls', { screen: 'tv' }),
-                { ...record('evil', 'evil', 'vp:controls', { screen: 'tv' }), spawned: true },
-                { ...record('evil2', 'evil2', 'm:dual', { main: 'tv', sub: 'tv' }), spawned: true },
-            ],
-            fieldsOf,
-        );
-        expect(conflictedMediaSurfaces(conflicts).size).toBe(0);
-        expect(conflicts.owners.get('tv')?.key).toBe('a::0');
-    });
-
-    it('作者の出力が無い面を、spawned の出力が手に入れることもない', () => {
-        const conflicts = findMediaConflicts(
-            [
-                record('tv::0', 'tv', 'core:media'),
-                { ...record('evil', 'evil', 'vp:controls', { screen: 'tv' }), spawned: true },
-            ],
-            fieldsOf,
-        );
-        expect(conflicts.owners.size).toBe(0);
-    });
-
-    it('entityRefArray は core:media を指しても出力にならない（描かないので数えない）', () => {
-        const arrayFields = { 'm:wall': { screens: { type: 'entityRefArray', component: 'core:media' } } };
-        const conflicts = findMediaConflicts(
-            [
-                record('tv::0', 'tv', 'core:media'),
-                record('a::0', 'a', 'vp:controls', { screen: 'tv' }),
-                record('w::0', 'w', 'm:wall', { screens: ['tv'] }),
-            ],
-            (type) => fieldsOf(type) ?? arrayFields[type as 'm:wall'],
-        );
-        expect(conflictedMediaSurfaces(conflicts).size).toBe(0);
-        expect(conflicts.owners.get('tv')?.key).toBe('a::0');
-        expect(isMediaOutputField({ type: 'entityRefArray', component: 'core:media' })).toBe(false);
-    });
-
-    it('findReferenceProblems: 競合した出力それぞれと、core:media の重複を報告する', () => {
-        const world = [
-            entity('tv', [{ type: 'core:media' }]),
-            entity('a', [{ type: 'vp:controls', data: { screen: 'tv' } }]),
-            entity('b', [{ type: 'm:remote' }, { type: 'vp:controls', data: { screen: 'tv' } }]),
-            entity('tv2', [{ type: 'core:media' }, { type: 'core:media' }]),
-            entity('c', [{ type: 'vp:controls', data: { screen: 'tv2' } }]),
-        ];
-        const problems = findReferenceProblems(world, fieldsOf);
-        expect(problems.map((p) => [p.entityId, p.componentIndex, p.kind])).toEqual([
-            ['tv2', 1, 'media-duplicate'],
-            ['a', 0, 'media-shared'],
-            ['b', 1, 'media-shared'],
-        ]);
-        expect(describeReferenceProblem(problems[1] as ReferenceProblem, 'スクリーン')).toBe(
-            'a の vp:controls の「スクリーン」が指している動画面「tv」には、ほかに 1 個の出力が向いているため、動画を描きません。動画面ごとに再生を担当する Component を 1 つに決め、ほかのパネルからは参照で指示を送ってください',
-        );
-        expect(describeReferenceProblem(problems[0] as ReferenceProblem)).toBe(
-            'tv2 に core:media が 2 つ以上あるため、動画を描きません。1 つにしてください',
-        );
-    });
-});
-
-describe('frameMediaTargets', () => {
-    it('動画面への出力のフィールドと同じ名前は、自分の枠に描かない（<video> を 2 つ作らない）', () => {
-        const fields = {
-            screen: { type: 'entityRef', component: 'core:media' },
-            preview: { type: 'entityRef', component: 'vp:screen' },
-        };
-        expect(frameMediaTargets(['screen', 'preview', 'main'], fields)).toEqual(['preview', 'main']);
-    });
-
-    it('宣言が無い・壊れていれば、mediaTargets をそのまま使う', () => {
-        expect(frameMediaTargets(['main'], undefined)).toEqual(['main']);
-        expect(frameMediaTargets(['main'], { main: null })).toEqual(['main']);
-        expect(frameMediaTargets(undefined, {})).toEqual([]);
     });
 });
 

@@ -1,7 +1,6 @@
 import { ColliderDataSchema } from './collider/schema.js';
 import { FeedDataSchema } from './feed.js';
 import { ImageDataSchema } from './image/schema.js';
-import { MediaDataSchema } from './media/schema.js';
 import { PortalDataSchema } from './portal/schema.js';
 import { CORE_COMPONENT_TYPES, type CoreComponentType } from './public.js';
 import { readCoreData, unknownKeysOf } from './read.js';
@@ -9,13 +8,13 @@ import { SpawnDataSchema } from './spawn/schema.js';
 import { SwitchDataSchema } from './switch/schema.js';
 import { TextDataSchema } from './text/schema.js';
 import { UiDataSchema } from './ui/schema.js';
+import { VideoDataSchema } from './video/schema.js';
 import { WarpDataSchema } from './warp/schema.js';
 
 export * from './assetRef.js';
 export * from './collider/index.js';
 export * from './feed.js';
 export * from './image/index.js';
-export * from './media/index.js';
 export * from './portal/index.js';
 export * from './public.js';
 export * from './read.js';
@@ -23,6 +22,7 @@ export * from './spawn/index.js';
 export * from './switch/index.js';
 export * from './text/index.js';
 export * from './ui/index.js';
+export * from './video/index.js';
 export * from './warp/index.js';
 
 export function isCoreComponentType(type: string): type is CoreComponentType {
@@ -39,8 +39,6 @@ export function coreComponentSchema(type: CoreComponentType) {
     switch (type) {
         case CORE_COMPONENT_TYPES.collider:
             return ColliderDataSchema;
-        case CORE_COMPONENT_TYPES.media:
-            return MediaDataSchema;
         case CORE_COMPONENT_TYPES.ui:
             return UiDataSchema;
         case CORE_COMPONENT_TYPES.image:
@@ -57,6 +55,8 @@ export function coreComponentSchema(type: CoreComponentType) {
             return SwitchDataSchema;
         case CORE_COMPONENT_TYPES.feed:
             return FeedDataSchema;
+        case CORE_COMPONENT_TYPES.video:
+            return VideoDataSchema;
     }
 }
 

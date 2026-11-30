@@ -111,8 +111,8 @@ Worker とアセットは 1 ファイルも合計も 32 MiB までしか調べ�
 
 ## 本体の標準 Component
 
-`core:` は本体の予約名前空間。`core:collider`・`core:media`・`core:ui` はインストールも mod の署名も不要。
-Collider の検証・メディア描画・静的UIは本体が担当し、mod は必要な振る舞いを追加する。
+`core:` は本体の予約名前空間。`core:collider`・`core:ui`・`core:video` などはインストールも mod の署名も不要。
+Collider の検証・動画のファイルの再生・静的UIは本体が担当し、mod は必要な振る舞いを追加する。mod の動画（`Ubi.media`）は mod 自身の枠に描く（`mediaTargets`）。
 package ID `core` と、未知の `core:*` Component は受け付けない。
 
 ## プレハブ

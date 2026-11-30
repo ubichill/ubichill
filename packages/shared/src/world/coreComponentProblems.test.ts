@@ -45,8 +45,14 @@ describe('findCoreComponentProblems', () => {
         ).toEqual([]);
     });
 
+    it('廃止した core:media は知らない部品として知らせる（前の版のワールドを開いたとき）', () => {
+        expect(findCoreComponentProblems([entity('tv', [{ type: 'core:media', data: { fit: 'cover' } }])])).toEqual([
+            { entityId: 'tv', componentType: 'core:media', kind: 'unknown-type' },
+        ]);
+    });
+
     it('data の無い Component（CLI が読んだままの形）も調べられる', () => {
-        expect(findCoreComponentProblems([{ id: 'a', components: [{ type: 'core:media' }], children: [] }])).toEqual(
+        expect(findCoreComponentProblems([{ id: 'a', components: [{ type: 'core:spawn' }], children: [] }])).toEqual(
             [],
         );
     });

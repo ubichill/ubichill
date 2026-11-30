@@ -156,7 +156,7 @@ describe('core:collider world validation', () => {
     });
 });
 
-describe('core:media world validation', () => {
+describe('core:video world validation', () => {
     const entity = (component: InitialEntity['components'][number]): InitialEntity => ({
         id: 'tv',
         transform: { x: 0, y: 0, z: 0, w: 640, h: 360, scale: 1, rotation: 0 },
@@ -166,19 +166,25 @@ describe('core:media world validation', () => {
     });
 
     it('data が空でも受け付け、mod 依存として収集しない', () => {
-        const input = [entity({ type: 'core:media', data: {} })];
+        const input = [entity({ type: 'core:video', data: {} })];
         expect(() => InitialEntitiesSchema.parse(input)).not.toThrow();
         expect(collectModIds(input)).toEqual([]);
     });
 
-    it('fit は contain / cover だけ。知らない項目（URL など）は読む側では残すだけ', () => {
+    it('fit は contain / cover だけ。YouTube のページは断る', () => {
         expect(() =>
-            InitialEntitiesSchema.parse([entity({ type: 'core:media', data: { fit: 'cover' } })]),
+            InitialEntitiesSchema.parse([entity({ type: 'core:video', data: { src: 'https://x.example/a.mp4' } })]),
         ).not.toThrow();
-        expect(() => InitialEntitiesSchema.parse([entity({ type: 'core:media', data: { fit: 'stretch' } })])).toThrow();
+        expect(() => InitialEntitiesSchema.parse([entity({ type: 'core:video', data: { fit: 'stretch' } })])).toThrow();
         expect(() =>
-            InitialEntitiesSchema.parse([entity({ type: 'core:media', data: { url: 'https://example.com/a.mp4' } })]),
-        ).not.toThrow();
+            InitialEntitiesSchema.parse([entity({ type: 'core:video', data: { src: 'https://youtu.be/abc' } })]),
+        ).toThrow();
+    });
+
+    it('廃止した core:media を置いた前の版のワールドも読める（知らない本体の部品として残し、mod 依存にしない）', () => {
+        const input = [entity({ type: 'core:media', data: { fit: 'cover' } })];
+        expect(() => InitialEntitiesSchema.parse(input)).not.toThrow();
+        expect(collectModIds(input)).toEqual([]);
     });
 });
 

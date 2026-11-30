@@ -14,12 +14,12 @@ import { useReducedMotion } from '@/lib/settings/motionSetting';
 import { css } from '@/styled-system/css';
 import { Z_INDEX } from '@/styles/layers';
 import { CoreImageSurface } from './CoreImageSurface';
-import { CoreMediaSurface } from './CoreMediaSurface';
 import { CorePortal } from './CorePortal';
 import { CoreRoomPortal } from './CoreRoomPortal';
 import { CoreSpawnMarker } from './CoreSpawnMarker';
 import { CoreTextSign } from './CoreTextSign';
 import { CoreUiPanel } from './CoreUiPanel';
+import { CoreVideoSurface } from './CoreVideoSurface';
 import { useEditorPreview } from './editorPreview';
 import { HeldEntityPositionRegistry } from './HeldEntityPositionRegistry';
 import { readHeldOffset } from './heldOffset';
@@ -38,8 +38,8 @@ type Concealment = 'hide' | 'dim' | null;
 /** 本体の部品の描画。この版が知らない core:* は描かない。 */
 function corePart(entity: ComponentInstance): React.ReactNode {
     switch (entity.type) {
-        case CORE_COMPONENT_TYPES.media:
-            return <CoreMediaSurface entity={entity} />;
+        case CORE_COMPONENT_TYPES.video:
+            return <CoreVideoSurface entity={entity} />;
         case CORE_COMPONENT_TYPES.ui:
             return <CoreUiPanel entity={entity} />;
         case CORE_COMPONENT_TYPES.image:

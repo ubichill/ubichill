@@ -4,13 +4,13 @@ import {
     FEED_PART_MAX_ITEMS,
     IMAGE_FITS,
     IMAGE_MOTIONS,
-    MEDIA_FITS,
     PORTAL_LABEL_MAX_LENGTH,
     SWITCH_MAX_TARGETS,
     TEXT_ALIGNS,
     TEXT_SIZE_RANGE,
     UI_BORDER_WIDTH_MAX,
     UI_RADIUS_MAX,
+    VIDEO_FITS,
 } from '@ubichill/core-components';
 import { createDefaultColliderData } from '@ubichill/runtime';
 import { type ComponentCategory, FEED_TEXT_FIELDS, isComponentCategory, type OverlayMode } from '@ubichill/shared';
@@ -35,6 +35,8 @@ export type DataFieldSpec =
     | { type: 'url'; default?: string; placeholder?: string; label?: string; help?: string }
     // 画像の URL。このサーバーに画像を上げるボタンも出す（core:image）
     | { type: 'image'; default?: string; label?: string; help?: string }
+    // 動画のファイルの URL。このサーバーに動画を上げるボタンも出す（core:video）
+    | { type: 'video'; default?: string; label?: string; help?: string }
     // optionLabels: 選択肢に出す名前（無ければ値をそのまま出す）
     | {
           type: 'enum';
@@ -150,21 +152,35 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
     },
     {
         modName: 'core',
-        kind: CORE_COMPONENT_TYPES.media,
+        kind: CORE_COMPONENT_TYPES.video,
         category: 'visual',
-        displayName: 'メディア',
+        displayName: 'ビデオ',
         suggestSize: true,
         defaultTransform: { w: 640, h: 360 },
         dataFields: {
+            src: {
+                type: 'video',
+                default: '',
+                label: '動画',
+                help: '動画（MP4・WebM）を選んで上げるか、動画のファイルの URL を入れる。YouTube は流せないので、動画プレイヤー（mod）を使う。',
+            },
             fit: {
                 type: 'enum',
-                options: [...MEDIA_FITS],
+                options: [...VIDEO_FITS],
+                optionLabels: { contain: '全体を見せる', cover: '枠を埋める' },
                 default: 'contain',
                 label: '収め方',
-                help: 'contain は全体を見せる（黒帯が出る）、cover は枠を埋める（端が切れる）。何を再生するかは、この Entity を参照した mod が決める。',
+                help: '枠を埋めると端が切れる。',
+            },
+            loop: { type: 'boolean', default: true, label: 'くり返す' },
+            sound: {
+                type: 'boolean',
+                default: false,
+                label: '音を出す',
+                help: '見る人がページを操作するまでは音なしで流れる。見る人ごとに流れ、部屋の全員で位置はそろわない。',
             },
         },
-        viewKind: 'canvas',
+        viewKind: 'jsx',
     },
     {
         modName: 'core',

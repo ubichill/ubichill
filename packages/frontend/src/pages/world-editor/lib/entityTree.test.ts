@@ -23,7 +23,7 @@ const entity = (
 
 const FIELDS: Record<string, Record<string, unknown>> = {
     'vp:controls': {
-        screen: { type: 'entityRef', component: 'core:media' },
+        screen: { type: 'entityRef', component: 'core:video' },
         panels: { type: 'entityRefArray' },
         title: { type: 'string' },
     },
@@ -34,7 +34,7 @@ const fieldsOf: RefFieldsOf = (type) => FIELDS[type];
 const player = entity(
     'player',
     [{ type: 'vp:controls', data: { screen: 'tv', panels: ['tv', 'stage', 7, 'player'], title: 'tv' } }],
-    [entity('tv', [{ type: 'core:media', data: {} }])],
+    [entity('tv', [{ type: 'core:video', data: {} }])],
 );
 
 describe('cloneEntitySubtree: 参照の付け替え', () => {
@@ -152,7 +152,7 @@ describe('名前・ID の確定は、編集を始めた Entity（id）に書く'
     // alpha の名前を書いている途中で beta を選び直しても、確定は alpha に付く（選んでいる場所では決めない）
     const world = [
         entity('alpha', []),
-        entity('beta', [], [entity('tv', [{ type: 'core:media', data: {} }])]),
+        entity('beta', [], [entity('tv', [{ type: 'core:video', data: {} }])]),
         entity('remote', [{ type: 'vp:controls', data: { screen: 'tv' } }]),
     ];
 

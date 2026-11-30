@@ -20,7 +20,7 @@ describe('CORE_ENTITY_KINDS', () => {
         const names = Object.fromEntries(CORE_ENTITY_KINDS.map((kind) => [kind.kind, kind.displayName]));
         expect(names).toEqual({
             [CORE_COMPONENT_TYPES.collider]: 'コライダー',
-            [CORE_COMPONENT_TYPES.media]: 'メディア',
+            [CORE_COMPONENT_TYPES.video]: 'ビデオ',
             [CORE_COMPONENT_TYPES.ui]: 'UI',
             [CORE_COMPONENT_TYPES.image]: 'イメージ',
             [CORE_COMPONENT_TYPES.text]: 'テキスト',
@@ -245,13 +245,13 @@ describe('usableDataFields', () => {
     it('type を持つ宣言だけを残し、null・文字列・type の無い宣言を捨てる', () => {
         expect(
             usableDataFields({
-                screen: { type: 'entityRef', component: 'core:media' },
+                screen: { type: 'entityRef', component: 'core:video' },
                 broken: null,
                 text: 'string',
                 noType: { label: 'x' },
                 badType: { type: 3 },
             }),
-        ).toEqual({ screen: { type: 'entityRef', component: 'core:media' } });
+        ).toEqual({ screen: { type: 'entityRef', component: 'core:video' } });
     });
 
     it('dataFields 自体が object でなければ宣言なし扱い', () => {
