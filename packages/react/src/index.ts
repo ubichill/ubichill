@@ -60,12 +60,12 @@ export type { TravelToInstance } from './lib/modPortal';
 export {
     createMediaOutputStore,
     DEFAULT_MEDIA_OUTPUT,
+    effectiveVolume,
     type MediaOutputLevel,
     type MediaOutputStore,
     mediaOutput,
     normalizeMediaOutput,
 } from './media/mediaOutput';
-export { type MediaSurface, mediaSurfaces } from './media/mediaSurfaces';
 export { ridingSyncRef } from './ridingSyncRef';
 export {
     decideSurfaceActivity,

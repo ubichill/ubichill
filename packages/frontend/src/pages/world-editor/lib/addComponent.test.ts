@@ -13,7 +13,7 @@ const entity = (components: InitialEntity['components'] = []): InitialEntity => 
 
 const kind = (patch: Partial<AvailableEntityKind>): AvailableEntityKind => ({
     modName: 'core',
-    kind: 'core:media',
+    kind: 'core:video',
     suggestSize: true,
     viewKind: 'canvas',
     category: 'visual',
@@ -22,14 +22,14 @@ const kind = (patch: Partial<AvailableEntityKind>): AvailableEntityKind => ({
 
 describe('withComponentAdded', () => {
     it('Component には transform を付けず、Entity の transform を継ぐ', () => {
-        const next = withComponentAdded(entity(), 'core:media', kind({ defaultTransform: { w: 640, h: 360 } }));
+        const next = withComponentAdded(entity(), 'core:video', kind({ defaultTransform: { w: 640, h: 360 } }));
         expect(next.components[0]).not.toHaveProperty('transform');
     });
 
     it('空の Entity には mod の大きさを使い、置いた場所は動かさない', () => {
         const next = withComponentAdded(
             entity(),
-            'core:media',
+            'core:video',
             kind({ defaultTransform: { x: 0, y: 0, w: 640, h: 360 } }),
         );
         expect(next.transform).toMatchObject({ x: 300, y: 200, w: 640, h: 360 });
@@ -38,7 +38,7 @@ describe('withComponentAdded', () => {
     it('すでに Component のある Entity の大きさは変えない', () => {
         const next = withComponentAdded(
             entity([{ id: 'ui', type: 'core:ui', data: {} }]),
-            'core:media',
+            'core:video',
             kind({ defaultTransform: { w: 640, h: 360 } }),
         );
         expect(next.transform).toMatchObject({ w: 200, h: 150 });

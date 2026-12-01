@@ -585,6 +585,9 @@ export function createMediaRuntime({
         entry.video.pause();
         entry.video.removeAttribute('src');
         entry.video.load();
+        // 見せたままにすると、空の（黒い）要素がほかの面の上に残る
+        entry.visible = false;
+        entry.video.style.display = 'none';
     };
 
     const acceptSharedState = (shared: SharedStateEntry): void => {
@@ -710,11 +713,14 @@ export function createMediaRuntime({
             if (!entry) return;
             emitState(entry, { status: 'idle', source: null, loadId: null, timeline: null, timelineTime: null });
             destroyEntry(entry);
-            mediaEntries.delete(targetId);
+            mediaVisibility.set(targetId, false);
+            // 枠の <video> は付いたままなので、同じ要素で新しく始める（destroy の後の load を受けられるように）
+            mediaEntries.set(targetId, createEntry(targetId, entry.video));
         },
         onMediaSetVisible: (targetId, visible) => {
             const entry = mediaEntries.get(targetId);
-            if (authorizingLoads.has(targetId) || !entry) {
+            // 読み込みの許可を待つ間も効かせる（保留にすると、続く destroy が捨てて見せたまま残る）
+            if (!entry) {
                 getPending(targetId).visible = visible;
                 return;
             }

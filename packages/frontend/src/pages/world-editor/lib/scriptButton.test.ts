@@ -40,7 +40,7 @@ describe('ワープ・スイッチを足すと、押すボタンも用意する'
     });
 
     it('動画・mod の見た目・種類の分からない mod があれば足さない（重ねると操作か見た目を奪う）。問題として知らせる', () => {
-        for (const visual of ['core:media', 'pen:pen', 'unknown:thing']) {
+        for (const visual of ['core:video', 'pen:pen', 'unknown:thing']) {
             const next = add(
                 entity([
                     { id: 'art', type: 'core:image', data: {} },

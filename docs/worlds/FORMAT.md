@@ -96,7 +96,7 @@ Host が持つ Component。mod を読み込まずに使え、`dependencies` に�
 | 型 | 役割 | `data` |
 |---|---|---|
 | `core:collider` | 当たり判定の形 | `shape: rect`（`size: { w, h }` か `entity`）または `shape: circle`（`radius`）。`offset`・`isTrigger`・`layer`・`mask` |
-| `core:media` | 動画を描く場所（Unity の MeshRenderer に当たる）。何を再生するかは、参照フィールドでこの Entity を指した mod が決める。1 つの面を指せる出力は 1 つだけ（2 つ以上が指す・1 Entity に 2 つ置くと何も描かない）。描けるのはワールド定義に置いた Component の出力だけ（部屋の中で作られた Component は数えない） | `fit: contain`（既定・全体を見せる）か `cover`（枠を埋める） |
+| `core:video` | 動画のファイル（MP4・WebM）を Entity の矩形に流す。見る人ごとに流れ、部屋の全員で位置はそろえない。押せない（下のものの操作を邪魔しない）。動きを減らす設定の人・裏のタブ・エディタでは止まる | `src`: http(s) の URL（このサーバーに上げた動画・外のサイトの動画のファイル）か `asset:<パス>`（空なら枠だけ描く。YouTube などのページの URL は断る）。`fit`: `contain`（既定）か `cover`。`loop`: くり返す（既定 true）。`sound`: 音を出す（既定 false。見る人がページを操作するまでは音なし。HUD の「音声」に従う） |
 | `core:ui` | Entity の大きさの四角（FigJam の図形と同じ考え方）。テキストを入れられ、ボタンにすると押したときに同じ Entity のスクリプト（`core:warp`・`core:switch`・`core:portal`）を動かす | `text`（2,000 文字まで）・`size`・`color`・`align`（既定 `center`）・`bold`。`fill`・`border`: `#RRGGBB` か `transparent`（既定）。`borderWidth`: px（0〜20、既定 2）。`radius`: 角丸の px（0〜1000、既定 0）。`button`: 押せるようにする（既定 false）。`markup`: HTML 風の文字列（2 万文字まで。書くとテキストの代わりに描く。上級者向け）。書いていない項目は描かない（塗りなし・枠なし） |
 | `core:image` | 画像（絵・写真・看板の絵）。大きさは `transform` の `w`・`h` | `src`: http(s) の URL（エディタの「アップロード」でこのサーバーに置ける）。`fit`: `contain`（既定）・`cover`・`fill`。`alt`: 説明（200 文字まで）。`motion`: `none`（既定）・`sway`（ゆれる）・`float`（ふわふわ）・`breathe`（呼吸）・`flicker`（ゆらめき）。動きを減らした人には止まって見える |
 | `core:text` | 文字（看板・案内）。改行はそのまま出す | `text`（2,000 文字まで）。`size`: px（8〜200、既定 24）。`color`: `#RRGGBB`。`background`: `#RRGGBB` か `transparent`（既定）。`align`: `left`・`center`・`right`。`bold` |
@@ -110,21 +110,17 @@ Host が持つ Component。mod を読み込まずに使え、`dependencies` に�
 
 部屋にいる人がランチパッドから開くポータル（行き先が部屋。data は `room`・`expiresAt`・`ownerName`）も `core:portal` だが、インスタンスが作るもので、ワールドには書かない（[設計](../design/world-building.md#部屋で置くポータル)）。
 
-`core:image`・`core:text`・`core:portal`・`core:feed` と、部品の `source`・`item`・`core:warp`・`core:switch`・`core:spawn`、`core:ui` のテキスト・四角・ボタン、Entity の `visible`・`name`、背景の画像、`overlay: backdrop`・`parallax`・背景の動画・`core:image` の `motion` は、足した後の版の Ubichill でしか使えない（`visible` を知らない版は、見える Entity として描く）。読む側が知らない部品を残すようになる前の版のサーバーは、定義の検査で断る。
+`core:image`・`core:text`・`core:portal`・`core:feed`・`core:video` と、部品の `source`・`item`・`core:warp`・`core:switch`・`core:spawn`、`core:ui` のテキスト・四角・ボタン、Entity の `visible`・`name`、背景の画像、`overlay: backdrop`・`parallax`・背景の動画・`core:image` の `motion` は、足した後の版の Ubichill でしか使えない（`visible` を知らない版は、見える Entity として描く）。読む側が知らない部品を残すようになる前の版のサーバーは、定義の検査で断る。
 
 ```yaml
-- id: tv
+- id: rain
   transform: { x: 100, y: 100, w: 640, h: 360 }
   components:
-    - type: core:media
-      data: { fit: contain }
-- id: player
-  transform: { x: 100, y: 480 }
-  components:
-    - type: video-player:controls
-      data:
-        screen: tv            # core:media を持つ Entity
+    - type: core:video
+      data: { src: asset:rain.mp4, fit: cover }
 ```
+
+`core:media`（mod が参照で指して動画を描く場所）は無くなった。前の版のワールドに置いた `core:media` は、知らない本体の部品として残すだけで何も描かない（エディタが知らせる）。YouTube などを流すのは mod の動画プレイヤーで、動画は mod 自身の枠に描く。
 
 `core:ui` の `markup` は、mod の UI と同じ描画（Shadow DOM・許可リスト）で描く。
 

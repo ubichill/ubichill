@@ -33,9 +33,9 @@ import {
     dataOnlyEntryFromSource,
     dataOnlyManifestEntry,
     MOD_DESCRIPTION_MAX_LENGTH,
-    mediaTargetCollisions,
     readModDescription,
     readModVersion,
+    retiredComponentRefs,
 } from './build.ts';
 import { listDirsOnDisk } from './modLayout.ts';
 import { publishMods } from './publishMods.ts';
@@ -620,23 +620,25 @@ describe('dataOnlyEntryFromSource', () => {
     });
 });
 
-describe('mediaTargetCollisions', () => {
-    it('core:media を指す entityRef と同じ名前の mediaTargets を挙げる', () => {
+describe('retiredComponentRefs', () => {
+    it('無くなった core:media を指す参照フィールドを挙げる（単体・配列とも）。ほかの型を指す参照は挙げない', () => {
         const config = {
-            mediaTargets: ['screen', 'preview'],
+            mediaTargets: ['main'],
             dataFields: {
                 screen: { type: 'entityRef', component: 'core:media' },
-                preview: { type: 'entityRef', component: 'vp:screen' },
+                walls: { type: 'entityRefArray', component: 'core:media' },
+                playlist: { type: 'entityRef', component: 'vp:playlist' },
+                image: { type: 'entityRef', component: 'core:image' },
             },
         };
-        expect(mediaTargetCollisions(config)).toEqual(['screen']);
+        expect(retiredComponentRefs(config)).toEqual(['screen', 'walls']);
     });
 
-    it('衝突が無い・config が無い・形が崩れていても投げない', () => {
-        expect(mediaTargetCollisions({ mediaTargets: ['main'] })).toEqual([]);
-        expect(mediaTargetCollisions(null)).toEqual([]);
-        expect(mediaTargetCollisions({ mediaTargets: 'screen', dataFields: null })).toEqual([]);
-        expect(mediaTargetCollisions({ mediaTargets: [1, 'screen'], dataFields: { screen: null } })).toEqual([]);
+    it('config が無い・形が崩れていても投げない', () => {
+        expect(retiredComponentRefs(null)).toEqual([]);
+        expect(retiredComponentRefs({ dataFields: null })).toEqual([]);
+        expect(retiredComponentRefs({ dataFields: 'screen' })).toEqual([]);
+        expect(retiredComponentRefs({ dataFields: { screen: null, x: 1, y: { component: 5 } } })).toEqual([]);
     });
 });
 

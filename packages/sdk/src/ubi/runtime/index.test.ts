@@ -65,13 +65,18 @@ describe('createRuntimeModule', () => {
         expect(createRuntimeModule(() => 5, {}).supports('identity')).toBe(true);
     });
 
-    it('参照での配送と core:media の描画先は v6、消しゴムと描き直しは v7 から（古い Host は黙って捨てるので確かめられるようにする）', () => {
+    it('参照での配送は v6、消しゴムと描き直しは v7 から（古い Host は黙って捨てるので確かめられるようにする）', () => {
         expect(createRuntimeModule(() => 5, {}).supports('event:ref')).toBe(false);
-        expect(createRuntimeModule(() => 5, {}).supports('media:surface')).toBe(false);
         expect(createRuntimeModule(() => 6, {}).supports('event:ref')).toBe(true);
-        expect(createRuntimeModule(() => 6, {}).supports('media:surface')).toBe(true);
         expect(createRuntimeModule(() => 6, {}).supports('canvas:erase')).toBe(false);
         expect(createRuntimeModule(() => 7, {}).supports('canvas:erase')).toBe(true);
+    });
+
+    it('core:media の描画先は無くなったので、どの版の Host でも使えない（require は投げる）', () => {
+        for (const version of [5, 6, 9, 99]) {
+            expect(createRuntimeModule(() => version, {}).supports('media:surface')).toBe(false);
+        }
+        expect(() => createRuntimeModule(() => 9, {}).require('media:surface')).toThrow();
     });
 
     it('フィードと移る案内は v9 から（古い Host には Ubi.feed・Ubi.portal 自体が無い）', () => {

@@ -8,8 +8,29 @@
  * React / Host 側 API は Host パッケージ（@ubichill/react）に分離されている。
  */
 
-// Host 組み込み Component の予約型名。データ形式そのものは Host が検証する。
-export { CORE_COMPONENT_TYPES } from '@ubichill/core-components/public';
+import type { CORE_COMPONENT_TYPES as HOST_CORE_COMPONENT_TYPES } from '@ubichill/core-components/public';
+
+/**
+ * Host 組み込み Component の予約型名。データ形式そのものは Host が検証する。
+ * Host の一覧（core-components）を書き写す。広げて作ると mod のバンドルが大きくなるため。ずれると型の検査が落ちる。
+ */
+export const CORE_COMPONENT_TYPES = {
+    collider: 'core:collider',
+    ui: 'core:ui',
+    image: 'core:image',
+    text: 'core:text',
+    portal: 'core:portal',
+    spawn: 'core:spawn',
+    warp: 'core:warp',
+    switch: 'core:switch',
+    feed: 'core:feed',
+    video: 'core:video',
+    /**
+     * 無くした部品で、Host は何も描かない（動画は `mediaTargets` で自分の枠に描く）。
+     * 名前を消すと SDK の破壊的な変更になるので残す（`Ubi.runtime` の `media:surface` と同じ）。
+     */
+    media: 'core:media',
+} as const satisfies typeof HOST_CORE_COMPONENT_TYPES & { media: 'core:media' };
 // ECS + メッセージング型
 export * from '@ubichill/ecs';
 // Collider の型と幾何計算は「実行時の振る舞い」なので runtime が持つ。

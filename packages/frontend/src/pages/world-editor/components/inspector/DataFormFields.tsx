@@ -210,8 +210,8 @@ function DeclaredInput({
             />
         );
     }
-    if (spec.type === 'image') {
-        return <WorldAssetField accept="image" name={name} value={String(value ?? '')} onChange={onChange} />;
+    if (spec.type === 'image' || spec.type === 'video') {
+        return <WorldAssetField accept={spec.type} name={name} value={String(value ?? '')} onChange={onChange} />;
     }
     if (spec.type === 'url') {
         return (

@@ -77,7 +77,7 @@ const UiIcon: React.FC<IconProps> = ({ size }) => (
     </Svg>
 );
 
-const MediaIcon: React.FC<IconProps> = ({ size }) => (
+const VideoIcon: React.FC<IconProps> = ({ size }) => (
     <Svg size={size}>
         <rect x="2" y="5" width="20" height="14" rx="2" />
         <path d="m10 9 5 3-5 3z" />
@@ -103,7 +103,7 @@ const CORE_PART_ICONS: Readonly<Record<string, React.FC<IconProps>>> = {
     [CORE_COMPONENT_TYPES.image]: ImageIcon,
     [CORE_COMPONENT_TYPES.text]: TextIcon,
     [CORE_COMPONENT_TYPES.ui]: UiIcon,
-    [CORE_COMPONENT_TYPES.media]: MediaIcon,
+    [CORE_COMPONENT_TYPES.video]: VideoIcon,
     [CORE_COMPONENT_TYPES.portal]: PortalIcon,
     [CORE_COMPONENT_TYPES.warp]: WarpIcon,
     [CORE_COMPONENT_TYPES.switch]: SwitchIcon,

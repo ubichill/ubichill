@@ -60,4 +60,5 @@ export const isAssetRef = (value: string): boolean => assetRefPath(value) !== nu
 /** 本体の部品の data のうち、素材を入れる項目と、入れてよい種類 */
 export const CORE_ASSET_FIELDS: Partial<Record<CoreComponentType, Readonly<Record<string, AssetKind>>>> = {
     [CORE_COMPONENT_TYPES.image]: { src: 'image' },
+    [CORE_COMPONENT_TYPES.video]: { src: 'video' },
 };
