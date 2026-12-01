@@ -133,7 +133,7 @@ const ComponentManifestMetaSchema = z.object({
      * 値はここでは制限しない（種類を足しても古い Host が mod ごと断らないように）。知らない値は読む側が無いものとして扱い、
      * 書き間違いは `ubichill build` が止める。
      */
-    category: z.string().optional(),
+    category: z.unknown().optional(),
 });
 
 /**

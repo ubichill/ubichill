@@ -138,10 +138,15 @@ export function createPressGuard(): (press: () => Promise<unknown>) => void {
     };
 }
 
-/** ボタンの読み上げの名前。UI のテキスト、無ければスクリプトの名前を並べる。 */
+const SCRIPT_NAMES: Record<EntityScript['kind'], string> = { warp: 'ワープ', switch: 'スイッチ', portal: PORTAL_NAME };
+
+/**
+ * ボタンの読み上げの名前。UI のテキスト、無ければスクリプトの名前（label、無ければ部品の名前）を並べる。
+ * 絵に重ねた塗りなしのボタンも「ボタン」とだけ読まれないように。
+ */
 export function uiButtonLabel(text: string, scripts: readonly EntityScript[]): string {
     const own = text.trim().replace(/\s+/g, ' ');
     if (own) return own;
-    const names = scripts.map((script) => script.label).filter(Boolean);
+    const names = [...new Set(scripts.map((script) => script.label || SCRIPT_NAMES[script.kind]))];
     return names.length > 0 ? names.join('・') : 'ボタン';
 }

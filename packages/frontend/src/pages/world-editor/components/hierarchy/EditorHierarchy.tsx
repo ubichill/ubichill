@@ -8,7 +8,7 @@ import type { AvailableEntityKind } from '../../lib/entityKinds';
 import type { ImageResolver, KindLookup } from '../../lib/entityLook';
 import type { EntityPath } from '../../lib/entityTree';
 import { EntityContextMenu, type EntityContextMenuItem } from './EntityContextMenu';
-import { EntityNode, HIERARCHY_CHEVRON_PX, HIERARCHY_EYE_PX } from './EntityNode';
+import { chevronSlot, EntityNode, eyeSlot } from './EntityNode';
 import { LandscapeIcon, PlusIcon } from './hierarchyIcons';
 
 /** 画像の欄の値を、エディタで描ける URL にする（ドライブの参照と http(s) の URL。リポジトリの素材の参照は描けない） */
@@ -225,8 +225,8 @@ export function EditorHierarchy({
                 className={environmentRow({ selected: selectedPath === null })}
             >
                 {/* 絵と名前を Entity の行と同じ位置に置く（左端の表示・非表示の欄と、開閉の欄のぶん下げる） */}
-                <span aria-hidden style={{ width: HIERARCHY_EYE_PX, flexShrink: 0 }} />
-                <span aria-hidden style={{ width: HIERARCHY_CHEVRON_PX, flexShrink: 0 }} />
+                <span aria-hidden className={eyeSlot} />
+                <span aria-hidden className={chevronSlot} />
                 <span className={environmentIcon}>
                     <LandscapeIcon />
                 </span>

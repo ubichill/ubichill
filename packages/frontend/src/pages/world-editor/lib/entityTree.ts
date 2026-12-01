@@ -331,6 +331,16 @@ export function concealedPathKeys(nodes: readonly FlatEntityNode[]): Set<string>
     }, new Set<string>());
 }
 
+/**
+ * 自分か祖先が隠れている（visible: false）Entity の ID。木を直接たどるので、部品の無い Entity（プレハブの根・フォルダ）を挟んでも子孫まで隠す。
+ */
+export function concealedEntityIds(entities: readonly InitialEntity[], parentHidden = false): string[] {
+    return entities.flatMap((entity) => {
+        const hidden = parentHidden || entity.visible === false;
+        return [...(hidden ? [entity.id] : []), ...concealedEntityIds(entity.children ?? [], hidden)];
+    });
+}
+
 /** target path が from 削除後どう変わるかを計算する純関数。null なら影響なし。 */
 function adjustPathAfterRemove(target: EntityPath | null, from: EntityPath): EntityPath | null {
     if (!target) return target;

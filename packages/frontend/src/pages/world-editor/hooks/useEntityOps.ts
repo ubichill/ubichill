@@ -28,6 +28,7 @@ import {
 } from '../lib/entityTree';
 import { placementFor } from '../lib/prefabPlacement';
 import { fieldsOfKinds } from '../lib/referenceProblems';
+import { categoryLookup } from '../lib/scriptButton';
 import type { AvailableEntityKind } from './useAvailableEntityKinds';
 import { useEntityClipboard } from './useEntityClipboard';
 
@@ -80,10 +81,7 @@ export function useEntityOps({
     // 複製・貼り付け・改名で参照を付け替えるのに、どのフィールドが参照かを mod の宣言から引く
     const fieldsOf = useMemo(() => fieldsOfKinds(kinds), [kinds]);
     // ワープ・スイッチに足すボタンを、絵の上に重ねるか（塗りなし）・名前の入った四角にするかを決めるのに使う
-    const categoryOf = useMemo(() => {
-        const byType = new Map(kinds.map((k) => [k.kind, k.category]));
-        return (type: string) => byType.get(type);
-    }, [kinds]);
+    const categoryOf = useMemo(() => categoryLookup(kinds), [kinds]);
 
     const patchEntityTransform = useCallback(
         (path: EntityPath, patch: Partial<InitialEntity['transform']>) => {
