@@ -7,8 +7,14 @@
  * - definition.onHostMessage を通じたカスタムメッセージのmod側委譲
  */
 
-import { routeEmit } from '@ubichill/sandbox';
-import { type ComponentInstance, type InputFrameEvent, resolveRefs } from '@ubichill/shared';
+import { reportDiagnostic, routeEmit } from '@ubichill/sandbox';
+import {
+    type ComponentInstance,
+    type InputFrameEvent,
+    resolveRefs,
+    retiredRefFields,
+    UbiErrorCode,
+} from '@ubichill/shared';
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { editorSchemaRegistry } from '../editorSchemaRegistry';
@@ -153,6 +159,17 @@ export const WorkerModHost: React.FC<WorkerModHostProps> = ({ entityId, entity, 
     );
     // 動画は自分の枠に描く（mediaTargets の名前ごとに <video> を 1 つ）
     const frameTargets = definition.mediaTargets ?? [];
+    // 前の版の mod（動画プレイヤー 4.x）は core:media を指して動画を描かせていた。もう描かないので、黙って止まらないよう知らせる
+    useEffect(() => {
+        const retired = retiredRefFields(definition.dataFields);
+        if (retired.length === 0) return;
+        reportDiagnostic({
+            level: 'warn',
+            modId: definition.id,
+            code: UbiErrorCode.UNSUPPORTED_FEATURE,
+            message: `この版の mod は動画を映せません（${retired.join('・')} が無くなった core:media を指しています）。mod を新しい版にしてください`,
+        });
+    }, [definition.id, definition.dataFields]);
     const refsRef = useRef(resolvedRefs);
     useEffect(() => {
         refsRef.current = resolvedRefs;

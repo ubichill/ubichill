@@ -8,7 +8,7 @@ import { SpawnDataSchema } from './spawn/schema.js';
 import { SwitchDataSchema } from './switch/schema.js';
 import { TextDataSchema } from './text/schema.js';
 import { UiDataSchema } from './ui/schema.js';
-import { VideoDataSchema } from './video/schema.js';
+import { VideoDataSchema, videoSrcProblem } from './video/schema.js';
 import { WarpDataSchema } from './warp/schema.js';
 
 export * from './assetRef.js';
@@ -73,4 +73,11 @@ export function readCoreComponentData(type: CoreComponentType, data: unknown) {
 /** 書く側に知らせる、この版に無い項目。 */
 export function unknownCoreComponentKeys(type: CoreComponentType, data: unknown): string[] {
     return unknownKeysOf(coreComponentSchema(type), data);
+}
+
+/** 書く側に知らせる、読めるが流せない・描けない値（読む側の schema では断らない）。 */
+export function coreComponentValueProblems(type: CoreComponentType, data: unknown): string[] {
+    if (type !== CORE_COMPONENT_TYPES.video || typeof data !== 'object' || data === null) return [];
+    const problem = videoSrcProblem((data as { src?: unknown }).src);
+    return problem ? [problem] : [];
 }

@@ -22,6 +22,7 @@ import {
     type PrefabFields,
     previewImageProblems,
     previewImageRefs,
+    retiredRefFields,
     validatePackagePrefabs,
 } from '@ubichill/shared';
 import { colorEnabled, formatBytes, formatDuration, type Logger, silentLogger } from '@ubichill/terminal';
@@ -226,8 +227,6 @@ function parseValue(src: string, pos: ParsePos): unknown {
 }
 
 /** 本体から無くなった部品（参照で指しても、Host は何もしない） */
-const RETIRED_CORE_COMPONENTS = new Set(['core:media']);
-
 /**
  * 無くなった本体の部品（`core:media`）を `component` に書いた参照フィールド。指しても Host は動画を描かないので、
  * ビルドで止めて、自分の枠に描く `mediaTargets` へ移ってもらう。
@@ -236,14 +235,8 @@ export function retiredComponentRefs(config: Record<string, unknown> | null): st
     const dataFields =
         typeof config?.dataFields === 'object' && config.dataFields !== null
             ? (config.dataFields as DataFieldsLike)
-            : {};
-    return Object.entries(dataFields)
-        .filter(([, spec]) => {
-            const component =
-                typeof spec === 'object' && spec !== null ? (spec as { component?: unknown }).component : null;
-            return typeof component === 'string' && RETIRED_CORE_COMPONENTS.has(component);
-        })
-        .map(([field]) => field);
+            : undefined;
+    return retiredRefFields(dataFields);
 }
 
 /**
@@ -629,6 +622,13 @@ export async function compileMod(modDir: string, log: Logger = silentLogger): Pr
         const config = extractConfigFromCode(source);
         const categoryProblem = componentCategoryProblem(componentType, config);
         if (categoryProblem) throw new Error(categoryProblem);
+        // データだけの型も見る。esbuild でまとめる前に止める
+        const retired = retiredComponentRefs(config);
+        if (retired.length > 0) {
+            throw new Error(
+                `[${componentType}] ${retired.join(', ')} は core:media を指しています。core:media は無くなりました。動画は mediaTargets で自分の枠に描いてください`,
+            );
+        }
         const dataOnly = dataOnlyEntryFromSource(componentType, source, log);
         if (dataOnly) {
             versionedComponents[componentType] = dataOnly;
@@ -652,13 +652,6 @@ export async function compileMod(modDir: string, log: Logger = silentLogger): Pr
         const outFilename = `index.${hash}.js`;
         const bytes = encoder.encode(code);
         files.set(`${componentName}/${outFilename}`, bytes);
-
-        const retired = retiredComponentRefs(config);
-        if (retired.length > 0) {
-            throw new Error(
-                `[${componentType}] ${retired.join(', ')} は core:media を指しています。core:media は無くなりました。動画は mediaTargets で自分の枠に描いてください`,
-            );
-        }
 
         // capability をコードから自動検出。
         // `export default`（ui:render の自動マウント対象）は globalName バンドル後には
@@ -725,7 +718,7 @@ export async function compileMod(modDir: string, log: Logger = silentLogger): Pr
                 : [],
         ),
     );
-    validatePackagePrefabs(id, prefabs, versionedComponents as PrefabFields);
+    validatePackagePrefabs(id, prefabs, versionedComponents as PrefabFields, { unknownCore: 'reject' });
     // 見た目の画像（mod のサムネイル・Component・プレハブ）は assets/ の画像を指す。hash は assetIntegrity で固定される
     const imageProblems = previewImageProblems(
         previewImageRefs({

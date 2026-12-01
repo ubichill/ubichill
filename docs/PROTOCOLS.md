@@ -85,6 +85,7 @@ Ubichill の約束ごと（プロトコル・データの形式・API）を、**
 - **mod の説明**: manifest の `description`（`package.json` の `ubichill.description`）。足した項目で、古い Host は読み飛ばす。長さはビルドで確かめ（500 文字まで）、manifest の schema では制限しない（長い説明の mod が読み込めなくなるため）。
 - **公開した mod の版は配り続ける**: Host のイメージは、公開済み（gh-pages）の版を `scripts/restore-published-mods.mjs` で戻してからビルドする。リポジトリから外した mod の版も残る。
 - SDK のビルド結果が変わったのに changeset が無ければ落ちる（`scripts/check-npm-drift.mjs`）。
+- **例外（意味を消したのに `MIN_COMPATIBLE_PROTOCOL_VERSION` を上げなかったもの）**: 本体の部品 `core:media`（mod が参照で指して動画を描かせる場所）を無くした（2026-12-01）。上げると今の mod をすべて断ることになり、使っていたのは動画プレイヤー 4.x だけで、5.0.0（自分の枠に描くスクリーン）に移した。前の版の mod を起動すると Host が「mod を新しい版にしてください」と知らせる。SDK の名前（`CORE_COMPONENT_TYPES.media`・`Ubi.runtime` の `media:surface`）は消さずに残す（`media:surface` は常に false）。読む側は、前の版のワールド・公開済みのプレハブの `core:media` を知らない本体の部品として残す。理由は [world-building の決めたこと](design/world-building.md)。
 
 ## C. サーバーの間の API
 

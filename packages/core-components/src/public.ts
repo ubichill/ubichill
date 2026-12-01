@@ -19,3 +19,11 @@ export const CORE_COMPONENT_TYPES = {
 } as const;
 
 export type CoreComponentType = (typeof CORE_COMPONENT_TYPES)[keyof typeof CORE_COMPONENT_TYPES];
+
+/**
+ * 無くした本体の部品と、代わりに使うもの。前の版のワールド・公開済みの mod には残るので、
+ * 読む側は知らない部品と同じく扱って何も描かず、作る側（エディタ・CLI）で知らせて止める。
+ */
+export const RETIRED_CORE_COMPONENTS: ReadonlyMap<string, string> = new Map([
+    ['core:media', '動画のファイルはビデオ（core:video）、YouTube などは動画プレイヤーの mod のスクリーンで流せます'],
+]);

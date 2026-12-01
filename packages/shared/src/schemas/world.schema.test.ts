@@ -171,14 +171,14 @@ describe('core:video world validation', () => {
         expect(collectModIds(input)).toEqual([]);
     });
 
-    it('fit は contain / cover だけ。YouTube のページは断る', () => {
+    it('fit は contain / cover だけ。YouTube のページは読む側では断らない（書く側が知らせる。サイトを足しても前のワールドが読める）', () => {
         expect(() =>
             InitialEntitiesSchema.parse([entity({ type: 'core:video', data: { src: 'https://x.example/a.mp4' } })]),
         ).not.toThrow();
         expect(() => InitialEntitiesSchema.parse([entity({ type: 'core:video', data: { fit: 'stretch' } })])).toThrow();
         expect(() =>
             InitialEntitiesSchema.parse([entity({ type: 'core:video', data: { src: 'https://youtu.be/abc' } })]),
-        ).toThrow();
+        ).not.toThrow();
     });
 
     it('廃止した core:media を置いた前の版のワールドも読める（知らない本体の部品として残し、mod 依存にしない）', () => {

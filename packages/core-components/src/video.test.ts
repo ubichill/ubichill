@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CORE_ASSET_FIELDS, isVideoPageUrl, VideoDataSchema } from './index.js';
+import { CORE_ASSET_FIELDS, isVideoPageUrl, VideoDataSchema, videoSrcProblem } from './index.js';
 
 const parse = (data: unknown) => VideoDataSchema.safeParse(data);
 
@@ -31,21 +31,24 @@ describe('core:video の data', () => {
         }
     });
 
-    it('YouTube のページは流せないので、動画プレイヤーへ案内して断る（ほかのサイトのよく似た名前は通す）', () => {
+    it('YouTube のページは読む側では断らず（サイトを足しても前のワールドが読める）、書く側で動画プレイヤーへ案内する', () => {
         for (const src of [
             'https://www.youtube.com/watch?v=abc',
             'https://youtu.be/abc',
             'https://m.YouTube.com/watch?v=abc',
             'https://www.youtube-nocookie.com/embed/abc',
+            'https://a@b@youtube.com/watch?v=abc',
+            'https://youtube.com./watch?v=abc',
         ]) {
-            const result = parse({ src });
-            expect(result.success, src).toBe(false);
-            expect(result.error?.issues[0]?.message).toContain('動画プレイヤー');
+            expect(parse({ src }).success, src).toBe(true);
+            expect(videoSrcProblem(src), src).toContain('動画プレイヤー');
         }
+        expect(videoSrcProblem('https://cdn.example.com/a.mp4')).toBeNull();
+        expect(videoSrcProblem(42)).toBeNull();
         expect(isVideoPageUrl('https://notyoutube.com/a.mp4')).toBe(false);
         expect(isVideoPageUrl('https://youtube.com.evil.example/a.mp4')).toBe(false);
         expect(isVideoPageUrl('not a url')).toBe(false);
-        // ポート・ユーザー名つきでもホストで見る
+        // ポート・ユーザー名つきでも、URL の標準の解析で取ったホストで見る
         expect(isVideoPageUrl('https://youtube.com:443/watch?v=a')).toBe(true);
         expect(isVideoPageUrl('https://youtube.com@evil.example/a.mp4')).toBe(false);
         expect(isVideoPageUrl('https://evil.example/?u=https://youtu.be/a')).toBe(false);

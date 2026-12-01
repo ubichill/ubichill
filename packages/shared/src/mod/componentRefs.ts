@@ -8,6 +8,8 @@
  * World Editor・`ubichill dev`・Host の配送が同じ判定を使う。zod には依存しない。
  */
 
+import { RETIRED_CORE_COMPONENTS } from '@ubichill/core-components/public';
+
 /** 参照フィールドの宣言のうち、解決と検査に使う部分。 */
 export interface RefFieldSpec {
     type: string;
@@ -45,6 +47,16 @@ export function isRefField(spec: unknown): spec is RefFieldSpec {
 /** 参照フィールドの宣言だけを取り出す。 */
 export function refFieldEntries(dataFields: DataFieldsLike | undefined): Array<[string, RefFieldSpec]> {
     return Object.entries(dataFields ?? {}).filter((entry): entry is [string, RefFieldSpec] => isRefField(entry[1]));
+}
+
+/**
+ * 無くした本体の部品（`core:media`）を `component` に書いた参照フィールド。指しても Host は何も描かない。
+ * ビルドで止め、公開済みの mod には Host が知らせる。
+ */
+export function retiredRefFields(dataFields: DataFieldsLike | undefined): string[] {
+    return refFieldEntries(dataFields)
+        .filter(([, spec]) => spec.component !== undefined && RETIRED_CORE_COMPONENTS.has(spec.component))
+        .map(([field]) => field);
 }
 
 /** フィールドの値を参照先の entityId の列にする。型の合わない値・空文字は無視する。 */

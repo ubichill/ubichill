@@ -9,17 +9,23 @@ import { useEditorPreview } from './editorPreview';
 import { surfacePlacement } from './surfacePlacement';
 import { videoShouldPlay, videoSound } from './videoPlayback';
 
-/** 見る人がページを一度でも操作したか（音のある再生をブラウザが許すか）。操作したら true のまま */
+/** 操作として数えるイベント。押し始め（pointerdown）や Esc はブラウザが操作と数えない */
+const ACTIVATION_EVENTS = ['pointerup', 'keyup', 'click', 'touchend'] as const;
+
+/**
+ * 見る人がページを一度でも操作したか（音のある再生をブラウザが許すか）。操作したら true のまま。
+ * mod の UI は伝播を止めるので、capture で聞く。数えられたかはブラウザに聞く（数えられる前に音を出すと、動画ごと止まる）。
+ */
 function useUserActivated(): boolean {
     const [activated, setActivated] = useState(() => navigator.userActivation?.hasBeenActive ?? false);
     useEffect(() => {
         if (activated) return;
-        const done = () => setActivated(true);
-        window.addEventListener('pointerdown', done, { once: true });
-        window.addEventListener('keydown', done, { once: true });
+        const check = () => {
+            if (navigator.userActivation?.hasBeenActive ?? true) setActivated(true);
+        };
+        for (const type of ACTIVATION_EVENTS) window.addEventListener(type, check, { capture: true });
         return () => {
-            window.removeEventListener('pointerdown', done);
-            window.removeEventListener('keydown', done);
+            for (const type of ACTIVATION_EVENTS) window.removeEventListener(type, check, { capture: true });
         };
     }, [activated]);
     return activated;
@@ -42,15 +48,17 @@ export const CoreVideoSurface: React.FC<{ entity: ComponentInstance }> = ({ enti
 
     // biome-ignore lint/correctness/useExhaustiveDependencies: src が変わると <video> を作り直すので、新しい要素で流し直す
     useEffect(() => {
-        const video = ref.current;
-        if (!video) return;
+        const element = ref.current;
+        if (!element) return;
         const sync = () => {
             if (!videoShouldPlay({ editing, reduced, hidden: document.hidden })) {
-                video.pause();
+                element.pause();
                 return;
             }
-            // 自動再生を断られても（省電力など）止まったコマのまま見せる
-            video.play().catch(() => undefined);
+            // 繰り返さない動画は、終わったらタブを戻しても最初から流し直さない
+            if (element.ended) return;
+            // 自動再生を断られても（省電力など）止まったコマのまま見せる。操作した後にもう一度流す（下の音の effect）
+            element.play().catch(() => undefined);
         };
         sync();
         document.addEventListener('visibilitychange', sync);
@@ -59,11 +67,18 @@ export const CoreVideoSurface: React.FC<{ entity: ComponentInstance }> = ({ enti
 
     // biome-ignore lint/correctness/useExhaustiveDependencies: src が変わると <video> を作り直すので、新しい要素に音を掛け直す
     useEffect(() => {
-        const video = ref.current;
-        if (!video) return;
-        video.muted = sound.muted;
-        video.volume = sound.volume;
-    }, [sound.muted, sound.volume, src]);
+        const element = ref.current;
+        if (!element) return;
+        element.muted = sound.muted;
+        element.volume = sound.volume;
+        const stalled = element.paused && !element.ended;
+        if (!activated || !stalled || !videoShouldPlay({ editing, reduced, hidden: document.hidden })) return;
+        // 操作の前に断られた再生を流し直す。音のある再生を断られたら、音なしで流す
+        element.play().catch(() => {
+            element.muted = true;
+            element.play().catch(() => undefined);
+        });
+    }, [sound.muted, sound.volume, activated, src]);
 
     return (
         <div data-video-surface={entity.entityId ?? entity.id} style={surfacePlacement(entity)} className={box}>
@@ -79,7 +94,7 @@ export const CoreVideoSurface: React.FC<{ entity: ComponentInstance }> = ({ enti
                     preload="auto"
                     disablePictureInPicture
                     disableRemotePlayback
-                    className={video({ fit: data.fit })}
+                    className={videoFit({ fit: data.fit })}
                 />
             ) : (
                 <div className={placeholder}>動画</div>
@@ -90,7 +105,7 @@ export const CoreVideoSurface: React.FC<{ entity: ComponentInstance }> = ({ enti
 
 const box = css({ pointerEvents: 'none' });
 
-const video = cva({
+const videoFit = cva({
     base: { display: 'block', w: 'full', h: 'full' },
     variants: { fit: { contain: { objectFit: 'contain' }, cover: { objectFit: 'cover' } } },
 });

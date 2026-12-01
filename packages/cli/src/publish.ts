@@ -87,7 +87,7 @@ export function unpublishableReason(doc: WorldDocument): string | null {
     // 読む側は知らない部品を黙って使わないので、書き間違いのまま公開させない
     const problems = findCoreComponentProblems(parsed.data.spec.initialEntities);
     if (problems.length > 0)
-        return `この版の ubichill に無い部品・項目があります。書き間違いを直すか、CLI を新しくしてください: ${problems
+        return `部品・項目に問題があります（新しい ubichill で作ったワールドなら、CLI を新しくしてください）: ${problems
             .map((problem) => `${problem.entityId}: ${describeCoreComponentProblem(problem)}`)
             .join(' / ')}`;
     return worldPublishProblem(parsed.data.spec);

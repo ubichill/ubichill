@@ -9,6 +9,7 @@ import {
     refTargets,
     remapRefs,
     resolveRefs,
+    retiredRefFields,
 } from './componentRefs';
 
 const entity = (
@@ -181,6 +182,22 @@ describe('findReferenceProblems', () => {
         expect(findReferenceProblems(world, () => anyFields).map((p) => [p.field, p.kind])).toEqual([
             ['missing', 'not-found'],
         ]);
+    });
+});
+
+describe('retiredRefFields', () => {
+    it('無くした core:media を指す参照フィールドだけを挙げる（動画プレイヤー 4.x の screen）', () => {
+        expect(
+            retiredRefFields({
+                screen: { type: 'entityRef', component: 'core:media' },
+                walls: { type: 'entityRefArray', component: 'core:media' },
+                video: { type: 'entityRef', component: 'core:video' },
+                playlist: { type: 'entityRef', component: 'vp:playlist' },
+                note: { type: 'string', component: 'core:media' },
+            }),
+        ).toEqual(['screen', 'walls']);
+        expect(retiredRefFields(undefined)).toEqual([]);
+        expect(retiredRefFields({ screen: null })).toEqual([]);
     });
 });
 
