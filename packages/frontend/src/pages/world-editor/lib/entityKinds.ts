@@ -6,16 +6,14 @@ import {
     IMAGE_MOTIONS,
     MEDIA_FITS,
     PORTAL_LABEL_MAX_LENGTH,
-    SWITCH_LABEL_MAX_LENGTH,
     SWITCH_MAX_TARGETS,
     TEXT_ALIGNS,
     TEXT_SIZE_RANGE,
     UI_BORDER_WIDTH_MAX,
     UI_RADIUS_MAX,
-    WARP_LABEL_MAX_LENGTH,
 } from '@ubichill/core-components';
 import { createDefaultColliderData } from '@ubichill/runtime';
-import { FEED_TEXT_FIELDS, type OverlayMode } from '@ubichill/shared';
+import { type ComponentCategory, FEED_TEXT_FIELDS, isComponentCategory, type OverlayMode } from '@ubichill/shared';
 import { type PreviewImageSource, previewImageSource } from '../../../lib/mods/previewImage';
 
 /**
@@ -108,6 +106,8 @@ export interface AvailableEntityKind {
     displayName?: string;
     /** 見た目の描画方式。manifest の canvasTargets / ui:render capability から自動判定。 */
     viewKind: 'jsx' | 'canvas' | 'logic';
+    /** 部品の種類（一覧の分け方・ヒエラルキーの印）。mod は manifest の `category`、無ければ描き方から決める */
+    category: ComponentCategory;
     /** 画面固定オーバーレイの既定値（基準の角。`true` は `top-left`）。 */
     overlay?: OverlayMode;
 }
@@ -134,15 +134,15 @@ const FEED_SOURCE_FIELDS = {
 /** 文に差し込める名前の説明（フィードの部品を指したときの文） */
 const FEED_TEXT_HELP = `データを選ぶと、文の ${FEED_TEXT_FIELDS['instances.lively'].map((field) => `{${field.key}}`).join('・')} を、その件の値（${FEED_TEXT_FIELDS['instances.lively'].map((field) => field.label).join('・')}）に置き換えます。`;
 
-/** スクリプト（ワープ・スイッチ・ポータル）の名前の欄の説明。動かし方は UI のボタンか、標準のボタン */
-const SCRIPT_TRIGGER_HELP =
-    '同じ Entity の UI を「ボタンにする」と、その UI を押したときに動きます。UI のボタンが無ければ、この名前の標準のボタンを出します。';
+/** ワープ・スイッチを押すもの。自分では描かず、同じ Entity のボタンにした UI で動く */
+const PRESSED_BY_UI_HELP = '押すのは、同じ Entity の「ボタンにする」をオンにした UI です。';
 
 /** modのインストール有無に関係なく、Hostが必ず提供する組み込みComponent。 */
 export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
     {
         modName: 'core',
         kind: CORE_COMPONENT_TYPES.collider,
+        category: 'data',
         displayName: 'コライダー',
         suggestSize: true,
         defaultData: { ...createDefaultColliderData() },
@@ -151,6 +151,7 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
     {
         modName: 'core',
         kind: CORE_COMPONENT_TYPES.media,
+        category: 'visual',
         displayName: 'メディア',
         suggestSize: true,
         defaultTransform: { w: 640, h: 360 },
@@ -168,6 +169,7 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
     {
         modName: 'core',
         kind: CORE_COMPONENT_TYPES.ui,
+        category: 'visual',
         displayName: 'UI',
         suggestSize: true,
         defaultTransform: { w: 200, h: 80 },
@@ -240,6 +242,7 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
     {
         modName: 'core',
         kind: CORE_COMPONENT_TYPES.image,
+        category: 'visual',
         displayName: 'イメージ',
         suggestSize: true,
         defaultTransform: { w: 320, h: 240 },
@@ -273,6 +276,7 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
     {
         modName: 'core',
         kind: CORE_COMPONENT_TYPES.text,
+        category: 'visual',
         displayName: 'テキスト',
         suggestSize: true,
         defaultTransform: { w: 320, h: 80 },
@@ -303,6 +307,7 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
     {
         modName: 'core',
         kind: CORE_COMPONENT_TYPES.portal,
+        category: 'script',
         displayName: 'ポータル',
         suggestSize: true,
         // 行き先のサムネイルの丸い窓（幅いっぱい）と、その上の名前
@@ -320,7 +325,7 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
                 default: '',
                 placeholder: '行き先のワールドの名前',
                 label: `名前（${PORTAL_LABEL_MAX_LENGTH} 文字まで）`,
-                help: `空なら、行き先のワールドの名前を出します。${SCRIPT_TRIGGER_HELP}`,
+                help: '空なら、行き先のワールドの名前を出します。同じ Entity の UI を「ボタンにする」と、丸い窓の代わりにその UI を押したときに動きます。',
             },
             ...FEED_SOURCE_FIELDS,
         },
@@ -329,6 +334,7 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
     {
         modName: 'core',
         kind: CORE_COMPONENT_TYPES.warp,
+        category: 'script',
         displayName: 'ワープ',
         suggestSize: true,
         defaultTransform: { w: 200, h: 56 },
@@ -337,14 +343,7 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
                 type: 'entityRef',
                 default: '',
                 label: '行き先',
-                help: '押すと、この Entity が画面の中心に来ます。ヒエラルキーから Entity をドラッグして選びます。',
-            },
-            label: {
-                type: 'string',
-                default: '',
-                placeholder: 'ワープ',
-                label: `名前（${WARP_LABEL_MAX_LENGTH} 文字まで）`,
-                help: SCRIPT_TRIGGER_HELP,
+                help: `押すと、この Entity が画面の中心に来ます。ヒエラルキーから Entity をドラッグして選びます。${PRESSED_BY_UI_HELP}`,
             },
         },
         viewKind: 'jsx',
@@ -352,6 +351,7 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
     {
         modName: 'core',
         kind: CORE_COMPONENT_TYPES.switch,
+        category: 'script',
         displayName: 'スイッチ',
         suggestSize: true,
         defaultTransform: { w: 200, h: 56 },
@@ -360,14 +360,7 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
                 type: 'entityRefArray',
                 default: [],
                 label: `見え隠れさせる Entity（${SWITCH_MAX_TARGETS} 個まで）`,
-                help: '押すと、インスタンスの全員の画面で、選んだ Entity（とその子）の見える・見えないが切り替わります。最初に見せるかは、その Entity の「最初から見せる」で決めます。',
-            },
-            label: {
-                type: 'string',
-                default: '',
-                placeholder: 'スイッチ',
-                label: `名前（${SWITCH_LABEL_MAX_LENGTH} 文字まで）`,
-                help: SCRIPT_TRIGGER_HELP,
+                help: `押すと、インスタンスの全員の画面で、選んだ Entity（とその子）の見える・見えないが切り替わります。最初から隠すものは、ヒエラルキーの目で隠します。${PRESSED_BY_UI_HELP}`,
             },
         },
         viewKind: 'jsx',
@@ -375,6 +368,7 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
     {
         modName: 'core',
         kind: CORE_COMPONENT_TYPES.spawn,
+        category: 'data',
         displayName: 'スポーン',
         suggestSize: true,
         defaultTransform: { w: 160, h: 48 },
@@ -384,6 +378,7 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
     {
         modName: 'core',
         kind: CORE_COMPONENT_TYPES.feed,
+        category: 'data',
         displayName: 'フィード',
         suggestSize: true,
         // データの部品は描かない。エディタでだけ名札を出すので小さく置く
@@ -443,6 +438,8 @@ export interface VersionedManifestComponent {
     overlay?: OverlayMode;
     /** Worker を持たないデータ専用 Component。設定欄（dataFields）が無ければ mod が spawn するだけで、エディタでは置かない */
     dataOnly?: boolean;
+    /** 部品の種類。manifest は検証せずに読むので、知らない値も入りうる */
+    category?: unknown;
 }
 
 /**
@@ -472,6 +469,16 @@ function deriveViewKind(meta: VersionedManifestComponent): 'jsx' | 'canvas' | 'l
 }
 
 /**
+ * 部品の種類。manifest に書いた種類を使い、無い・知らない値なら描き方から決める
+ * （データ専用はデータ、描くものは見た目、描かないものはスクリプト）。
+ */
+function deriveCategory(meta: VersionedManifestComponent): ComponentCategory {
+    if (isComponentCategory(meta.category)) return meta.category;
+    if (meta.dataOnly === true) return 'data';
+    return deriveViewKind(meta) === 'logic' ? 'script' : 'visual';
+}
+
+/**
  * 1 つの mod の manifest から、エディタで配置できる entity kind を作る（純粋）。
  * 設定欄の無いデータ専用 Component（例: pen:stroke）は mod が実行中に spawn するものなので並べない。
  */
@@ -495,6 +502,7 @@ export function entityKindsFromManifest(
             thumbnail: previewImageSource({ assetIntegrity }, versionedBase, meta.thumbnail),
             displayName: meta.displayName,
             viewKind: deriveViewKind(meta),
+            category: deriveCategory(meta),
             overlay: meta.overlay,
         }));
 }

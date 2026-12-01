@@ -101,7 +101,7 @@ describe('CORE_ENTITY_KINDS', () => {
         expect(placed.components[0]?.data).toMatchObject({ text: 'ようこそ' });
     });
 
-    it('スクリプト（ワープ・スイッチ・ポータル）は、置いても見た目の項目を持たず、そのまま検証を通る', () => {
+    it('スクリプト（ワープ・スイッチ・ポータル）は、置いても見た目の項目を持たず、一緒に足すボタンも含めてそのまま検証を通る', () => {
         for (const type of [CORE_COMPONENT_TYPES.warp, CORE_COMPONENT_TYPES.switch, CORE_COMPONENT_TYPES.portal]) {
             const kind = CORE_ENTITY_KINDS.find((k) => k.kind === type);
             const placed = withComponentAdded(
@@ -114,9 +114,13 @@ describe('CORE_ENTITY_KINDS', () => {
                 },
                 type,
                 kind,
-            ).components[0];
+            ).components;
             expect(Object.keys(kind?.dataFields ?? {}), type).not.toContain('look');
-            expect(validateCoreComponentData(type, placed?.data).success, type).toBe(true);
+            expect(placed.at(-1)?.type, type).toBe(type);
+            for (const { type: placedType, data } of placed) {
+                if (!isCoreComponentType(placedType)) throw new Error(`本体の部品ではない: ${placedType}`);
+                expect(validateCoreComponentData(placedType, data).success, placedType).toBe(true);
+            }
         }
     });
 });
@@ -176,6 +180,49 @@ describe('entityKindsFromManifest', () => {
         expect(kinds.map((k) => [k.kind, k.viewKind, k.suggestSize])).toEqual([
             ['sky:starry', 'canvas', true],
             ['sky:panel', 'canvas', true],
+        ]);
+    });
+
+    it('種類は manifest に書いたものを使い、無ければデータ専用はデータ・描くものは見た目・描かないものはスクリプト', () => {
+        const kinds = entityKindsFromManifest(
+            'demo',
+            {
+                'demo:look': { capabilities: ['ui:render'] },
+                'demo:canvas': { canvasTargets: ['main'] },
+                'demo:logic': {},
+                'demo:enemy': { dataOnly: true, dataFields: { hp: { type: 'number' } } },
+                // 描くが、作者がスクリプトと書いたもの（書いた種類が描き方より先）
+                'demo:button': { capabilities: ['ui:render'], category: 'script' },
+                'demo:data': { capabilities: ['surface:draw'], category: 'data' },
+            },
+            base,
+        );
+        expect(Object.fromEntries(kinds.map((k) => [k.kind, k.category]))).toEqual({
+            'demo:look': 'visual',
+            'demo:canvas': 'visual',
+            'demo:logic': 'script',
+            'demo:enemy': 'data',
+            'demo:button': 'script',
+            'demo:data': 'data',
+        });
+    });
+
+    it('知らない・崩れた種類は書いていないものとして、描き方から決める（新しい種類の mod も古いエディタで置ける）', () => {
+        const kinds = entityKindsFromManifest(
+            'demo',
+            {
+                'demo:a': { capabilities: ['ui:render'], category: 'sound' },
+                'demo:b': { category: 'Script' },
+                'demo:c': { dataOnly: true, dataFields: { x: { type: 'string' } }, category: null },
+                'demo:d': { category: ['visual'] },
+            },
+            base,
+        );
+        expect(kinds.map((k) => [k.kind, k.category])).toEqual([
+            ['demo:a', 'visual'],
+            ['demo:b', 'script'],
+            ['demo:c', 'data'],
+            ['demo:d', 'script'],
         ]);
     });
 

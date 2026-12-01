@@ -128,6 +128,12 @@ const ComponentManifestMetaSchema = z.object({
     dataOnly: z.boolean().optional(),
     singleton: z.boolean().optional(),
     overlay: z.union([z.boolean(), z.enum(OVERLAY_MODES)]).optional(),
+    /**
+     * 部品の種類（`COMPONENT_CATEGORIES`）。省略すると、エディタが描き方から決める。
+     * 値はここでは制限しない（種類を足しても古い Host が mod ごと断らないように）。知らない値は読む側が無いものとして扱い、
+     * 書き間違いは `ubichill build` が止める。
+     */
+    category: z.unknown().optional(),
 });
 
 /**

@@ -29,6 +29,7 @@ import { recordingLogger, silentLogger } from '@ubichill/terminal';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
     buildMod,
+    componentCategoryProblem,
     dataOnlyEntryFromSource,
     dataOnlyManifestEntry,
     MOD_DESCRIPTION_MAX_LENGTH,
@@ -636,6 +637,24 @@ describe('mediaTargetCollisions', () => {
         expect(mediaTargetCollisions(null)).toEqual([]);
         expect(mediaTargetCollisions({ mediaTargets: 'screen', dataFields: null })).toEqual([]);
         expect(mediaTargetCollisions({ mediaTargets: [1, 'screen'], dataFields: { screen: null } })).toEqual([]);
+    });
+});
+
+describe('componentCategoryProblem', () => {
+    it('種類を書かない・見た目・スクリプト・データなら通す', () => {
+        expect(componentCategoryProblem('m:x', null)).toBeNull();
+        expect(componentCategoryProblem('m:x', {})).toBeNull();
+        for (const category of ['visual', 'script', 'data']) {
+            expect(componentCategoryProblem('m:x', { category })).toBeNull();
+        }
+    });
+
+    it('知らない種類・大文字・空・文字列でない値は、型の名前と書いた値を出して止める', () => {
+        for (const category of ['Visual', 'sound', '', null, ['data']]) {
+            const problem = componentCategoryProblem('m:x', { category });
+            expect(problem).toContain('[m:x]');
+            expect(problem).toContain(JSON.stringify(category));
+        }
     });
 });
 

@@ -38,6 +38,7 @@ Ubichill の約束ごと（プロトコル・データの形式・API）を、**
 - **v1alpha1**: 最初の形式。
 - **v1alpha2**: ワールドに含める素材（`spec.assets` と `asset:<パス>` の参照。中身は `<world>.assets/<パス>`）と、奥の層（`overlay: backdrop`）を足した。どちらも古い読む側が断る値なので版を上げた。
 - 書く側は、v1alpha2 で足したものを使うときだけ v1alpha2 で書く（`worldApiVersionFor`）。使わないワールドは v1alpha1 のままで、古いサーバーでも読める。
+- 例外（版を上げずに意味を変えたもの）: 同じ Entity にボタンにした UI の無い `core:warp`・`core:switch` は、標準のボタンを出さなくなった（2026-12-01）。出てから 8 日で公式のワールドに無く、エディタが知らせて「ボタンを足す」で直せる。理由は [world-building の決めたこと](design/world-building.md)。
 - 読む側は両方を読み続ける。v1alpha2 のものを使う v1alpha1 の定義は不正として断る。知らない版は、新しい ubichill のワールドかもしれないと知らせて断る。
 - 古い読む側が読み飛ばせる項目（知らない項目を捨てて読むもの）を足すときは、版を上げない。
 
@@ -80,6 +81,7 @@ Ubichill の約束ごと（プロトコル・データの形式・API）を、**
   ワールドは ubichill の版を `spec.requires.protocol` に固定し（mod の版と同じく、上げるのは作者）、Host より新しい版のワールドだけ入る前に知らせる（`shared/world/requirements.ts`）。
   互換を切る変更（`MIN_COMPATIBLE_PROTOCOL_VERSION` を上げる）をするときは、それより前の版に固定したワールドを古い版として動かす処理も一緒に入れる。
 - **mod の見た目の画像**: manifest の `thumbnail`（mod）・Component の `thumbnail`・プレハブの `thumbnail` は、どれも `assetIntegrity` に載ったアセットを指す（足した項目。古い Host は読み飛ばす）。読む側は hash を確かめてから出す（`frontend/src/lib/mods/previewImage.ts`）。
+- **部品の種類**: Component の `category`（`visual`・`script`・`data`）。足した項目で、古い Host は読み飛ばす。manifest の schema では値を制限せず、知らない値は書いていないものとして読む（種類を足しても、古い Host が mod ごと断らない）。書き間違いは build で止める。
 - **mod の説明**: manifest の `description`（`package.json` の `ubichill.description`）。足した項目で、古い Host は読み飛ばす。長さはビルドで確かめ（500 文字まで）、manifest の schema では制限しない（長い説明の mod が読み込めなくなるため）。
 - **公開した mod の版は配り続ける**: Host のイメージは、公開済み（gh-pages）の版を `scripts/restore-published-mods.mjs` で戻してからビルドする。リポジトリから外した mod の版も残る。
 - SDK のビルド結果が変わったのに changeset が無ければ落ちる（`scripts/check-npm-drift.mjs`）。

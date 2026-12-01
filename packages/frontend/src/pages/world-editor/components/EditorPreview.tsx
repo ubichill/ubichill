@@ -11,9 +11,7 @@ import {
     absoluteEntityTransform,
     type ComponentInstance,
     componentTransformOf,
-    hiddenGameObjects,
     type InitialEntity,
-    initiallyHiddenEntities,
     type ModLock,
     resolveEntityAssetRefs,
     type WorldDefinition,
@@ -38,6 +36,7 @@ import { ModHostServicesBridge } from '@/world/ModHostServicesBridge';
 import { PortalLookupProvider } from '@/world/portalNavigation';
 import { useScrollVariables, WorldBackdrop, WorldBackground } from '@/world/WorldBackdrop';
 import { splitByLayer } from '@/world/worldLayers';
+import { concealedEntityIds } from '../lib/entityTree';
 
 const FALLBACK_ENTITY: ComponentInstance = {
     id: '',
@@ -66,8 +65,6 @@ interface EditorPreviewProps {
     overlay?: React.ReactNode;
     /** true なら親コンテナの 100% を埋める。false なら 70vh の固定高さ。 */
     fillContainer?: boolean;
-    /** 編集ローカルに非表示にするエンティティの index 集合（modの実体描画も止める） */
-    hiddenIndices?: Set<number>;
     /** > 0 のとき world 領域に grid 線 (px) を描画する。 */
     gridStep?: number;
     /** プレビュー領域の背景（mod UI なし）クリック時のハンドラ */
@@ -93,7 +90,6 @@ export function EditorPreview({
     definition: written,
     overlay,
     fillContainer = false,
-    hiddenIndices,
     gridStep,
     onBackgroundMouseDown,
     roomLook = false,
@@ -161,11 +157,10 @@ export function EditorPreview({
             });
         };
         definition.spec.initialEntities.forEach((e, ei) => {
-            if (hiddenIndices?.has(ei)) return;
             walk(e, { x: 0, y: 0, z: 0 }, [ei], undefined);
         });
         return map;
-    }, [definition.spec.initialEntities, hiddenIndices]);
+    }, [definition.spec.initialEntities]);
     const layers = useMemo(() => splitByLayer(entities), [entities]);
     const stageRef = useRef<HTMLDivElement>(null);
     const scrollRef = useRef<HTMLDivElement>(null);
@@ -218,8 +213,8 @@ export function EditorPreview({
     const [portalLookup] = useState(() => createPortalLookup(fetchWorld));
 
     const hiddenEntities = useMemo(
-        () => hiddenGameObjects(entities.values(), new Set(initiallyHiddenEntities(definition.spec.initialEntities))),
-        [entities, definition.spec.initialEntities],
+        () => new Set(concealedEntityIds(definition.spec.initialEntities)),
+        [definition.spec.initialEntities],
     );
 
     const worldValue: WorldContextType = useMemo(

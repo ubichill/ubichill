@@ -59,6 +59,7 @@ import {
     problemsByEntity,
 } from './lib/referenceProblems';
 import { guardsUnload, withSavedFields } from './lib/savedDefinition';
+import { findButtonlessScripts } from './lib/scriptButton';
 import { missingImagesNotice } from './lib/thumbnailShot';
 import { editorButton } from './recipes/button';
 
@@ -193,6 +194,7 @@ export function WorldEditorPage() {
             ...editorReferenceProblems(definition.spec.initialEntities, kinds),
             ...editorCoreProblems(definition.spec.initialEntities),
             ...editorFeedProblems(definition.spec.initialEntities),
+            ...findButtonlessScripts(definition.spec.initialEntities),
         ],
         [definition.spec.initialEntities, kinds],
     );
@@ -438,9 +440,9 @@ export function WorldEditorPage() {
             >
                 <EditorHierarchy
                     entities={definition.spec.initialEntities}
+                    kinds={kinds}
                     selectedPath={selection.selectedPath}
                     selectedComponentIndex={selection.selectedComponentIndex}
-                    hiddenPaths={selection.hiddenPaths}
                     onSelectEntity={(p) => {
                         selection.selectEntity(p);
                         mobile.closeLeft();
@@ -449,7 +451,7 @@ export function WorldEditorPage() {
                     onCreateEmptyEntity={ops.handleCreateEmptyEntity}
                     onDeleteEntity={ops.handleDeleteEntity}
                     onDeleteComponent={ops.handleDeleteComponent}
-                    onToggleHidden={selection.toggleHidden}
+                    onToggleVisible={ops.handleToggleVisible}
                     onDropComponent={ops.handleAddComponentToEntity}
                     onDropPrefab={(ref, parent) => placePrefab(ref, { parent, point: null })}
                     onMoveEntity={ops.handleMoveEntity}
@@ -472,8 +474,6 @@ export function WorldEditorPage() {
                     definition={definition}
                     flatNodes={flatNodes}
                     selectedPath={selection.selectedPath}
-                    hiddenPathKeys={selection.hiddenPaths}
-                    hiddenRootIndices={selection.hiddenRootIndices}
                     snapStep={mobile.snapEnabled ? SNAP_STEP : 0}
                     rootRef={stageRoot}
                     onSelect={selection.selectEntity}

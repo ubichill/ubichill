@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import { css } from '@/styled-system/css';
 import { idleButtonScripts } from '@/world/entityButton';
 import type { AvailableEntityKind } from '../../hooks/useAvailableEntityKinds';
+import { categoryLookup, withScriptButton } from '../../lib/scriptButton';
 import { ComponentCard } from './ComponentCard';
 import { ComponentPicker } from './ComponentPicker';
 import { EditorNotices } from './EditorNotices';
@@ -29,7 +30,7 @@ interface EntityInspectorProps {
     onRenameEntity: (entityId: string, newId: string) => void;
     /** 表示名を変える（空なら外す） */
     onSetName: (entityId: string, name: string) => void;
-    /** この Entity の Component の参照の問題（未設定の必須参照・動画面の競合など）。 */
+    /** この Entity の問題（未設定の必須参照・押すボタンの無いスクリプトなど）。 */
     referenceProblems: readonly string[];
 }
 
@@ -71,6 +72,9 @@ export function EntityInspector({
     const maxW = worldSize?.width;
     const maxH = worldSize?.height;
     const idleScripts = useMemo(() => idleComponentIndexes(entity), [entity]);
+    const categoryOf = useMemo(() => categoryLookup(availableKinds), [availableKinds]);
+    // 前の版で作った、ボタンの無いワープ・スイッチをその場で押せるようにする
+    const canAddButton = useMemo(() => withScriptButton(entity, categoryOf) !== entity, [entity, categoryOf]);
 
     return (
         <div
@@ -84,7 +88,17 @@ export function EntityInspector({
             })}
         >
             <EntityHeader entity={entity} onDelete={onDeleteEntity} onRename={onRenameEntity} onSetName={onSetName} />
-            <EditorNotices messages={referenceProblems} />
+            <EditorNotices
+                messages={referenceProblems}
+                action={
+                    canAddButton
+                        ? {
+                              label: 'ボタンを足す',
+                              onClick: () => onChange((prev) => withScriptButton(prev, categoryOf)),
+                          }
+                        : undefined
+                }
+            />
 
             <Section label={isChild ? 'Transform (親基準)' : 'Transform'}>
                 <div className={css({ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '2' })}>
@@ -110,32 +124,6 @@ export function EntityInspector({
                     />
                 </div>
             </Section>
-
-            <div className={css({ display: 'flex', flexDirection: 'column', gap: '1' })}>
-                <label
-                    className={css({
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: '8px',
-                        fontSize: '12px',
-                        fontWeight: '600',
-                        color: 'text',
-                    })}
-                >
-                    <input
-                        type="checkbox"
-                        checked={entity.visible !== false}
-                        // 見えるときは書かない（YAML に既定値を増やさない）
-                        onChange={(e) =>
-                            onChange((prev) => ({ ...prev, visible: e.target.checked ? undefined : false }))
-                        }
-                    />
-                    最初から見せる
-                </label>
-                <span className={css({ fontSize: '11px', color: 'textSubtle' })}>
-                    外すと、インスタンスに入った時点では見えません（子も）。スイッチで出せます。
-                </span>
-            </div>
 
             <Section label="Tags">
                 <TagsEditor

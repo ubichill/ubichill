@@ -2,13 +2,17 @@ import type { InitialEntity } from '@ubichill/shared';
 import { describe, expect, it } from 'vitest';
 import {
     cloneEntitySubtree,
+    concealedEntityIds,
+    concealedPathKeys,
     findEntityPath,
+    flattenForStage,
     getEntityAt,
     type RefFieldsOf,
     remapEntityRefs,
     renameEntity,
     renameEntityById,
     setEntityName,
+    toggledVisibility,
     toRenamedEntityId,
 } from './entityTree';
 
@@ -261,5 +265,33 @@ describe('findEntityPath', () => {
     it('同じ id が複数あれば先に見つかった方（前の兄弟の子孫を優先）', () => {
         const dup = [entity('p', [], [entity('x', [])]), entity('x', [])];
         expect(findEntityPath(dup, 'x')).toEqual([0, 0]);
+    });
+});
+
+describe('隠す・見せる（Entity の visible）', () => {
+    it('隠すと visible: false、見せると項目ごと消す（YAML に既定値を書かない）。ほかの項目は変えない', () => {
+        const shown = { ...entity('a', []), name: '扉' };
+        const hidden = toggledVisibility(shown);
+        expect(hidden).toMatchObject({ visible: false, name: '扉' });
+        expect(toggledVisibility(hidden)).toEqual(shown);
+        expect(toggledVisibility(hidden)).not.toHaveProperty('visible');
+    });
+
+    it('visible: true と書かれた Entity は見えているので、隠す', () => {
+        expect(toggledVisibility({ ...entity('a', []), visible: true }).visible).toBe(false);
+    });
+
+    it('隠れているのは自分か祖先が visible: false の Entity。兄弟は巻き込まない', () => {
+        const world = [
+            { ...entity('room', [], [entity('lamp', [], [entity('bulb', [])]), entity('desk', [])]), visible: false },
+            entity('hall', [], [{ ...entity('secret', []), visible: false }, entity('door', [])]),
+        ];
+        expect([...concealedPathKeys(flattenForStage(world))].sort()).toEqual(['0', '0-0', '0-0-0', '0-1', '1-0']);
+        expect(concealedEntityIds(world).sort()).toEqual(['bulb', 'desk', 'lamp', 'room', 'secret']);
+    });
+
+    it('部品の無い Entity（プレハブの根・フォルダ）を挟んでも、孫まで隠す（プレビュー・サムネイルが部屋と同じになる）', () => {
+        const world = [{ ...entity('grand', [], [entity('folder', [], [entity('leaf', [])])]), visible: false }];
+        expect(concealedEntityIds(world)).toEqual(['grand', 'folder', 'leaf']);
     });
 });

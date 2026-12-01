@@ -188,6 +188,22 @@ DB に元データのスナップショットを重複保存しない。配置�
   公開後に配布先の画像だけを差し替えても出ない。画像を変えたら版を上げる。
 - 例は `mods/pen`（サムネイル・pen・tray・canvas・ペンセット・ペン置き場）。
 
+## 部品の種類
+
+エディタの部品の一覧（コンポーネントの追加・アセット欄）は、見た目・スクリプト・データの見出しで分かれる。ヒエラルキーでは、見た目の部品が無い Entity にスクリプト・データの印を出す。Worker の `config.category` で書ける。任意。
+
+```ts
+export const config: ComponentConfig = {
+    category: 'script', // 'visual'（見た目）・'script'（スクリプト）・'data'（データ）
+    thumbnail: 'previews/door.svg',
+};
+```
+
+- 書かなければ描き方から決める: `dataOnly` ならデータ、描くもの（`Ubi.ui.render`・`canvasTargets`・`Ubi.surface`）なら見た目、描かないものはスクリプト。描くが押して使う部品（扉・スイッチ）は `'script'` と書く。
+- 種類は見せ方だけで、動きや権限は変えない。
+- 3 つ以外の値は build で止める。
+- `thumbnail` が無い Component には、エディタが種類ごとの絵を出す。
+
 ## 配布と信頼
 
 Worker・アセット・プレハブ・版履歴は作者の配布先に置く。作者のホームのDBは作者＋mod IDごとの登録ポインタだけを持ち、

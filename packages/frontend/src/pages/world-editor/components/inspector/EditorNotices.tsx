@@ -1,8 +1,28 @@
 import { css } from '@/styled-system/css';
 import { WarningIcon } from '../hierarchy/hierarchyIcons';
 
+/** その場で直す操作（押すとすぐ定義に反映する） */
+export interface NoticeAction {
+    label: string;
+    onClick: () => void;
+}
+
+const actionButton = css({
+    alignSelf: 'flex-start',
+    padding: '4px 10px',
+    borderRadius: '6px',
+    border: '1px solid',
+    borderColor: 'border',
+    bg: 'surface',
+    color: 'text',
+    fontSize: '11px',
+    fontWeight: '600',
+    cursor: 'pointer',
+    _hover: { bg: 'surfaceHover' },
+});
+
 /** 作者に知らせること（参照の問題・未対応の書き方など）。無ければ何も描かない。 */
-export function EditorNotices({ messages }: { messages: readonly string[] }) {
+export function EditorNotices({ messages, action }: { messages: readonly string[]; action?: NoticeAction }) {
     if (messages.length === 0) return null;
     return (
         <div
@@ -30,6 +50,11 @@ export function EditorNotices({ messages }: { messages: readonly string[] }) {
                     <span>{message}</span>
                 </div>
             ))}
+            {action && (
+                <button type="button" onClick={action.onClick} className={actionButton}>
+                    {action.label}
+                </button>
+            )}
         </div>
     );
 }

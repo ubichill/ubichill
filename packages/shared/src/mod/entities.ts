@@ -103,6 +103,18 @@ export const OVERLAY_BACKDROP = 'backdrop';
 /** `overlay` に指定できる文字列（角 4 種 + 画面全体 + 奥の層）。 */
 export const OVERLAY_MODES = [...OVERLAY_ANCHORS, OVERLAY_FILL, OVERLAY_BACKDROP] as const;
 
+/**
+ * Component の種類（manifest の `category`）。エディタの一覧の分け方と、ヒエラルキーでその Entity が何かを見せるのに使い、
+ * 動きは変えない。`visual` は描くもの（見た目）、`script` は押す・動かすもの（スクリプト）、`data` は描かずに
+ * ほかの部品や mod が読むもの（データ）。
+ */
+export const COMPONENT_CATEGORIES = ['visual', 'script', 'data'] as const;
+
+export type ComponentCategory = (typeof COMPONENT_CATEGORIES)[number];
+
+export const isComponentCategory = (value: unknown): value is ComponentCategory =>
+    typeof value === 'string' && (COMPONENT_CATEGORIES as readonly string[]).includes(value);
+
 /** `overlay` に指定できる値。`true` は `'top-left'` と同義。 */
 export type OverlayMode = boolean | (typeof OVERLAY_MODES)[number];
 

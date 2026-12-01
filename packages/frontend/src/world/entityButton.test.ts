@@ -27,13 +27,13 @@ describe('hasUiButton', () => {
             part('sign', 1, 'core:warp', { target: 'back' }),
         ];
         expect(hasUiButton(parts, 'door')).toBe(true);
-        // ボタンにしていない UI（看板）は、ワープの標準のボタンを消さない
+        // ボタンにしていない UI（看板）は押せない（ワープは動かない）
         expect(hasUiButton(parts, 'sign')).toBe(false);
         // ほかの Entity のボタンは数えない
         expect(hasUiButton(parts, 'back')).toBe(false);
     });
 
-    it('UI の設定が読めない・ボタンが真偽値でないときはボタンとみなさない（スクリプトが押せなくならない）', () => {
+    it('UI の設定が読めない・ボタンが真偽値でないときはボタンとみなさない（ポータルの丸い窓を消さない）', () => {
         expect(hasUiButton([part('door', 0, 'core:ui', { button: 'yes' })], 'door')).toBe(false);
         expect(hasUiButton([part('door', 0, 'core:ui', { radius: -5, button: true })], 'door')).toBe(false);
         // mod の部品が button を持っていても関係ない
@@ -309,10 +309,20 @@ describe('uiButtonLabel', () => {
         expect(
             uiButtonLabel('', [
                 { kind: 'warp', id: 'a', label: '奥へ', target: 'back' },
-                { kind: 'switch', id: 'b', label: '', ready: true },
                 { kind: 'switch', id: 'c', label: '明かり', ready: true },
             ]),
         ).toBe('奥へ・明かり');
         expect(uiButtonLabel('  ', [])).toBe('ボタン');
+    });
+
+    it('スクリプトに名前が無ければ部品の名前で読む（絵に重ねた塗りなしのボタン）。同じ名前は 1 度だけ', () => {
+        expect(uiButtonLabel('', [{ kind: 'warp', id: 'a', label: '', target: 'back' }])).toBe('ワープ');
+        expect(
+            uiButtonLabel('', [
+                { kind: 'switch', id: 'b', label: '', ready: true },
+                { kind: 'switch', id: 'c', label: '', ready: true },
+                { kind: 'portal', id: 'd', label: '', target: null, source: '', item: 1 },
+            ]),
+        ).toBe('スイッチ・ポータル');
     });
 });
