@@ -2,7 +2,7 @@ import type { ComponentCategory, InitialEntity } from '@ubichill/shared';
 import { describe, expect, it } from 'vitest';
 import { withComponentAdded } from './addComponent';
 import { CORE_ENTITY_KINDS } from './entityKinds';
-import { findButtonlessScripts, withButtonFor } from './scriptButton';
+import { findButtonlessScripts, withButtonFor, withScriptButton } from './scriptButton';
 
 const categories = new Map<string, ComponentCategory>([
     ...CORE_ENTITY_KINDS.map((k) => [k.kind, k.category] as const),
@@ -31,12 +31,31 @@ describe('ワープ・スイッチを足すと、押すボタンも用意する'
         expect(next.transform).toMatchObject({ w: 200, h: 56 });
     });
 
-    it('絵のある Entity には塗りなしのボタンを重ねる（扉の絵を押すとワープ）。mod の見た目の部品も絵に数える', () => {
-        for (const visual of ['core:image', 'pen:pen']) {
+    it('イメージ・テキストの Entity には塗りなしのボタンを重ねる（扉の絵を押すとワープ）', () => {
+        for (const visual of ['core:image', 'core:text']) {
             const next = add(entity([{ id: 'art', type: visual, data: {} }]), 'core:switch');
             expect(next.components.map((c) => c.type)).toEqual([visual, 'core:ui', 'core:switch']);
             expect(next.components[1]?.data).toEqual({ button: true });
         }
+    });
+
+    it('動画・mod の見た目・種類の分からない mod があれば足さない（重ねると操作か見た目を奪う）。問題として知らせる', () => {
+        for (const visual of ['core:media', 'pen:pen', 'unknown:thing']) {
+            const next = add(
+                entity([
+                    { id: 'art', type: 'core:image', data: {} },
+                    { id: 'x', type: visual, data: {} },
+                ]),
+                'core:warp',
+            );
+            expect(next.components.map((c) => c.type)).toEqual(['core:image', visual, 'core:warp']);
+            expect(findButtonlessScripts([next])).toHaveLength(1);
+        }
+    });
+
+    it('ポータルのある Entity には足さない（足すとポータルの丸い窓が名札に替わる）', () => {
+        const next = add(entity([{ id: 'portal', type: 'core:portal', data: { world: 'x' } }]), 'core:warp');
+        expect(next.components.map((c) => c.type)).toEqual(['core:portal', 'core:warp']);
     });
 
     it('スクリプト・データしか無い Entity は何も描かないので、名前の入ったボタン', () => {
@@ -64,7 +83,7 @@ describe('ワープ・スイッチを足すと、押すボタンも用意する'
     });
 
     it('ボタンの id は、Entity の中のほかの部品と重ならない', () => {
-        const next = add(entity([{ id: 'ui', type: 'core:image', data: {} }]), 'core:warp');
+        const next = add(entity([{ id: 'ui', type: 'core:spawn', data: {} }]), 'core:warp');
         expect(next.components.map((c) => c.id)).toEqual(['ui', 'ui-2', 'warp']);
     });
 
@@ -72,6 +91,32 @@ describe('ワープ・スイッチを足すと、押すボタンも用意する'
         for (const type of ['core:portal', 'core:image', 'core:feed']) {
             expect(withButtonFor(entity(), type, categoryOf)).toEqual(entity());
         }
+    });
+});
+
+describe('withScriptButton（前の版のボタンの無いワープ・スイッチを直す）', () => {
+    it('前の版で出ていたボタンと同じく、スクリプトの label を文字にする。無ければ名前', () => {
+        const labeled = withScriptButton(
+            entity([{ type: 'core:warp', data: { target: 'a', label: ' 最初に戻る ' } }]),
+            categoryOf,
+        );
+        expect(labeled.components[1]).toMatchObject({ type: 'core:ui', data: { text: '最初に戻る', button: true } });
+        const plain = withScriptButton(entity([{ type: 'core:switch', data: { targets: [] } }]), categoryOf);
+        expect(plain.components[1]?.data).toMatchObject({ text: 'スイッチ', button: true });
+        expect(findButtonlessScripts([labeled, plain])).toEqual([]);
+    });
+
+    it('ボタンがある・スクリプトが無い・足せない（mod の見た目がある）ときは同じものを返す', () => {
+        const hasButton = entity([
+            { type: 'core:ui', data: { button: true } },
+            { type: 'core:warp', data: { target: 'a' } },
+        ]);
+        const noScript = entity([{ type: 'core:image', data: {} }]);
+        const modVisual = entity([
+            { type: 'pen:pen', data: {} },
+            { type: 'core:warp', data: { target: 'a' } },
+        ]);
+        for (const e of [hasButton, noScript, modVisual]) expect(withScriptButton(e, categoryOf)).toBe(e);
     });
 });
 

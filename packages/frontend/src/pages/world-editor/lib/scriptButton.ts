@@ -13,7 +13,18 @@ const BUTTON_SCRIPTS: ReadonlyMap<string, string> = new Map([
     [CORE_COMPONENT_TYPES.switch, 'スイッチ'],
 ]);
 
+/** 上に塗りなしのボタンを重ねても、押す以外の操作を奪わない絵 */
+const STILL_VISUALS: ReadonlySet<string> = new Set([CORE_COMPONENT_TYPES.image, CORE_COMPONENT_TYPES.text]);
+
 export const needsButton = (type: string): boolean => BUTTON_SCRIPTS.has(type);
+
+/** 部品の型から種類を引く（エディタが知っている部品の一覧から） */
+export function categoryLookup(
+    kinds: ReadonlyArray<{ kind: string; category: ComponentCategory }>,
+): (type: string) => ComponentCategory | undefined {
+    const byType = new Map(kinds.map((k) => [k.kind, k.category]));
+    return (type) => byType.get(type);
+}
 
 /** Entity にボタンにした UI があるか（部屋と同じ判定） */
 export function entityHasButton(entity: InitialEntity): boolean {
@@ -37,16 +48,37 @@ const labeledButton = (text: string): Record<string, unknown> => ({
     button: true,
 });
 
+/** 自分で足す UI のデータ。null なら足さない（作者に任せ、ボタンが無いことは問題として知らせる） */
+function newButtonData(
+    entity: InitialEntity,
+    text: string,
+    categoryOf: (type: string) => ComponentCategory | undefined,
+): Record<string, unknown> | null {
+    // ポータルは UI のボタンがあると丸い窓を名札に替えるので、足すと見た目が変わる
+    if (entity.components.some((c) => c.type === CORE_COMPONENT_TYPES.portal)) return null;
+    const still = entity.components.some((c) => STILL_VISUALS.has(c.type));
+    // 動画・mod の見た目（種類の分からない mod も）は、上に何を重ねても操作か見た目を奪う
+    const busy = entity.components.some((c) => {
+        if (STILL_VISUALS.has(c.type)) return false;
+        const category = categoryOf(c.type);
+        return category !== 'script' && category !== 'data';
+    });
+    if (busy) return null;
+    return still ? { button: true } : labeledButton(text);
+}
+
 /**
  * scriptType を足す前に、押すボタンを用意する。すでにあれば何もしない。
  * - 看板などの UI があれば、最初の UI を押せるようにする
- * - 絵（見た目の部品）があれば、塗りなしのボタンを重ねて絵を押せるようにする
- * - 何も描かない Entity には、名前の入った白い四角のボタンを足す
+ * - イメージ・テキストだけなら、塗りなしのボタンを重ねて絵を押せるようにする
+ * - 何も描かない Entity には、text（無ければスクリプトの名前）の入った白い四角のボタンを足す
+ * - ポータル・動画・mod の見た目があれば足さない
  */
 export function withButtonFor(
     entity: InitialEntity,
     scriptType: string,
     categoryOf: (type: string) => ComponentCategory | undefined,
+    text = '',
 ): InitialEntity {
     const name = BUTTON_SCRIPTS.get(scriptType);
     if (!name || entityHasButton(entity)) return entity;
@@ -59,14 +91,25 @@ export function withButtonFor(
             ),
         };
     }
-    const drawn = entity.components.some((c) => categoryOf(c.type) === 'visual');
+    const data = newButtonData(entity, text.trim() || name, categoryOf);
+    if (!data) return entity;
     const takenIds = entity.components.map((c) => c.id).filter((id): id is string => !!id);
-    const button: EntityComponentDef = {
-        id: buildUniqueEntityId('ui', takenIds),
-        type: CORE_COMPONENT_TYPES.ui,
-        data: drawn ? { button: true } : labeledButton(name),
-    };
+    const button: EntityComponentDef = { id: buildUniqueEntityId('ui', takenIds), type: CORE_COMPONENT_TYPES.ui, data };
     return { ...entity, components: [...entity.components, button] };
+}
+
+/**
+ * ボタンの無いワープ・スイッチ（前の版で作ったワールド）に、押すボタンを足す。
+ * 前の版で出ていた標準のボタンと同じ文字（スクリプトの label、無ければ名前）にする。足せなければそのまま返す。
+ */
+export function withScriptButton(
+    entity: InitialEntity,
+    categoryOf: (type: string) => ComponentCategory | undefined,
+): InitialEntity {
+    const script = entity.components.find((c) => BUTTON_SCRIPTS.has(c.type));
+    if (!script) return entity;
+    const label = script.data?.label;
+    return withButtonFor(entity, script.type, categoryOf, typeof label === 'string' ? label : '');
 }
 
 /** ボタンが無くて押せないワープ・スイッチを持つ Entity（子の奥まで）。前の版のワールドや、UI を消したとき */

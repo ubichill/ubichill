@@ -309,10 +309,20 @@ describe('uiButtonLabel', () => {
         expect(
             uiButtonLabel('', [
                 { kind: 'warp', id: 'a', label: '奥へ', target: 'back' },
-                { kind: 'switch', id: 'b', label: '', ready: true },
                 { kind: 'switch', id: 'c', label: '明かり', ready: true },
             ]),
         ).toBe('奥へ・明かり');
         expect(uiButtonLabel('  ', [])).toBe('ボタン');
+    });
+
+    it('スクリプトに名前が無ければ部品の名前で読む（絵に重ねた塗りなしのボタン）。同じ名前は 1 度だけ', () => {
+        expect(uiButtonLabel('', [{ kind: 'warp', id: 'a', label: '', target: 'back' }])).toBe('ワープ');
+        expect(
+            uiButtonLabel('', [
+                { kind: 'switch', id: 'b', label: '', ready: true },
+                { kind: 'switch', id: 'c', label: '', ready: true },
+                { kind: 'portal', id: 'd', label: '', target: null, source: '', item: 1 },
+            ]),
+        ).toBe('スイッチ・ポータル');
     });
 });

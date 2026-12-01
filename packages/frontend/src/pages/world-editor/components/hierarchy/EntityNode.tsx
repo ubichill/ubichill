@@ -14,10 +14,16 @@ import { entityLabel } from '../../lib/stageSelection';
 import { EntityLookThumb } from './EntityLookThumb';
 import { Chevron, CloseIcon, EyeIcon, EyeOffIcon, PlusIcon, WarningIcon } from './hierarchyIcons';
 
-/** 行の左端（表示・非表示の欄）の幅と、1 段の字下げ。子の線と「環境」の行の位置もここから決める */
-export const HIERARCHY_EYE_PX = 22;
-export const HIERARCHY_CHEVRON_PX = 14;
+/** 行の左端（表示・非表示の欄）の幅と、1 段の字下げ。子の線の位置もここから決める */
+const HIERARCHY_EYE_PX = 22;
+const HIERARCHY_CHEVRON_PX = 14;
 const INDENT_PX = 14;
+
+/** 表示・非表示の欄と開閉の欄（幅は HIERARCHY_EYE_PX・HIERARCHY_CHEVRON_PX と同じ）。「環境」の行もこれで位置をそろえる */
+export const eyeSlot = css({ width: '22px', flexShrink: 0 });
+export const chevronSlot = css({ width: '14px', flexShrink: 0 });
+const actionSlot = css({ width: '20px' });
+const struck = css({ textDecoration: 'line-through' });
 const ROW_PAD_PX = 4;
 const ROW_GAP_PX = 2;
 
@@ -190,8 +196,7 @@ export function EntityNode({
                     }}
                     aria-label={selfHidden ? '見せる' : '隠す'}
                     title={selfHidden ? '見せる' : '隠す'}
-                    className={cx(rowButton, reveal({ pinned: selfHidden }))}
-                    style={{ width: HIERARCHY_EYE_PX }}
+                    className={cx(rowButton, eyeSlot, reveal({ pinned: selfHidden }))}
                 >
                     {selfHidden ? <EyeOffIcon /> : <EyeIcon />}
                 </button>
@@ -205,8 +210,7 @@ export function EntityNode({
                         ev.stopPropagation();
                         if (hasChildren) setOpen((p) => !p);
                     }}
-                    className={chevron}
-                    style={{ width: HIERARCHY_CHEVRON_PX }}
+                    className={cx(chevron, chevronSlot)}
                 >
                     {hasChildren && <Chevron open={open} />}
                 </button>
@@ -217,17 +221,19 @@ export function EntityNode({
                 />
                 <span
                     title={entity.name ? `${entity.name}（${entity.id}）` : entity.id}
-                    className={css({
-                        flex: 1,
-                        minW: 0,
-                        ml: '6px',
-                        fontSize: '12px',
-                        fontWeight: '500',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                    })}
-                    style={selfHidden ? { textDecoration: 'line-through' } : undefined}
+                    className={cx(
+                        css({
+                            flex: 1,
+                            minW: 0,
+                            ml: '6px',
+                            fontSize: '12px',
+                            fontWeight: '500',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                        }),
+                        selfHidden && struck,
+                    )}
                 >
                     {entityLabel(entity)}
                 </span>
@@ -253,7 +259,7 @@ export function EntityNode({
                     }}
                     aria-label="子 Entity を追加"
                     title="子 Entity を追加"
-                    className={cx(rowButton, reveal({ pinned: selectedEntityOnly }))}
+                    className={cx(rowButton, actionSlot, reveal({ pinned: selectedEntityOnly }))}
                 >
                     <PlusIcon />
                 </button>
@@ -265,7 +271,7 @@ export function EntityNode({
                     }}
                     aria-label="削除"
                     title="エンティティを削除"
-                    className={cx(rowButton, reveal({ pinned: selectedEntityOnly }))}
+                    className={cx(rowButton, actionSlot, reveal({ pinned: selectedEntityOnly }))}
                 >
                     <CloseIcon />
                 </button>
@@ -347,9 +353,9 @@ const row = cva({
 // ドロップ可なら outline だけで示す。bg/opacity は変えない (滞留時の暗さ回避)。
 const dropTarget = css({ outline: '2px solid', outlineColor: 'primary', outlineOffset: '-2px' });
 
+/** 行の中の小さいボタン。幅は actionSlot・eyeSlot で決める（同じ項目のクラスを 2 つ重ねない） */
 const rowButton = css({
     flexShrink: 0,
-    width: '20px',
     height: '20px',
     display: 'inline-flex',
     alignItems: 'center',

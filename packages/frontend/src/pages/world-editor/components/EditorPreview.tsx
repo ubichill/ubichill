@@ -11,9 +11,7 @@ import {
     absoluteEntityTransform,
     type ComponentInstance,
     componentTransformOf,
-    hiddenGameObjects,
     type InitialEntity,
-    initiallyHiddenEntities,
     type ModLock,
     resolveEntityAssetRefs,
     type WorldDefinition,
@@ -38,6 +36,7 @@ import { ModHostServicesBridge } from '@/world/ModHostServicesBridge';
 import { PortalLookupProvider } from '@/world/portalNavigation';
 import { useScrollVariables, WorldBackdrop, WorldBackground } from '@/world/WorldBackdrop';
 import { splitByLayer } from '@/world/worldLayers';
+import { concealedEntityIds } from '../lib/entityTree';
 
 const FALLBACK_ENTITY: ComponentInstance = {
     id: '',
@@ -214,8 +213,8 @@ export function EditorPreview({
     const [portalLookup] = useState(() => createPortalLookup(fetchWorld));
 
     const hiddenEntities = useMemo(
-        () => hiddenGameObjects(entities.values(), new Set(initiallyHiddenEntities(definition.spec.initialEntities))),
-        [entities, definition.spec.initialEntities],
+        () => new Set(concealedEntityIds(definition.spec.initialEntities)),
+        [definition.spec.initialEntities],
     );
 
     const worldValue: WorldContextType = useMemo(
