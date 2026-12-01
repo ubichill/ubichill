@@ -1,5 +1,62 @@
 # @ubichill/shared
 
+## 1.19.0
+
+### Minor Changes
+
+- dec83b2: Component の種類 `category`（`'visual'` 見た目・`'script'` スクリプト・`'data'` データ）を足した。
+
+  - Worker の `config.category` で書くと manifest に入り、World Editor の部品の一覧（コンポーネントの追加・アセット欄）が種類の見出しで分かれる。ヒエラルキーでは、見た目の部品が無い Entity にスクリプト・データの印を出す。書かなければ描き方から決まる（`dataOnly` はデータ、描くものは見た目、描かないものはスクリプト）。
+  - 種類は見せ方だけで、動きや権限は変えない。manifest の schema は値を制限せず（種類を足しても古い Host が mod ごと断らない）、`ubichill build` が 3 つ以外の値を止める。
+  - shared に `COMPONENT_CATEGORIES`・`ComponentCategory`・`isComponentCategory` を足した。
+
+- c5b4a31: 動画のファイルを流す本体の部品 `core:video` を足し、`core:media`（mod が参照で指して動画を描く場所）を無くした。
+
+  - `core:video`: `src`（上げた動画・外のサイトの動画のファイル・`asset:<パス>`）・`fit`・`loop`・`sound`。見る人ごとに流れる。音は、見る人がページを操作したとブラウザが数えてから出す。YouTube などのページの URL は、エディタと公開で動画プレイヤー（mod）へ案内する（ワールドを読むときは断らない）。
+  - `core:media` を無くした。前の版のワールドの `core:media` は知らない本体の部品として残し、何も描かない（エディタは「無くなった部品」と代わりを知らせる）。mod の動画は `mediaTargets` で自分の枠に描く。`core:media` を指す前の版の mod（動画プレイヤー 4.x）は動画が映らず、Host が mod の更新を促す。
+  - 公開済みの manifest のプレハブにある知らない `core:*`（`core:media` など）は、読む側では断らない（動画プレイヤー 4.1.0 を読み続けられる）。作る側（`ubichill build`）だけが断る。
+  - SDK: `CORE_COMPONENT_TYPES` に `video` を足した。`media` は名前だけ残し（Host は描かない）、`Ubi.runtime.supports('media:surface')` は常に false。
+  - CLI: `component: 'core:media'` を指す参照フィールドがあればビルドを止める（データだけの型も）。
+  - mod の動画（`Ubi.media`）: 読み込みの許可を待つ間も、見せる・隠すをすぐ効かせる（続けて destroy すると、空の黒い面が見せたまま残っていた）。destroy した面は隠し、同じ面にもう一度読み込めるようにした（destroy の後の load が待ったままになっていた）。
+
+- d9c698f: フィード（本体が配る、ワールドから読める情報）を足す。最初のフィードは「にぎわっているインスタンス」（`instances.lively`: このサーバーの、だれでもそのまま入れるインスタンスのうち 2 人以上いるものを人数の多い順に）で、`GET /api/v1/feeds/instances.lively` でログインせずに読める。データの部品 `core:feed` を足し、UI・テキスト・イメージ・ポータルが `source`・`item` で指して、その何件目かを見せる・行き先にする（テキストは `{worldName}` などを差し込む。指した件が無ければ描かない。ポータルは `world` へ）。フィードは公開と個人に分け、mod が読めるのは公開のものだけ（docs/design/feeds.md）。preview のスモークでフィードの API を確かめる。
+- d9c698f: mod がフィードを読む `Ubi.feed` と、見る人にほかのインスタンスへ移るかを尋ねる `Ubi.portal` を追加し、Host ⇔ Worker のプロトコルを v9 にした（古い Host には `Ubi.feed`・`Ubi.portal` 自体が無いので、`Ubi.runtime?.supports('feed')`・`supports('portal')` で確かめてから使う）。
+
+  - `await Ubi.feed.read('instances.lively', { limit })` で、このサーバーの今にぎわっているインスタンス（`{ id, worldId, worldName, thumbnail?, people, capacity }` の人数の多い順）を読む。mod が読めるのは公開のフィードだけで、件数は Host が 1〜上限（`instances.lively` は 20、既定 5）に収める。読めない画面（world.html）は `FEED_UNAVAILABLE`、知らない名前・個人のフィードは `FEED_NOT_ALLOWED`、通信の失敗・時間切れは `FEED_READ_FAILED`。
+  - `await Ubi.portal.open(instanceId, { label })` で本体の確かめる画面を出し、見る人が選べばそのインスタンスへ移る。移らずに流れが終わったら解決し、移ったときは mod も止まるので解決しない。行き先はこのサーバーのインスタンスの ID だけ（`PORTAL_INVALID_INSTANCE`）。確かめる画面はページに 1 つで、同じ mod は前の流れが終わってから 3 秒は頼めない（`PORTAL_BUSY`）。移れない画面（world.html・エディタのプレビュー）は `PORTAL_UNAVAILABLE`。確かめる画面には本体が引いた行き先のワールドの名前を先に出し、`label` は引けないときだけ使う。
+  - 権限 `feed:read`・`portal:travel`（どちらも safe）を足した。`ubichill build` は `Ubi.feed`・`Ubi.portal` を使う Component にこれらの権限を付ける。
+  - 型 `FeedName`・`FeedItem`・`FeedItems`・`LivelyInstance`・`FeedReadOptions`・`PortalOpenOptions` を公開する。
+
+- 2ce0b7d: mod が自分の Component の箱に描く面 `Ubi.surface` を追加し、Host ⇔ Worker のプロトコルを v8 にした（古い Host には `Ubi.surface` 自体が無いので、`Ubi.runtime?.supports('surface')` で確かめてから使う）。
+
+  - `await Ubi.surface.open()` で Host が箱に `<canvas>` を置き、`transferControlToOffscreen()` した `OffscreenCanvas` を Worker に移す。2D・WebGL・WebGL2 で描ける（three.js も動く）。`surface.onFrame((frame) => ...)` は Worker の中で毎フレーム呼ばれ、Host には何も送らない（Worker に `requestAnimationFrame` が無ければ Host の tick で回す）。
+  - 大きさ（箱 × devicePixelRatio。比は 2 まで・画素数は 4K 相当まで）と止める合図（タブが裏・画面の外は `paused`、「動きを減らす」は止まった 1 枚だけ描く `still`）は Host が決め、`EVT_SURFACE_STATE` で届く。SDK が canvas の大きさを合わせてから `onFrame` を呼ぶ。mod が面の canvas の `width`・`height`・`drawingBufferStorage` で上限を超える値を書いても、Worker の封鎖が上限に抑える（mod が自分で作った OffscreenCanvas には上限をかけない）。
+  - `open()` は、OffscreenCanvas を移せない（`UNSUPPORTED_FEATURE`）・権限が無い（`CAPABILITY_*`）とき以外の一時的な失敗（置く場所がまだ無い・タイムアウトなど）のあとに、もう一度呼べば開き直せる。
+  - `frame.pointer` は Host の入力（ビューポートの座標）を面の座標（CSS px）に直したもの。面がポインタを受けない層（ワールドの後ろ）でも読める。
+  - 権限 `surface:draw`（safe）を足した。`ubichill build` は `Ubi.surface` を使う Component にこの権限を付ける。
+  - Worker の封鎖で、WebGL の `WEBGL_debug_renderer_info`・`WEBGL_debug_shaders` を無いことにし、`UNMASKED_VENDOR_WEBGL`・`UNMASKED_RENDERER_WEBGL` は null、`VENDOR`・`RENDERER` は一般的な値を返すようにした（端末を見分けられる GPU の名前を mod に渡さない）。
+
+- cfbb0cd: ワールドに奥行きと動きを足す。奥の層（`overlay: 'backdrop'`。ワールドの後ろの画面全体、背景を描く mod に使う）、Entity の視差（`parallax`。見た目だけで当たり判定は transform のまま）、背景の動画（`environment.backgroundVideo`。最後から最初に戻るつなぎ目を `backgroundVideoFade` 秒でなめらかにできる）と背景の動く速さ（`environment.backgroundParallax`）、`core:image` の動き（`motion`: ゆれる・ふわふわ・呼吸・ゆらめき）。設定の「表示」に「ワールドの動き」（動きを減らす。既定は OS の設定に従う）を足し、止めると絵の動き・動画・視差が止まる。
+- 8e08e91: ワールドに素材（画像・動画）を含められるようにする。参照は `asset:<パス>`、中身は YAML の隣の `<名前>.assets/<パス>`、ハッシュは定義の `spec.assets`（作者の署名が素材の中身まで守る）。読む側は、読んだワールドの URL から素材の URL を決める（`resolveAssetRefs`・`assetUrlOf`。GitHub の blob の URL は YAML と同じく raw の URL の隣。`toRawGitHubUrl` を backend から shared に移す）。URL には中身から作った `?v=`（`assetVersionOf`）を付ける。参照は前後の空白を除いて読む（core:image の src と同じ）。形式の版 `ubichill.com/v1alpha2` を足し、素材・奥の層（`overlay: backdrop`）を使うワールドだけこの版で書く（`worldApiVersionFor`・Entity を置き換えて版を付け直す `withInitialEntities`）。エディタの `withDriveAssets` は変えるものが無ければ同じ値を返し、`assets` の位置と並びを保つ。知らない版は、新しい ubichill のワールドかもしれないと知らせて断る。
+- 5f1c55e: ワールドの素材に動く画像と動画を足し、エディタの画像の欄から「ドライブ」（設定の「ストレージ」）の素材を選べるようにする。
+
+  - 動く画像（GIF・動く WebP）は、作り直しでコマを保った動く WebP にする（コマ 300 まで・全部のコマの画素数 6000 万まで。GIF は可逆も作って小さい方）。プロフィール画像は今まで通り最初のコマだけ。
+  - 動画（MP4・WebM、1 本 50 MB まで）は変換せずに置く。形式は中身の先頭で決め、位置情報などのメタデータを同じ大きさの空き箱で上書きして消す（MP4 は再生に要らない箱を `free` に・mdat の中の映像と音声の標本の外を 0 に・作った日時と hdlr の名前と映像の compressorname を 0 に、WebM は `Tags`・`Attachments`・`Chapters`・`Info` の `Title`・`DateUTC`・ファイル名・トラックの名前を `Void` に・前からある `Void` の中身を 0 に）。MOV・MKV、映像・音声でないトラックの入った WebM、消せない記録（映像・音声でないトラック・`iloc`・`moof` の中の `udta`・`meta`）のある断片にした MP4 は断る。細工したファイルで時間とメモリを使わせないよう、箱・要素・表・書き換えの数に上限を掛け、検査と DB への書き込みは 1 本ずつにする。
+  - URL は `/api/v1/assets/<hash>.<webp|mp4|webm>`。配信は Range（206・416・`If-Range`）に答え、DB から 1 MB ずつ読む（長く cache させる頭は中身を読めてから付ける）。`world_assets` に `content_type`・`animated` を足し、`bytes` を `STORAGE EXTERNAL` にする（マイグレーション 0051。`content_type` の既定値はローリング更新のために残す）。
+  - アップロードは本文を読む前に絞る: 同時に受け取る数（動画は backend 1 台で 3 本・1 人 1 本、全部で 1 人 2 つ）、容量に入らない動画は先に 409、本文が大きさに見合う時間で届かなければ 408。
+  - 使われていない素材の掃除は、どの拡張子の URL でもハッシュが定義に出てくれば使われているとみなす（`WORLD_ASSET_REFERENCE_PATTERN`）。
+  - 設定の「ストレージ」に動画・動く画像も出す（`StoredFile` の `kind` に `world-animated-image`・`world-video`）。容量は画像と動画で 1 つ。
+  - shared: `worldAssetPath(hash, contentType)` は形式を取る。`WORLD_ASSET_FORMATS`・`worldAssetFileOf`・`worldAssetMediaOf`・`worldAssetFileKind`・`storedFileMedia` を足し、`WORLD_ASSET_CONTENT_TYPE` を消す。`WorldAsset` に `contentType`・`animated`。
+
+### Patch Changes
+
+- Updated dependencies [c5b4a31]
+- Updated dependencies [d9c698f]
+- Updated dependencies [dec83b2]
+- Updated dependencies [cfbb0cd]
+- Updated dependencies [8e08e91]
+  - @ubichill/core-components@1.2.0
+
 ## 1.18.0
 
 ### Minor Changes
