@@ -13,3 +13,4 @@
 - 公開済みの manifest のプレハブにある知らない `core:*`（`core:media` など）は、読む側では断らない（動画プレイヤー 4.1.0 を読み続けられる）。作る側（`ubichill build`）だけが断る。
 - SDK: `CORE_COMPONENT_TYPES` に `video` を足した。`media` は名前だけ残し（Host は描かない）、`Ubi.runtime.supports('media:surface')` は常に false。
 - CLI: `component: 'core:media'` を指す参照フィールドがあればビルドを止める（データだけの型も）。
+- mod の動画（`Ubi.media`）: 読み込みの許可を待つ間も、見せる・隠すをすぐ効かせる（続けて destroy すると、空の黒い面が見せたまま残っていた）。destroy した面は隠し、同じ面にもう一度読み込めるようにした（destroy の後の load が待ったままになっていた）。
