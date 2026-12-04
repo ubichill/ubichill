@@ -95,6 +95,11 @@ describe('readInstanceEntryState', () => {
             fromHome: true,
             usedDefault: true,
         });
+        expect(readInstanceEntryState({ fromHome: true, enteredHome: true })).toEqual({
+            fromHome: true,
+            enteredHome: true,
+        });
+        expect(readInstanceEntryState({ enteredHome: true })).toEqual({});
     });
 });
 
@@ -139,16 +144,34 @@ describe('afterInstanceFailure', () => {
     });
 
     it('ホームの部屋が無くなっていたら（ほかのページから戻ってきた）、待たずに新しいホームを作る。戻る導線は出さない', () => {
-        expect(afterInstanceFailure(failed({ gone: true }), { fromHome: true }, here)).toEqual({
+        const entry = { fromHome: true, enteredHome: true };
+        expect(afterInstanceFailure(failed({ gone: true }), entry, here)).toEqual({
             kind: 'home',
             state: {},
             immediate: true,
             autoHomeFailed: true,
         });
         // 既定のワールドで作った部屋でも、無くなっただけなら設定のワールドで作り直す
-        expect(afterInstanceFailure(failed({ gone: true }), { fromHome: true, usedDefault: true }, here)).toEqual({
+        expect(afterInstanceFailure(failed({ gone: true }), { ...entry, usedDefault: true }, here)).toEqual({
             kind: 'home',
             state: {},
+            immediate: true,
+            autoHomeFailed: true,
+        });
+    });
+
+    it('新しく作ったホームが消えたらすぐ Ubichill Home に切り替え、同じ失敗が続いたら止まる', () => {
+        const gone = failed({ gone: true });
+        const entry = { fromHome: true, retryPath: '/instance/shared' };
+        expect(afterInstanceFailure(gone, entry, here)).toEqual({
+            kind: 'home',
+            state: { useDefault: true, retryPath: '/instance/shared' },
+            immediate: true,
+            autoHomeFailed: true,
+        });
+        expect(afterInstanceFailure(gone, { ...entry, usedDefault: true }, here)).toEqual({
+            kind: 'home',
+            state: { homeFailed: true, retryPath: '/instance/shared' },
             immediate: true,
             autoHomeFailed: true,
         });
@@ -203,6 +226,11 @@ describe('続けて入れなかった数', () => {
     const play = (store: HomeFailureStore, outcomes: readonly EntryOutcome[]) => {
         for (const outcome of outcomes) recordEntryOutcome(store, outcome);
     };
+
+    it('手動で入り直して設定したホームがまた失敗しても、Ubichill Home への切り替えは試せる', () => {
+        expect(canAutoHome(AUTO_HOME_MAX_FAILURES, false)).toBe(false);
+        expect(canAutoHome(AUTO_HOME_MAX_FAILURES, true)).toBe(true);
+    });
 
     it('入れたら 0 に戻る。何度ホームへ戻って入り直しても止まらない', () => {
         const store = memoryStore();

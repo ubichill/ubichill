@@ -6,7 +6,7 @@ import {
     type Instance,
     type ResolvedWorld,
 } from '@ubichill/shared';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { WorldResolution } from '../worlds/worldRegistry';
 import { createHomeService, type HomeServiceDeps } from './homeInstance';
 
@@ -62,6 +62,7 @@ function fakeDeps(options: { worlds?: Record<string, ResolvedWorld>; home?: Home
                 return instanceOf(id, worldRef);
             },
         },
+        reportPreferredError: vi.fn(),
     };
     return { deps, state };
 }
@@ -91,6 +92,49 @@ describe('createHomeService', () => {
         expect(result).toMatchObject({ ok: true, value: { fallback: 'unresolvable' } });
         // 公開範囲は設定のまま
         expect(state.created[0]).toMatchObject({ worldRef: DEFAULT_URL, accessType: 'public' });
+    });
+
+    it('解決できても設定したホームを作れなければ、公開範囲を引き継いで Ubichill Home を作る', async () => {
+        const home = { worldRef: HOME_URL, accessType: 'friend_only' } as const;
+        const { deps, state } = fakeDeps({ home });
+        const create = vi.spyOn(deps.instances, 'create').mockResolvedValueOnce({ error: 'World not found' });
+
+        expect(await createHomeService(deps).ensureInstance(ME)).toMatchObject({
+            ok: true,
+            value: { instance: { world: { id: DEFAULT_URL } }, fallback: 'unresolvable' },
+        });
+        expect(create.mock.calls).toEqual([
+            [HOME_URL, 'friend_only', ME],
+            [DEFAULT_URL, 'friend_only', ME],
+        ]);
+        expect(state.home).toEqual(home);
+    });
+
+    it('設定したホームの作成で例外が起きても Ubichill Home を作る', async () => {
+        const { deps } = fakeDeps({ home: { worldRef: HOME_URL, accessType: 'invite_only' } });
+        const error = new Error('runtime unavailable');
+        vi.spyOn(deps.instances, 'create').mockRejectedValueOnce(error);
+
+        expect(await createHomeService(deps).ensureInstance(ME)).toMatchObject({
+            ok: true,
+            value: { instance: { world: { id: DEFAULT_URL } }, fallback: 'unresolvable' },
+        });
+        expect(deps.reportPreferredError).toHaveBeenCalledExactlyOnceWith(error);
+    });
+
+    it('両方の作成に失敗したら最後のエラーを返し、設定したホームへ戻らない', async () => {
+        const { deps } = fakeDeps({ home: { worldRef: HOME_URL, accessType: 'invite_only' } });
+        const create = vi
+            .spyOn(deps.instances, 'create')
+            .mockResolvedValueOnce({ error: 'World not found' })
+            .mockResolvedValueOnce({ error: 'Runtime not ready' });
+
+        expect(await createHomeService(deps).ensureInstance(ME)).toEqual({
+            ok: false,
+            status: 502,
+            error: 'Runtime not ready',
+        });
+        expect(create.mock.calls.map(([ref]) => ref)).toEqual([HOME_URL, DEFAULT_URL]);
     });
 
     it('既定のワールドも開けなければ 502（画面がホームへ戻し続けないよう失敗を返す）', async () => {

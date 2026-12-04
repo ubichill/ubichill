@@ -127,15 +127,22 @@ export function InstancePage() {
     );
     const handleEntered = useCallback(() => {
         recordEntryOutcome(sessionStorage, 'entered');
-        const { retryPath } = entry;
-        if (!retryPath) return;
-        retryToast.current = pushToast(
-            RETRY_MESSAGE,
-            'info',
-            { label: '元のインスタンスをもう一度試す', run: () => navigate(retryPath) },
-            { sticky: true },
-        );
-        navigate(path, { replace: true, state: { ...entry, retryPath: undefined } });
+        const { fromHome, enteredHome, notice, retryPath } = entry;
+        if (notice) pushToast(notice, 'warn');
+        if (retryPath) {
+            retryToast.current = pushToast(
+                RETRY_MESSAGE,
+                'info',
+                { label: '元のインスタンスをもう一度試す', run: () => navigate(retryPath) },
+                { sticky: true },
+            );
+        }
+        if (notice || retryPath || (fromHome && !enteredHome)) {
+            navigate(path, {
+                replace: true,
+                state: { ...entry, enteredHome: fromHome, notice: undefined, retryPath: undefined },
+            });
+        }
     }, [entry, navigate, path]);
     // biome-ignore lint/correctness/useExhaustiveDependencies: id は部屋を移ったときに消すための合図
     useEffect(
@@ -145,13 +152,6 @@ export function InstancePage() {
         },
         [id],
     );
-
-    // お知らせは 1 度だけ（読み込み直しで履歴の state からまた出さない）
-    useEffect(() => {
-        if (!entry.notice) return;
-        pushToast(entry.notice, 'warn');
-        navigate(location.pathname, { replace: true, state: { ...entry, notice: undefined } });
-    }, [entry, location.pathname, navigate]);
 
     // ほかのサーバーの部屋にいる間は、ホームに来訪を知らせ続ける
     useRemoteVisit(id, !failure);

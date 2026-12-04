@@ -25,6 +25,7 @@ export interface HomeServiceDeps {
     instances: {
         create(worldRef: string, accessType: AccessType, leaderId: string): Promise<Instance | { error: string }>;
     };
+    reportPreferredError(error: unknown): void;
 }
 
 export type HomeOutcome<T> = { ok: true; value: T } | { ok: false; status: 400 | 403 | 502; error: string };
@@ -45,22 +46,14 @@ export function createHomeService(deps: HomeServiceDeps): HomeService {
         return { ...home, world: resolution.ok ? deps.worlds.listItemOf(resolution.world) : null };
     };
 
-    /**
-     * 設定のワールドを解決する。開けない（ほかの人のワールドがプライベートになったときも）なら既定のワールドにし、
-     * それも開けなければ失敗。
-     */
-    const resolveTarget = async (
-        home: HomeSettings,
+    const createAt = async (
+        ref: string,
+        accessType: AccessType,
         userId: string,
-        useDefault: boolean,
-    ): Promise<{ world: ResolvedWorld; fallback: boolean } | undefined> => {
-        const ref = useDefault ? DEFAULT_HOME_WORLD_REF : (home.worldRef ?? DEFAULT_HOME_WORLD_REF);
-        const preferred = await deps.worlds.resolve(ref);
-        if (preferred.ok && canStartInstance(preferred.world, userId))
-            return { world: preferred.world, fallback: false };
-        if (ref === DEFAULT_HOME_WORLD_REF) return undefined;
-        const fallback = await deps.worlds.resolve(DEFAULT_HOME_WORLD_REF);
-        return fallback.ok ? { world: fallback.world, fallback: true } : undefined;
+    ): Promise<Instance | { error: string }> => {
+        const resolved = await deps.worlds.resolve(ref);
+        if (!resolved.ok || !canStartInstance(resolved.world, userId)) return { error: 'ホームのワールドを開けません' };
+        return deps.instances.create(resolved.world.url, accessType, userId);
     };
 
     return {
@@ -84,11 +77,18 @@ export function createHomeService(deps: HomeServiceDeps): HomeService {
 
         async ensureInstance(userId, options) {
             const home = await deps.settings.get(userId);
-            const target = await resolveTarget(home, userId, options?.useDefault === true);
-            if (!target) return { ok: false, status: 502, error: 'ホームのワールドも既定のワールドも開けません' };
-            const created = await deps.instances.create(target.world.url, home.accessType, userId);
-            if ('error' in created) return { ok: false, status: 502, error: created.error };
-            return { ok: true, value: { instance: created, ...(target.fallback ? { fallback: 'unresolvable' } : {}) } };
+            const ref = options?.useDefault ? DEFAULT_HOME_WORLD_REF : (home.worldRef ?? DEFAULT_HOME_WORLD_REF);
+            const preferred = await createAt(ref, home.accessType, userId).catch((error: unknown) => {
+                if (ref === DEFAULT_HOME_WORLD_REF) throw error;
+                deps.reportPreferredError(error);
+                return { error: 'ホームのインスタンスを用意できません' };
+            });
+            if (!('error' in preferred)) return { ok: true, value: { instance: preferred } };
+            if (ref === DEFAULT_HOME_WORLD_REF) return { ok: false, status: 502, error: preferred.error };
+
+            const fallback = await createAt(DEFAULT_HOME_WORLD_REF, home.accessType, userId);
+            if ('error' in fallback) return { ok: false, status: 502, error: fallback.error };
+            return { ok: true, value: { instance: fallback, fallback: 'unresolvable' } };
         },
     };
 }

@@ -15,12 +15,13 @@ export interface HomeEntryState {
     retryPath?: string;
 }
 
-/** 入る部屋へ渡す状態（ロード画面の先出し・お知らせ・ホームから入ったか・既定のワールドで作ったか・入れなかった部屋）。 */
+/** 入る部屋へ渡す状態。enteredHome はホームに一度入れたことを履歴に残し、作成直後の失敗と区別する。 */
 export interface InstanceEntryState {
     worldId?: string;
     worldData?: { thumbnail?: string; displayName?: string };
     notice?: string;
     fromHome?: boolean;
+    enteredHome?: boolean;
     usedDefault?: boolean;
     retryPath?: string;
 }
@@ -33,7 +34,7 @@ export type FailureAction =
     | { kind: 'stay' }
     | { kind: 'home'; state: HomeEntryState; immediate: boolean; autoHomeFailed: boolean };
 
-export const FALLBACK_NOTICE = 'ホームのワールドを開けなかったので、既定のワールドに入りました';
+export const FALLBACK_NOTICE = '設定したホームを開けなかったため、Ubichill Home に入りました';
 
 /** もう一度試す先は部屋の URL（`/instance/:id`）だけ受け付ける（履歴の state から任意の場所へ飛ばさない）。 */
 const readRetryPath = (v: unknown): string | undefined =>
@@ -51,7 +52,10 @@ export function readHomeEntryState(state: unknown): HomeEntryState {
 
 export function readInstanceEntryState(state: unknown): InstanceEntryState {
     if (typeof state !== 'object' || state === null) return {};
-    const { worldId, worldData, notice, fromHome, usedDefault, retryPath } = state as Record<string, unknown>;
+    const { worldId, worldData, notice, fromHome, enteredHome, usedDefault, retryPath } = state as Record<
+        string,
+        unknown
+    >;
     const data =
         typeof worldData === 'object' && worldData !== null
             ? (worldData as { thumbnail?: unknown; displayName?: unknown })
@@ -62,6 +66,7 @@ export function readInstanceEntryState(state: unknown): InstanceEntryState {
         ...(data ? { worldData: { thumbnail: text(data.thumbnail), displayName: text(data.displayName) } } : {}),
         ...(text(notice) ? { notice: text(notice) } : {}),
         ...(fromHome === true ? { fromHome: true } : {}),
+        ...(fromHome === true && enteredHome === true ? { enteredHome: true } : {}),
         ...(usedDefault === true ? { usedDefault: true } : {}),
         ...withRetryPath(readRetryPath(retryPath)),
     };
@@ -96,8 +101,8 @@ export function homeInstanceEntry(
  * 部屋に入れなかったあとどうするか。path は入れなかった部屋の URL。
  * - 別のタブ・端末に切られた: 自動では動かない（ホームへ戻すと、新しい部屋を作っては互いを切り合う）
  * - 共有 URL・ほかの人の部屋: 理由を見せてからホームへ戻り、ホームを作って入る。元の部屋へ戻る導線を残す
- * - ホームで作った部屋が無い（閉じた部屋に履歴から戻った）: すぐ新しいホームを作って入る
- * - ホームで作った部屋に入れない: 既定のワールドで 1 度だけ作り直し、それも駄目なら自動ではもう作らない
+ * - 入ったことのあるホームの部屋が無い（閉じた部屋に履歴から戻った）: すぐ設定のホームを作り直す
+ * - ホームで作った部屋に入れない・入る前に消えた: 既定のワールドで 1 度だけ作り直す
  */
 export function afterInstanceFailure(
     failure: { replaced: boolean; gone: boolean },
@@ -113,11 +118,11 @@ export function afterInstanceFailure(
             autoHomeFailed: false,
         };
     const retry = withRetryPath(entry.retryPath);
-    if (failure.gone) return { kind: 'home', state: retry, immediate: true, autoHomeFailed: true };
+    if (failure.gone && entry.enteredHome) return { kind: 'home', state: retry, immediate: true, autoHomeFailed: true };
     return {
         kind: 'home',
         state: { ...(entry.usedDefault ? { homeFailed: true } : { useDefault: true }), ...retry },
-        immediate: false,
+        immediate: failure.gone,
         autoHomeFailed: true,
     };
 }
@@ -136,7 +141,9 @@ export type EntryOutcome = 'entered' | 'autoHomeFailed';
 export const nextHomeFailures = (failures: number, outcome: EntryOutcome): number =>
     outcome === 'entered' ? 0 : failures + 1;
 
-export const canAutoHome = (failures: number): boolean => failures < AUTO_HOME_MAX_FAILURES;
+/** 既定のワールドへの切り替えは一度だけ行う。失敗したら homeFailed で止まる。 */
+export const canAutoHome = (failures: number, useDefault = false): boolean =>
+    useDefault || failures < AUTO_HOME_MAX_FAILURES;
 
 /** 記録の読み出し（壊れていれば 0。数え直しになるだけで、多くても {@link AUTO_HOME_MAX_FAILURES} 回で止まる）。 */
 export function parseHomeFailures(raw: string | null): number {

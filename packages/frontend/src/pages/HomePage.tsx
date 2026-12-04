@@ -24,7 +24,8 @@ function initialAttempt(state: unknown): {
 } {
     const { homeFailed, useDefault, retryPath } = readHomeEntryState(state);
     if (homeFailed) return { attempt: null, error: null, retryPath };
-    if (!canAutoHome(readHomeFailures(sessionStorage))) return { attempt: null, error: STOPPED_MESSAGE, retryPath };
+    if (!canAutoHome(readHomeFailures(sessionStorage), useDefault))
+        return { attempt: null, error: STOPPED_MESSAGE, retryPath };
     return { attempt: { useDefault: useDefault === true }, error: null, retryPath };
 }
 
