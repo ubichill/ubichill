@@ -1,17 +1,36 @@
 # Ubichill アーキテクチャ
 
-## インスタンスサーバーとSNSの境界
+## 本体の範囲と SNS の境界
 
-`services/instance` のGoサーバーが入退室・カーソル・エンティティ・ロック・メディア同期を所有する。
-TypeScript backendはSNSのDB、認証、フレンド、ワールド解決と参加チケット発行を担当する。
-ブラウザはSNSから接続先と短期チケットを取得し、Goへ直接WebSocket接続する。
-ゲストモードではGoと定義ファイルだけで起動し、SNSのセッションを必要としない。
+実行を担うのはブラウザの Host、Go のインスタンスサーバー、mod のサンドボックスと SDK。backend と BFF がそれを支える。用語は [GLOSSARY](../GLOSSARY.md)、ワールドを作る側の約束は [ワールド作成の設計](design/world-building.md) を参照。
+
+| 層 | 責務 |
+| --- | --- |
+| Host | ワールドを描き、入力を扱い、Go と WebSocket で同期する。mod を取得・検証し、サンドボックスを通して動かす |
+| インスタンスサーバー | 入退室、参加者、Entity、共有状態とロックを持ち、本体の操作を確定して参加者に配信する |
+| サンドボックスと SDK | Worker の実行と SDK の公開契約。Host が Worker の操作を能力と参照の範囲で検証する |
+| backend | ワールドを解決し、参加条件を検証し、接続先と短期チケットを返す。SNS の認証・連合・通知の実装は各設計書を参照 |
+| BFF | SPA の配信と OGP などの HTML メタデータの生成 |
+
+Host はチケットを受け取って Go に直接接続する。単体モードでも、定義ファイルを読み込む Go と `world.html` で同じ同期の規則を使う。
 
 Mastodon・Misskey ログインと管理者向け認証設定の設計は [フェディバースログインと認証設定](design/fediverse-sign-in.md) を参照。二段階認証（認証アプリ・バックアップコード）は [二段階認証](design/two-factor.md) を参照。新規登録のボット対策（Turnstile・hCaptcha）は [ボット対策](design/bot-protection.md) を参照。ログインしていない人に出すサーバーの紹介と、コントロールパネルの「全般」（サーバーの情報）は [サーバーの紹介とサーバーの情報](design/server-info.md) を参照。アイコン・バナー・テーマの色・略称（「ブランディング」）と、紹介のページの OGP・sitemap は [ブランディングと、紹介のページの OGP・SEO](design/branding.md) を参照。mod なしで置けるワールドの部品（画像・文字・入口）と画像のアップロードは [ワールドの部品と画像](design/world-parts.md) を参照。その先の、動きの部品・ブラウザで作るプレハブ・mod との線引きは [mod を書かずにワールドを組み立てる](design/world-building.md) を参照。
 
-HTTPは `protocol/instance/openapi.json` からGo/TypeScriptの型を生成する。
-リアルタイム通信は `protocol/instance/asyncapi.json` と `protocol/instance/README.md` を参照。
-状態は現在メモリのみで、再起動時は初期状態へ戻る。確定更新の応答はDB保存を意味しない。
+## インスタンス状態と検証
+
+- インスタンスで変わった進行、スイッチ、ペンの線、mod の共有状態は、そのインスタンスの寿命まで保持する。同じインスタンスに再接続した人には最新のスナップショットを渡し、稼働中のインスタンスを別 Pod に引き継ぐときも状態を渡す。終了後に新しく作ると、公開したワールドの定義から始まる。
+- ワールドの次回の初期状態を変えるときは、作者が定義を更新して公開する。進行の保存と復元が必要な mod は、許可を得た `Ubi.fetch` で外部のサーバーを使い、保存の失敗と再試行を mod 側で扱う。
+- Go は本体の操作、認可、所有者とロック、スイッチによる表示状態、形式・サイズ・回数などの上限を検証する。mod の共有データは制限内の値として同期する。mod のコードはブラウザで実行し、得点などの意味の検証は mod の責務とする。
+
+理由と引き継ぎの詳細は [実行環境の設計](design/world-runtime-dev.md#決めたこと)・[インスタンスの引っ越し](design/instance-scaling.md#owner-の引っ越しhandoff) を参照。
+
+## インスタンス通信の定義
+
+HTTP は [OpenAPI](../protocol/instance/openapi.json) を正とし、Go と TypeScript の型を生成する。WebSocket は [AsyncAPI](../protocol/instance/asyncapi.json) にイベントとペイロードを定義し、TypeScript の手書きの通信型を生成物に置き換える。
+
+両言語で同じ意味の規則は一つの定義から生成する。対象は ID の形式、通信上の transform の範囲、インスタンスに置けるポータルの上限、スイッチの対象 ID と件数。YAML の親からの相対座標と、通信上の展開済みの座標は、それぞれの入力に合った段階で検証する。実装時は共通の境界値を両言語の検証に通す。
+
+再接続・通知の順番・フレームは [インスタンスプロトコル](../protocol/instance/README.md)、配信中の版のずれの扱いは [互換の規則](PROTOCOLS.md#d-内部の-api) を参照。
 
 ## システム全体像
 
@@ -30,8 +49,7 @@ Browser (Main Thread)
                  └─ Ubi.fetch / .registerSystem / .log
 ```
 
-ロジックはすべて **Sandbox Worker** 内で処理し、React はレンダリングのみを担う。
-WebSocket によるGoインスタンスサーバーとのワールド同期はメインスレッドが担い、Worker は知らない。
+mod のロジックは Sandbox Worker に置く。Host は本体の部品の実行、描画、入力と WebSocket 同期を担う。
 
 ### SDK 名前空間（mod開発者向け）
 
@@ -48,20 +66,23 @@ WebSocket によるGoインスタンスサーバーとのワールド同期は�
 | `Ubi.fetch` / `.registerSystem` / `.log` | shortcut | HTTP / System 登録 / ログ |
 
 ECS 用語と命名規約の詳細は [`design/ecs-migration.md`](./design/ecs-migration.md) を参照。
-Entity == GameObject、Worker 1 つ = Component インスタンス 1 つ。
+実行する mod の Component インスタンスごとに Worker と `Ubi` を持つ。Worker の共有は、実測で数が問題になったときに判断する。検討条件は [実行環境の設計](design/world-runtime-dev.md#決めたこと) を参照。
 
 ---
 
 ## パッケージ責務
 
-| パッケージ | 責務 | 依存禁止 |
-|---|---|---|
-| `@ubichill/ecs` | 純粋 ECS（Entity / Component / System / Query） | React・DOM・Worker・Network |
-| `@ubichill/sandbox` | Worker ライフサイクル・Tick ループ・入力収集 | React |
-| `@ubichill/react` | React Hooks 群（useModWorker 等） | — |
-| `@ubichill/sdk` | mod開発者向け公開 API（Ubi） | `@ubichill/shared` などの内部パッケージ |
-| `@ubichill/shared` | 型定義・プロトコル定義 | — |
-| `mods/*` | 各mod実装 | `@ubichill/sdk` のみ |
+| パッケージ | 責務 |
+| --- | --- |
+| `@ubichill/core-components` | 本体の部品の定義、データ形式と検証 |
+| `@ubichill/runtime` | 当たり判定、ボタンで動く部品の順番、フィードの差し込み、スポーン位置などの純粋な計算 |
+| `@ubichill/frontend` の `world/` | React・DOM の描画、入力、スクロールや移動への接続 |
+| `@ubichill/shared` | プロトコル、ワールドのスキーマ、権限の規則など、複数の層で使う純粋な知識 |
+| `@ubichill/ecs` | React・DOM・Worker・ネットワークに依存しない ECS の計算 |
+| `@ubichill/sandbox`・`@ubichill/react` | Worker の管理・権限の検証と、Host の React への接続 |
+| `@ubichill/sdk` | mod 作者向けの公開 API。必要な純粋な実装をバンドルして配る。mod はこの公開 API に依存する |
+
+表示用の `worldSourceLabel` と PandaCSS への接続は frontend が持つ。テーマ色の検証と BFF の初期描画で共用する処理は shared が持つ。パッケージ境界は [AGENTS.md](../AGENTS.md#パッケージ責務) と揃え、循環依存を避ける。既存の `check:architecture` にこの依存方向の検査を足す。
 
 ---
 
