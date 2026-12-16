@@ -29,6 +29,16 @@ describe('isAccessible', () => {
         expect(isAccessible(child, 'subtree', 'root', scopedIds)).toBe(true);
     });
 
+    it('親子関係に循環があっても探索を止め、ルートに繋がる子だけを返す', () => {
+        const entities = [
+            makeInstance({ id: 'a', entityId: 'root' }),
+            makeInstance({ id: 'b', entityId: 'child', parentEntityId: 'root' }),
+            makeInstance({ id: 'c', entityId: 'loop-a', parentEntityId: 'loop-b' }),
+            makeInstance({ id: 'd', entityId: 'loop-b', parentEntityId: 'loop-a' }),
+        ];
+        expect(collectSubtreeGameObjectIds(entities, 'root')).toEqual(new Set(['root', 'child']));
+    });
+
     it('scope 外の ComponentInstance へのアクセスは declaredTargets が無ければ拒否する', () => {
         const self = makeInstance({ id: 'a', entityId: 'root' });
         const other = makeInstance({ id: 'x', entityId: 'unrelated' });

@@ -69,10 +69,10 @@ export function collectSubtreeGameObjectIds(
     const subtree = new Set<string>([rootGameObjectId]);
     for (const gid of parentOf.keys()) {
         if (subtree.has(gid)) continue;
-        const chain: string[] = [];
+        const chain = new Set<string>();
         let cur: string | undefined = gid;
-        while (cur && !subtree.has(cur)) {
-            chain.push(cur);
+        while (cur && !subtree.has(cur) && !chain.has(cur)) {
+            chain.add(cur);
             cur = parentOf.get(cur);
         }
         if (cur && subtree.has(cur)) {

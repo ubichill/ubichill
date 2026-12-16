@@ -95,11 +95,7 @@ export function useModWorld(
         onQueryEntities: (entityType: string): ComponentInstance[] =>
             Array.from(entitiesRef.current.values()).filter((e) => e.type === entityType && isReadable(e)),
         onCreateEntity: async (entity: Omit<ComponentInstance, 'id'>): Promise<ComponentInstance> => {
-            const result = await worldOpsRef.current.createEntity(
-                entity.type,
-                entity.transform,
-                entity.data as Record<string, unknown>,
-            );
+            const result = await worldOpsRef.current.createEntity(entity);
             if (!result) throw new Error('エンティティの作成に失敗しました');
             return result;
         },
