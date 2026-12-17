@@ -18,7 +18,8 @@ Mastodon・Misskey ログインと管理者向け認証設定の設計は [フ�
 
 ## インスタンス状態と検証
 
-- インスタンスで変わった進行、スイッチ、ペンの線、mod の共有状態は、そのインスタンスの寿命まで保持する。同じインスタンスに再接続した人には最新のスナップショットを渡し、稼働中のインスタンスを別 Pod に引き継ぐときも状態を渡す。終了後に新しく作ると、公開したワールドの定義から始まる。
+- インスタンスで変わった進行、スイッチ、ペンの線、mod の共有状態は、そのインスタンスの寿命まで保持する。同じインスタンスに再接続した人には最新のスナップショットを渡す。終了後に新しく作ると、公開したワールドの定義から始まる。
+- 状態は owner の Pod のメモリだけにあり、どこにも保存しない。止める Pod から別の Pod へ引っ越す（handoff）ときだけ状態を渡す。Pod が落ちた・Directory（Redis）を失った・引っ越しに失敗したときは、次の入室で部屋を作り直し、定義の初期状態に戻る。確定更新の応答は、保存したことを意味しない。
 - ワールドの次回の初期状態を変えるときは、作者が定義を更新して公開する。進行の保存と復元が必要な mod は、許可を得た `Ubi.fetch` で外部のサーバーを使い、保存の失敗と再試行を mod 側で扱う。
 - Go は本体の操作、認可、所有者とロック、スイッチによる表示状態、形式・サイズ・回数などの上限を検証する。mod の共有データは制限内の値として同期する。mod のコードはブラウザで実行し、得点などの意味の検証は mod の責務とする。
 
@@ -36,34 +37,36 @@ HTTP は [OpenAPI](../protocol/instance/openapi.json) を正とし、Go と Type
 
 ```
 Browser (Main Thread)
-  └─ React Host
-       └─ ModHostManager          packages/sandbox
-            │  postMessage
-            ▼
-       Sandbox Worker (Guest)         packages/sandbox
-            └─ UbiSDK (Ubi)          packages/sdk
-                 ├─ Ubi.state         entity.data と双方向同期する宣言的ストア
-                 ├─ Ubi.entity        callable: self / of(id) + query / get / spawn
-                 ├─ Ubi.event         sendToHost / broadcast / emit (クロス Worker)
-                 ├─ Ubi.ui / .media / .canvas / .player
-                 └─ Ubi.fetch / .registerSystem / .log
+  ├─ 本体の部品（core:*）の描画・操作        packages/frontend の world/
+  ├─ Go との WebSocket 同期                    packages/react
+  └─ ModHostManager                            packages/sandbox
+       │  postMessage（capability ゲートを通る）
+       ▼
+     Sandbox Worker（mod の Component インスタンス 1 つ）
+       └─ UbiSDK（Ubi）                        packages/sdk
 ```
 
-mod のロジックは Sandbox Worker に置く。Host は本体の部品の実行、描画、入力と WebSocket 同期を担う。
+mod のロジックは Sandbox Worker に置く。Host は本体の部品の実行、描画、入力と WebSocket 同期を担う。Worker は WebSocket を知らず、Host を通してだけ共有状態を読み書きする。
 
 ### SDK 名前空間（mod開発者向け）
 
-| 名前空間 | 特性 | 用途 |
-|---|---|---|
-| `Ubi.state.*` | 宣言的・自動同期 | `state.local.x = v` で entity.data と双方向同期 (`sync` の options で挙動切替) |
-| `Ubi.entity()` / `Ubi.entity(id)` | callable | self/other へ `.update / .destroy / .spawn` のハンドルを返す |
-| `Ubi.entity.query / get / spawn` | 静的メソッド | type 検索 / id 取得 / 自由 spawn |
-| `Ubi.event.*` | トリガー | `sendToHost` / `broadcast` (他ユーザー揮発) / `emit` (同 tab クロス Worker) |
-| `Ubi.ui.*` | Fire & Forget | UI 描画 (`render`) / トースト |
-| `Ubi.media.*` | Fire & Forget | video / HLS 再生制御 |
-| `Ubi.canvas.*` | Fire & Forget | canvas 描画 |
-| `Ubi.player.*` | プレイヤー | `others()` / `all()` / `syncCursor()` |
-| `Ubi.fetch` / `.registerSystem` / `.log` | shortcut | HTTP / System 登録 / ログ |
+呼び出し方と型の正は [API.md](./API.md) と `packages/sdk/src/ubi/index.ts`。ここでは役割だけを並べる。
+
+| 名前空間 | 役割 |
+|---|---|
+| `Ubi.state` | 宣言的な状態。`sync` の options で、Entity の data に共有・利用者ごと（`perUser`）・揮発の broadcast（`ephemeral`）・Worker だけを切り替える |
+| `Ubi.entity` | `Ubi.entity()` で自分、`Ubi.entity(id)` でほかの Entity。`query`・`get`・`spawn` |
+| `Ubi.event` | `sendToHost`（本体へ）・`broadcast`（ほかの参加者へ）・`emit`（同じタブのほかの Worker へ） |
+| `Ubi.ui` | VNode の描画（`render`）とトースト |
+| `Ubi.media` | 動画・音声・HLS の読み込みと再生の操作 |
+| `Ubi.canvas`・`Ubi.surface` | 共有キャンバスの描画と、Component の箱に描く面（OffscreenCanvas・WebGL） |
+| `Ubi.player` | 参加者・スクロール位置・カーソルの同期 |
+| `Ubi.grip`・`Ubi.ride` | 掴む操作と、乗る操作 |
+| `Ubi.asset` | 同梱の素材（manifest の integrity で照合済み）と WASM |
+| `Ubi.runtime` | Host が対応している機能の判定 |
+| `Ubi.identity` | 外部サービスへの身元証明（サービストークン） |
+| `Ubi.feed`・`Ubi.portal` | 本体が配る公開のフィードと、ほかのインスタンスへの案内（本体が確かめる画面を出す） |
+| `Ubi.fetch`・`Ubi.registerSystem`・`Ubi.log` | 許可したドメインへの HTTP、ECS の System、ログ |
 
 ECS 用語と命名規約の詳細は [`design/ecs-migration.md`](./design/ecs-migration.md) を参照。
 実行する mod の Component インスタンスごとに Worker と `Ubi` を持つ。Worker の共有は、実測で数が問題になったときに判断する。検討条件は [実行環境の設計](design/world-runtime-dev.md#決めたこと) を参照。
@@ -75,14 +78,45 @@ ECS 用語と命名規約の詳細は [`design/ecs-migration.md`](./design/ecs-m
 | パッケージ | 責務 |
 | --- | --- |
 | `@ubichill/core-components` | 本体の部品の定義、データ形式と検証 |
-| `@ubichill/runtime` | 当たり判定、ボタンで動く部品の順番、フィードの差し込み、スポーン位置などの純粋な計算 |
-| `@ubichill/frontend` の `world/` | React・DOM の描画、入力、スクロールや移動への接続 |
-| `@ubichill/shared` | プロトコル、ワールドのスキーマ、権限の規則など、複数の層で使う純粋な知識 |
+| `@ubichill/runtime` | 本体の部品の振る舞いのうち、React・DOM に触れない純粋な計算。今は当たり判定だけ。ボタンで動く部品の順番・フィードの差し込み・スポーン位置は frontend の `world/` にあり、[実装する順番](design/world-building.md#本体とワールド作成の-pr-順) の 4 で移す |
 | `@ubichill/ecs` | React・DOM・Worker・ネットワークに依存しない ECS の計算 |
-| `@ubichill/sandbox`・`@ubichill/react` | Worker の管理・権限の検証と、Host の React への接続 |
-| `@ubichill/sdk` | mod 作者向けの公開 API。必要な純粋な実装をバンドルして配る。mod はこの公開 API に依存する |
+| `@ubichill/terminal` | 端末出力の書式 |
+| `@ubichill/shared` | プロトコル、ワールドのスキーマ、権限の規則、署名など、複数の層で使う純粋な知識 |
+| `@ubichill/ui-renderer` | VNode → DOM の描画と入力の収集（Host と Worker の両側） |
+| `@ubichill/loader` | mod の取得・完全性の検証・作者参照の解決・lock の作成（ブラウザと Node） |
+| `@ubichill/sdk` | mod 作者向けの公開 API。必要な純粋な実装をバンドルして配り、外への依存を持たない。mod はこれだけに依存する |
+| `@ubichill/sandbox` | Worker の管理と、権限の実行時の検証（capability ゲート） |
+| `@ubichill/react` | Host の React への接続（Worker・同期・メディア） |
+| `@ubichill/frontend` | Host のアプリ。`world/` が本体の部品の描画・入力・スクロールや移動への接続を持つ |
+| `@ubichill/db`・`@ubichill/backend` | Postgres のスキーマと、ドメインの API |
+| `@ubichill/bff` | SPA の配信と OGP などの HTML |
+| `@ubichill/cli` | 作者向けのコマンド `ubichill` |
+| `@ubichill/instance`・`@ubichill/e2e` | Go のインスタンスの npm 配布と、スモークテスト |
 
-表示用の `worldSourceLabel` と PandaCSS への接続は frontend が持つ。テーマ色の検証と BFF の初期描画で共用する処理は shared が持つ。パッケージ境界は [AGENTS.md](../AGENTS.md#パッケージ責務) と揃え、循環依存を避ける。既存の `check:architecture` にこの依存方向の検査を足す。
+表示用の `worldSourceLabel` と PandaCSS への接続は frontend に移す。テーマ色の検証は BFF の初期描画も使うので shared に残す。
+
+### 依存の向き
+
+workspace のパッケージどうしの依存（`dependencies` と `devDependencies`）は、この表の向きだけにする。表に無い向きを足すときは、先にこの表を変える。`check:architecture` がこの表で package.json を確かめる（[実装する順番](design/world-building.md#本体とワールド作成の-pr-順) の 2）。
+
+| パッケージ | 依存してよいもの |
+| --- | --- |
+| `core-components`・`ecs`・`terminal`・`e2e` | なし |
+| `shared` | `core-components` |
+| `runtime` | `core-components`・`shared`・`ecs` |
+| `ui-renderer` | `shared` |
+| `loader` | `shared`・`terminal` |
+| `sdk` | `core-components`・`ecs`・`runtime`・`shared`（バンドルして配る）・`terminal`（開発時だけ） |
+| `sandbox` | `sdk`・`ui-renderer`・`runtime`・`ecs`・`shared` |
+| `react` | `sandbox`・`ui-renderer`・`runtime`・`ecs`・`shared`・`core-components` |
+| `frontend` | `react`・`loader`・`sdk`（型だけ）・`ui-renderer`・`runtime`・`shared`・`core-components` |
+| `db` | `shared`・`terminal` |
+| `backend` | `db`・`core-components`・`shared`・`terminal` |
+| `bff` | `shared` |
+| `cli` | `loader`・`shared`・`terminal` |
+| `instance` | `terminal`（開発時だけ） |
+
+サーバーのパッケージ（`db`・`backend`・`bff`・`cli`）は、Host のパッケージ（`sdk`・`sandbox`・`react`・`frontend`・`ui-renderer`）に依存しない。その逆も同じ。
 
 ---
 
@@ -102,42 +136,10 @@ ECS は `@ubichill/ecs` で完結し、ネットワーク・DOM を一切知ら�
 
 ## Host ↔ Guest 通信プロトコル
 
-### Guest → Host（ModGuestCommand）
+コマンドとイベントの一覧の正は `packages/shared/src/mod/protocol.ts`（ペイロードは `packages/shared/src/mod/types.ts`）、版ごとの一覧は `protocol.contract.ts`。互換の規則は [PROTOCOLS.md](PROTOCOLS.md#b-公開している-sdk-と-host--worker-のプロトコル)。
 
-| type | 分類 | 説明 |
-|---|---|---|
-| `CMD_READY` | Fire & Forget | Worker 初期化完了通知 |
-| `SCENE_GET_ENTITY` | RPC | エンティティ取得 (`Ubi.entity.get`) |
-| `SCENE_QUERY_ENTITIES` | RPC | type 検索 (`Ubi.entity.query`) |
-| `SCENE_CREATE_ENTITY` | RPC | 新規 spawn (`Ubi.entity().spawn` / `Ubi.entity.spawn`) |
-| `SCENE_UPDATE_ENTITY` | RPC | エンティティ更新 (`Ubi.entity().update` / `Ubi.entity(id).update` / `state.sync` flush) |
-| `SCENE_DESTROY_ENTITY` | RPC | エンティティ削除 (`Ubi.entity().destroy` / `Ubi.entity(id).destroy`) |
-| `NETWORK_SEND_TO_HOST` | Fire & Forget | 自 Host にメッセージ (`Ubi.event.sendToHost`) |
-| `NETWORK_BROADCAST` | Fire & Forget | 全ユーザーの同 entity Worker に揮発性配信 (`Ubi.event.broadcast` / `state.sync` の ephemeral) |
-| `EVENT_EMIT` | Fire & Forget | 同 tab 内の他 Worker (scope + targetType) にイベント (`Ubi.event.emit`) |
-| `UI_RENDER` | Fire & Forget | VNode を Host に送って DOM 化 (`Ubi.ui.render`) |
-| `UI_SHOW_TOAST` | Fire & Forget | トースト (`Ubi.ui.showToast`) |
-| `CANVAS_FRAME` / `CANVAS_COMMIT_STROKE` / `CANVAS_REPLACE_STROKES` | Fire & Forget | canvas 描画 (`Ubi.canvas.*`) |
-| `MEDIA_*` | Fire & Forget | video 制御 (`Ubi.media.*`) |
-| `NETWORK_FETCH` | RPC | HTTP リクエスト (`Ubi.fetch`) |
-| `CMD_LOG` | Fire & Forget | ログ (`Ubi.log`) |
-
-**RPC** は `id` フィールドを持ち、Host が `EVT_RPC_RESPONSE` で応答する（タイムアウト 10s）。
-
-### Host → Guest（ModHostEvent）
-
-| type | 説明 |
-|---|---|
-| `EVT_LIFECYCLE_INIT` | 初期化（code / worldId / myUserId） |
-| `EVT_LIFECYCLE_TICK` | フレーム更新（deltaTime ms） |
-| `EVT_INPUT` | 入力イベントバッチ（MOUSE_MOVE / MOUSE_DOWN / KEY_DOWN 等） |
-| `EVT_PLAYER_JOINED` | ユーザー入室 |
-| `EVT_PLAYER_LEFT` | ユーザー退室 |
-| `EVT_PLAYER_CURSOR_MOVED` | 他ユーザーのカーソル移動 |
-| `EVT_SCENE_ENTITY_UPDATED` | 購読中エンティティ更新 |
-| `EVT_NETWORK_BROADCAST` | 他ユーザーからのブロードキャスト受信 |
-| `EVT_RPC_RESPONSE` | RPC 応答 |
-| `EVT_CUSTOM` | mod独自イベント（Host → Worker） |
+- **Guest → Host（ModGuestCommand）**: Worker から本体への依頼。結果の要るもの（Entity の取得・作成・更新、`fetch`、素材、身元証明など）は RPC で、`id` を付けて送り、Host が `EVT_RPC_RESPONSE` で答える（10 秒で時間切れ）。それ以外（描画・ログ・broadcast など）は送りっぱなし。
+- **Host → Guest（ModHostEvent）**: 初期化・毎フレーム・入力・参加者の出入り・見ている Entity の変化・broadcast の受信・メディアや描く面の状態など。
 
 ### 初期化シーケンスの注意点
 
@@ -162,15 +164,15 @@ fetch は接続先ドメインごとに承認する。詳細は [`API.md`](./API
 | チャネル | 用途 | 保存 | 頻度 |
 |---|---|---|---|
 | **Reliable State** | 位置確定・色変更・ロック | インスタンスのメモリ | 低（1-10Hz / アクション終了時） |
-| **Volatile Stream** | ドラッグ中・カーソル・描画軌跡 | なし（ブロードキャストのみ） | 高（30-60Hz） |
+| **Volatile Stream** | ドラッグ中・カーソル・描画軌跡 | なし（ブロードキャストのみ） | 高 |
 
-`stream` は 30ms（33Hz）を目安にスロットリングする。
+Reliable State は WebSocket の `entity:create`・`entity:patch`・`entity:delete`、Volatile Stream は `entity:ephemeral`（とカーソル）で送る。
 
 ### 楽観的ロック（Lock → Mutate → Release）
 
 1. ユーザーがオブジェクトに触れる → フロントで即座に `lockedBy: me` と仮定（レイテンシ隠蔽）
-2. 操作中は `stream` チャネルで座標・軌跡を配信
-3. 操作終了時に確定データを `PATCH`・`lockedBy: null` でロック解除
+2. 操作中は `entity:ephemeral` で座標・軌跡を配信
+3. 操作終了時に確定データを `entity:patch` で送り、`lockedBy: null` でロック解除
 
 切断時はサーバーが全 `lockedBy` を強制 `null` にリセット（デッドロック防止）。
 
@@ -201,11 +203,9 @@ WASM は禁止しない。WASM は `imports` で渡した関数しか呼べな�
 
 ## パフォーマンス設計
 
-詳細は `AGENTS.md` のパフォーマンス設計セクションを参照。
-
 | 最適化 | 場所 | 効果 |
 |---|---|---|
-| InputCollector MOUSE_MOVE デデュプ | `packages/sandbox` | フレームあたり mousemove を 1 件に集約（O(1)） |
+| InputCollector MOUSE_MOVE デデュプ | `packages/ui-renderer` | フレームあたり mousemove を 1 件に集約（O(1)） |
 | rAF バインドレス arrow field | `packages/sandbox` | 毎フレームの `bind()` アロケーション排除 |
 | ECS エンティティ配列 dirty flag キャッシュ | `packages/ecs` | エンティティ変化なし時の tick を O(1) に |
 

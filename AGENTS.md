@@ -42,7 +42,7 @@ modは `@ubichill/sdk` のみに依存する。Host/本体との直接結合は�
 - `@ubichill/ui-renderer`: VNode→DOM 描画・入力収集（host/guest 両側で共用）。
 - `@ubichill/frontend`: Host クライアントアプリ本体（UI + Socket/セッション/ルーティング/mod レジストリ）。
 - `@ubichill/core-components`: 本体の標準 Component（`core:*`）の定義・データ形式・検証。
-- `@ubichill/runtime`: 標準 Component の振る舞いの純粋計算（当たり判定・ボタンで動く部品の順番・フィードの差し込み・スポーン位置など）。React・DOM への接続は frontend の `world/` が持つ。
+- `@ubichill/runtime`: 標準 Component の振る舞いのうち React・DOM に触れない純粋計算（今は当たり判定。ボタンで動く部品の順番・フィードの差し込み・スポーン位置は frontend の `world/` から移す途中）。React・DOM への接続は frontend の `world/` が持つ。
 - `@ubichill/loader`: mod の取得・完全性検証・作者参照の解決・lock 構築（browser/Node 両対応、frontend と CLI が共有）。
 - `@ubichill/cli`: 作者向けコマンド `ubichill`（init・dev・build・install・update・publish など）。npm で公開。
 - `@ubichill/terminal`: 端末出力の書式（CLI・scripts・backend・db が共有）。
@@ -51,7 +51,7 @@ modは `@ubichill/sdk` のみに依存する。Host/本体との直接結合は�
 - `@ubichill/e2e`: プレビュー環境・ローカルに対するスモークテスト。
 - `@ubichill/sdk`: mod開発者向けAPI。`@ubichill/shared` や `@ubichill/ecs` の必要な定数・型・計算ロジックを内部にインラインバンドルし、外部依存ゼロ（zero-dependency）で提供する。
 
-パッケージ境界の詳細と CI で検査する依存方向は [アーキテクチャ](docs/ARCHITECTURE.md#パッケージ責務) を参照。
+パッケージ間で依存してよい向きの表は [アーキテクチャの「依存の向き」](docs/ARCHITECTURE.md#依存の向き)。依存を足す前に表を確かめ、無い向きは表を先に変える。
 
 ### backend の層（詳細と理由は `packages/backend/src/README.md` の「層の規則」）
 - `routes/`・`middleware/` は `@ubichill/db` を値で import しない（型だけ可）。DB を 1 回引くだけでも services を呼ぶ。CI の `pnpm check:architecture` が落とす。
