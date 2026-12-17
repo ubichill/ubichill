@@ -7,10 +7,14 @@ import type { ComponentCategory, EntityComponentDef, InitialEntity } from '@ubic
 import { hasUiButton } from '../../../world/entityButton';
 import { buildUniqueEntityId } from './entityTree';
 
-/** 押すボタンが要るスクリプトと、その名前（ポータルは無ければ自分の丸い窓を出すので入れない） */
-const BUTTON_SCRIPTS: ReadonlyMap<string, string> = new Map([
-    [CORE_COMPONENT_TYPES.warp, 'ワープ'],
-    [CORE_COMPONENT_TYPES.switch, 'スイッチ'],
+/**
+ * 押すボタンが要るスクリプトの名前と、何も描かない Entity に足すボタンの文字（ポータルは無ければ自分の丸い窓を出すので入れない）。
+ * リミックスの文字は、ワールドの詳細の「コピーして編集」にそろえる。
+ */
+const BUTTON_SCRIPTS: ReadonlyMap<string, { name: string; buttonText: string }> = new Map([
+    [CORE_COMPONENT_TYPES.warp, { name: 'ワープ', buttonText: 'ワープ' }],
+    [CORE_COMPONENT_TYPES.switch, { name: 'スイッチ', buttonText: 'スイッチ' }],
+    [CORE_COMPONENT_TYPES.remix, { name: 'リミックス', buttonText: 'コピーして編集' }],
 ]);
 
 /** 上に塗りなしのボタンを重ねても、押す以外の操作を奪わない絵 */
@@ -71,7 +75,7 @@ function newButtonData(
  * scriptType を足す前に、押すボタンを用意する。すでにあれば何もしない。
  * - 看板などの UI があれば、最初の UI を押せるようにする
  * - イメージ・テキストだけなら、塗りなしのボタンを重ねて絵を押せるようにする
- * - 何も描かない Entity には、text（無ければスクリプトの名前）の入った白い四角のボタンを足す
+ * - 何も描かない Entity には、text（無ければスクリプトごとの文字）の入った白い四角のボタンを足す
  * - ポータル・動画・mod の見た目があれば足さない
  */
 export function withButtonFor(
@@ -80,8 +84,8 @@ export function withButtonFor(
     categoryOf: (type: string) => ComponentCategory | undefined,
     text = '',
 ): InitialEntity {
-    const name = BUTTON_SCRIPTS.get(scriptType);
-    if (!name || entityHasButton(entity)) return entity;
+    const script = BUTTON_SCRIPTS.get(scriptType);
+    if (!script || entityHasButton(entity)) return entity;
     const uiIndex = entity.components.findIndex((c) => c.type === CORE_COMPONENT_TYPES.ui);
     if (uiIndex !== -1) {
         return {
@@ -91,7 +95,7 @@ export function withButtonFor(
             ),
         };
     }
-    const data = newButtonData(entity, text.trim() || name, categoryOf);
+    const data = newButtonData(entity, text.trim() || script.buttonText, categoryOf);
     if (!data) return entity;
     const takenIds = entity.components.map((c) => c.id).filter((id): id is string => !!id);
     const button: EntityComponentDef = { id: buildUniqueEntityId('ui', takenIds), type: CORE_COMPONENT_TYPES.ui, data };
@@ -117,7 +121,7 @@ export function findButtonlessScripts(
     entities: readonly InitialEntity[],
 ): Array<{ entityId: string; message: string }> {
     return entities.flatMap((entity) => {
-        const names = [...new Set(entity.components.flatMap((c) => BUTTON_SCRIPTS.get(c.type) ?? []))];
+        const names = [...new Set(entity.components.flatMap((c) => BUTTON_SCRIPTS.get(c.type)?.name ?? []))];
         const own =
             names.length > 0 && !entityHasButton(entity)
                 ? [

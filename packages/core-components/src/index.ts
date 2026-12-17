@@ -4,6 +4,7 @@ import { ImageDataSchema } from './image/schema.js';
 import { PortalDataSchema } from './portal/schema.js';
 import { CORE_COMPONENT_TYPES, type CoreComponentType } from './public.js';
 import { readCoreData, unknownKeysOf } from './read.js';
+import { RemixDataSchema } from './remix/schema.js';
 import { SpawnDataSchema } from './spawn/schema.js';
 import { SwitchDataSchema } from './switch/schema.js';
 import { TextDataSchema } from './text/schema.js';
@@ -18,6 +19,7 @@ export * from './image/index.js';
 export * from './portal/index.js';
 export * from './public.js';
 export * from './read.js';
+export * from './remix/index.js';
 export * from './spawn/index.js';
 export * from './switch/index.js';
 export * from './text/index.js';
@@ -57,6 +59,8 @@ export function coreComponentSchema(type: CoreComponentType) {
             return FeedDataSchema;
         case CORE_COMPONENT_TYPES.video:
             return VideoDataSchema;
+        case CORE_COMPONENT_TYPES.remix:
+            return RemixDataSchema;
     }
 }
 

@@ -243,7 +243,7 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
                 type: 'boolean',
                 default: false,
                 label: 'ボタンにする',
-                help: '押せるようにして、押したときに同じ Entity のスクリプト（ワープ・スイッチ・ポータル）を動かします。',
+                help: '押せるようにして、押したときに同じ Entity のスクリプト（ワープ・スイッチ・ポータル・リミックス）を動かします。',
             },
             markup: {
                 type: 'string',
@@ -379,6 +379,17 @@ export const CORE_ENTITY_KINDS: AvailableEntityKind[] = [
                 help: `押すと、インスタンスの全員の画面で、選んだ Entity（とその子）の見える・見えないが切り替わります。最初から隠すものは、ヒエラルキーの目で隠します。${PRESSED_BY_UI_HELP}`,
             },
         },
+        viewKind: 'jsx',
+    },
+    {
+        modName: 'core',
+        kind: CORE_COMPONENT_TYPES.remix,
+        category: 'script',
+        displayName: 'リミックス',
+        suggestSize: true,
+        defaultTransform: { w: 220, h: 56 },
+        // 項目は無い。いつも置いたワールドのコピーを開き、置くことがコピーを勧める印になる
+        dataFields: {},
         viewKind: 'jsx',
     },
     {

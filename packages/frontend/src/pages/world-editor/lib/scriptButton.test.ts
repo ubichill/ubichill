@@ -31,6 +31,12 @@ describe('ワープ・スイッチを足すと、押すボタンも用意する'
         expect(next.transform).toMatchObject({ w: 200, h: 56 });
     });
 
+    it('リミックスのボタンの文字は、名前ではなくワールドの詳細と同じ「コピーして編集」', () => {
+        const next = add(entity(), 'core:remix');
+        expect(next.components.map((c) => c.type)).toEqual(['core:ui', 'core:remix']);
+        expect(next.components[0]?.data).toMatchObject({ text: 'コピーして編集', button: true });
+    });
+
     it('イメージ・テキストの Entity には塗りなしのボタンを重ねる（扉の絵を押すとワープ）', () => {
         for (const visual of ['core:image', 'core:text']) {
             const next = add(entity([{ id: 'art', type: visual, data: {} }]), 'core:switch');
@@ -136,6 +142,15 @@ describe('findButtonlessScripts', () => {
         expect(findButtonlessScripts(world)).toEqual([
             { entityId: 'door', message: expect.stringContaining('ワープ・スイッチを押すボタンがありません') },
             { entityId: 'lamp', message: expect.stringContaining('スイッチを押すボタンがありません') },
+        ]);
+    });
+
+    it('ボタンの無いリミックスも、名前で知らせる', () => {
+        expect(findButtonlessScripts([entity([{ id: 'remix', type: 'core:remix', data: {} }])])).toEqual([
+            {
+                entityId: 'door',
+                message: 'リミックスを押すボタンがありません。UI を足して「ボタンにする」をオンにしてください',
+            },
         ]);
     });
 
