@@ -8,10 +8,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFile
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import {
+    COMPONENT_CATEGORIES,
     compareVersions,
     type DataFieldsLike,
     detectCapabilities,
-    frameMediaTargets,
+    isComponentCategory,
     MOD_EXPORTS_GLOBAL_NAME,
     type ModLockComponent,
     type ModLockEntry,
@@ -21,6 +22,7 @@ import {
     type PrefabFields,
     previewImageProblems,
     previewImageRefs,
+    retiredRefFields,
     validatePackagePrefabs,
 } from '@ubichill/shared';
 import { colorEnabled, formatBytes, formatDuration, type Logger, silentLogger } from '@ubichill/terminal';
@@ -224,21 +226,27 @@ function parseValue(src: string, pos: ParsePos): unknown {
     throw new Error(`config: 未対応のトークン (pos ${pos.i}): ${JSON.stringify(src.slice(pos.i, pos.i + 20))}`);
 }
 
+/** 本体から無くなった部品（参照で指しても、Host は何もしない） */
 /**
- * `mediaTargets`（自分の枠に描く動画）と、`core:media` を指す参照フィールドで同じ名前を使っているもの。
- * どちらも `Ubi.media.*` の targetId になるので、同じ名前だと 1 つの targetId に `<video>` が 2 つできる
- * （Host は参照の方を使う）。ビルドで止めて名前を分けてもらう。
+ * 無くなった本体の部品（`core:media`）を `component` に書いた参照フィールド。指しても Host は動画を描かないので、
+ * ビルドで止めて、自分の枠に描く `mediaTargets` へ移ってもらう。
  */
-export function mediaTargetCollisions(config: Record<string, unknown> | null): string[] {
-    const mediaTargets = Array.isArray(config?.mediaTargets)
-        ? config.mediaTargets.filter((t): t is string => typeof t === 'string')
-        : [];
+export function retiredComponentRefs(config: Record<string, unknown> | null): string[] {
     const dataFields =
         typeof config?.dataFields === 'object' && config.dataFields !== null
             ? (config.dataFields as DataFieldsLike)
             : undefined;
-    const framed = new Set(frameMediaTargets(mediaTargets, dataFields));
-    return mediaTargets.filter((name) => !framed.has(name));
+    return retiredRefFields(dataFields);
+}
+
+/**
+ * `config.category`（部品の種類）の書き間違い（純粋）。無い・正しければ null。
+ * manifest の schema は知らない種類も通す（古い Host が mod ごと断らないため）ので、ビルドで止める。
+ */
+export function componentCategoryProblem(componentType: string, config: Record<string, unknown> | null): string | null {
+    const category = config?.category;
+    if (category === undefined || isComponentCategory(category)) return null;
+    return `[${componentType}] category は ${COMPONENT_CATEGORIES.map((c) => `'${c}'`).join('・')} のどれかで書いてください（${JSON.stringify(category)}）`;
 }
 
 /** `export const config =` の内容を JSON 互換リテラルとしてのみ抽出する（コード実行なし）。 */
@@ -610,7 +618,18 @@ export async function compileMod(modDir: string, log: Logger = silentLogger): Pr
             continue;
         }
 
-        const dataOnly = dataOnlyEntryFromSource(componentType, readFileSync(workerPath, 'utf-8'), log);
+        const source = readFileSync(workerPath, 'utf-8');
+        const config = extractConfigFromCode(source);
+        const categoryProblem = componentCategoryProblem(componentType, config);
+        if (categoryProblem) throw new Error(categoryProblem);
+        // データだけの型も見る。esbuild でまとめる前に止める
+        const retired = retiredComponentRefs(config);
+        if (retired.length > 0) {
+            throw new Error(
+                `[${componentType}] ${retired.join(', ')} は core:media を指しています。core:media は無くなりました。動画は mediaTargets で自分の枠に描いてください`,
+            );
+        }
+        const dataOnly = dataOnlyEntryFromSource(componentType, source, log);
         if (dataOnly) {
             versionedComponents[componentType] = dataOnly;
             log.info(`  ${componentType} はデータだけの型（Worker なし）`);
@@ -634,20 +653,10 @@ export async function compileMod(modDir: string, log: Logger = silentLogger): Pr
         const bytes = encoder.encode(code);
         files.set(`${componentName}/${outFilename}`, bytes);
 
-        // config からメタデータを取得
-        const srcCode = readFileSync(workerPath, 'utf-8');
-        const config = extractConfigFromCode(srcCode);
-        const collisions = mediaTargetCollisions(config);
-        if (collisions.length > 0) {
-            throw new Error(
-                `[${componentType}] mediaTargets の ${collisions.join(', ')} は core:media を指す参照フィールドと同じ名前です。どちらも Ubi.media の targetId になるので、名前を分けてください`,
-            );
-        }
-
         // capability をコードから自動検出。
         // `export default`（ui:render の自動マウント対象）は globalName バンドル後には
-        // 文字列として残らないため、生ソース（srcCode）も検出対象に含める。
-        const detected = detectCapabilities(`${code}\n${srcCode}`);
+        // 文字列として残らないため、生ソース（source）も検出対象に含める。
+        const detected = detectCapabilities(`${code}\n${source}`);
         const declaredCapabilities = Array.isArray(config?.capabilities) ? (config.capabilities as string[]) : [];
 
         // 宣言された capability と検出結果を突き合わせて警告
@@ -709,7 +718,7 @@ export async function compileMod(modDir: string, log: Logger = silentLogger): Pr
                 : [],
         ),
     );
-    validatePackagePrefabs(id, prefabs, versionedComponents as PrefabFields);
+    validatePackagePrefabs(id, prefabs, versionedComponents as PrefabFields, { unknownCore: 'reject' });
     // 見た目の画像（mod のサムネイル・Component・プレハブ）は assets/ の画像を指す。hash は assetIntegrity で固定される
     const imageProblems = previewImageProblems(
         previewImageRefs({

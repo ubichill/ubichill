@@ -24,7 +24,10 @@ export type RuntimeFeature =
     | 'identity'
     /** `Ubi.event.emit` の `{ ref }` と `scope: 'referrers'`（参照フィールドでの配送）。古い Host は届けずに捨てる */
     | 'event:ref'
-    /** `component: 'core:media'` の参照を `Ubi.media.*` の描画先にする。古い Host は `<video>` を作らない */
+    /**
+     * `component: 'core:media'` の参照を `Ubi.media.*` の描画先にする。core:media は無くなったので、この SDK では常に false。
+     * 動画は `mediaTargets` で自分の枠に描く
+     */
     | 'media:surface'
     /** `Ubi.canvas` のストロークの `mode: 'erase'` と `Ubi.canvas.replaceStrokes`。古い Host は消しゴムを描き足しとして描き、描き直しを捨てる */
     | 'canvas:erase'
@@ -67,7 +70,6 @@ const HOST_FEATURE_PROTOCOL: Partial<Record<RuntimeFeature, number>> = {
     asset: 4,
     identity: 5,
     'event:ref': 6,
-    'media:surface': 6,
     'canvas:erase': 7,
     surface: 8,
     feed: 9,
@@ -101,9 +103,13 @@ export function detectEngineFeatures(env: RuntimeEnvironment): ReadonlySet<Runti
     return new Set(candidates.filter(([, ok]) => ok).map(([feature]) => feature));
 }
 
+/** 本体から無くなった機能（型は残し、どの Host でも使えないと答える） */
+const RETIRED_FEATURES: ReadonlySet<RuntimeFeature> = new Set(['media:surface']);
+
 export function createRuntimeModule(getProtocolVersion: () => number, env: RuntimeEnvironment): RuntimeModule {
     const engine = detectEngineFeatures(env);
     const supports = (feature: RuntimeFeature): boolean => {
+        if (RETIRED_FEATURES.has(feature)) return false;
         const since = HOST_FEATURE_PROTOCOL[feature];
         return since === undefined ? engine.has(feature) : getProtocolVersion() >= since;
     };

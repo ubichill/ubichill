@@ -20,6 +20,7 @@ export function defaultForType(spec: DataFieldSpec): unknown {
         case 'string':
         case 'url':
         case 'image':
+        case 'video':
             return '';
         case 'number':
             return 0;

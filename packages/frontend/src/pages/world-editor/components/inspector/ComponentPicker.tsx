@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { PreviewImage } from '@/components/mods/PreviewImage';
 import { css, cx } from '@/styled-system/css';
 import type { AvailableEntityKind } from '../../hooks/useAvailableEntityKinds';
-import { componentPickerItems } from '../../lib/componentPicker';
+import { componentPickerSections } from '../../lib/componentPicker';
 import { COMPONENT_DRAG_MIME } from '../../lib/dnd';
+import { KindThumb } from '../PartIcon';
 
 interface ComponentPickerProps {
     availableKinds: AvailableEntityKind[];
@@ -23,8 +23,33 @@ const thumbBox = css({
     color: 'textSubtle',
 });
 
+const pickerRow = css({
+    width: '100%',
+    display: 'flex',
+    alignItems: 'center',
+    gap: '12px',
+    p: '8px 12px',
+    bg: 'transparent',
+    border: 'none',
+    textAlign: 'left',
+    cursor: 'pointer',
+    _hover: { bg: 'surfaceAccent' },
+    _focusVisible: { bg: 'surfaceAccent', outline: 'none' },
+});
+
+const sectionHeading = css({
+    position: 'sticky',
+    top: 0,
+    zIndex: 1,
+    p: '6px 12px 4px',
+    bg: 'background',
+    fontSize: '11px',
+    fontWeight: '600',
+    color: 'textMuted',
+});
+
 /**
- * 新しい Component の追加。押すと見た目の画像つきの一覧を開き、選ぶとそのまま追加する。
+ * 新しい Component の追加。押すと見た目の画像つきの一覧を種類（見た目・スクリプト・データ）ごとに開き、選ぶとそのまま追加する。
  * アセット欄の Component をここへドラッグしても追加できる。
  */
 export function ComponentPicker({ availableKinds, onAdd }: ComponentPickerProps) {
@@ -32,7 +57,7 @@ export function ComponentPicker({ availableKinds, onAdd }: ComponentPickerProps)
     const [query, setQuery] = useState('');
     const [dragOver, setDragOver] = useState(false);
     const root = useRef<HTMLDivElement>(null);
-    const items = useMemo(() => componentPickerItems(availableKinds, query), [availableKinds, query]);
+    const sections = useMemo(() => componentPickerSections(availableKinds, query), [availableKinds, query]);
 
     useEffect(() => {
         if (!open) return;
@@ -138,54 +163,53 @@ export function ComponentPicker({ availableKinds, onAdd }: ComponentPickerProps)
                             outline: 'none',
                         })}
                     />
-                    <ul aria-label="追加できる Component" className={css({ maxHeight: '320px', overflowY: 'auto' })}>
-                        {items.map(({ kind, label }) => (
-                            <li key={kind.kind}>
-                                <button
-                                    type="button"
-                                    onClick={() => add(kind.kind)}
-                                    className={css({
-                                        width: '100%',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        gap: '12px',
-                                        p: '8px 12px',
-                                        bg: 'transparent',
-                                        border: 'none',
-                                        textAlign: 'left',
-                                        cursor: 'pointer',
-                                        _hover: { bg: 'surfaceAccent' },
-                                        _focusVisible: { bg: 'surfaceAccent', outline: 'none' },
-                                    })}
-                                >
-                                    <span className={thumbBox}>
-                                        <PreviewImage source={kind.thumbnail} alt="" fallback={<KindIcon />} />
-                                    </span>
-                                    <span className={css({ minWidth: 0 })}>
-                                        <span
-                                            className={css({
-                                                display: 'block',
-                                                fontSize: '13px',
-                                                fontWeight: '600',
-                                                color: 'text',
-                                            })}
-                                        >
-                                            {label}
-                                        </span>
-                                        <span
-                                            className={cx(
-                                                css({ display: 'block', fontSize: '11px', color: 'textSubtle' }),
-                                                css({ overflowWrap: 'anywhere' }),
-                                            )}
-                                        >
-                                            {kind.kind}
-                                        </span>
-                                    </span>
-                                </button>
-                            </li>
+                    <div
+                        role="group"
+                        aria-label="追加できる Component"
+                        className={css({ maxHeight: '320px', overflowY: 'auto' })}
+                    >
+                        {sections.map((section) => (
+                            <section key={section.category} aria-label={section.label}>
+                                <h3 className={sectionHeading}>{section.label}</h3>
+                                <ul>
+                                    {section.items.map(({ kind, label }) => (
+                                        <li key={kind.kind}>
+                                            <button type="button" onClick={() => add(kind.kind)} className={pickerRow}>
+                                                <span className={thumbBox}>
+                                                    <KindThumb kind={kind} />
+                                                </span>
+                                                <span className={css({ minWidth: 0 })}>
+                                                    <span
+                                                        className={css({
+                                                            display: 'block',
+                                                            fontSize: '13px',
+                                                            fontWeight: '600',
+                                                            color: 'text',
+                                                        })}
+                                                    >
+                                                        {label}
+                                                    </span>
+                                                    <span
+                                                        className={cx(
+                                                            css({
+                                                                display: 'block',
+                                                                fontSize: '11px',
+                                                                color: 'textSubtle',
+                                                            }),
+                                                            css({ overflowWrap: 'anywhere' }),
+                                                        )}
+                                                    >
+                                                        {kind.kind}
+                                                    </span>
+                                                </span>
+                                            </button>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </section>
                         ))}
-                    </ul>
-                    {items.length === 0 && (
+                    </div>
+                    {sections.length === 0 && (
                         <p className={css({ p: '12px', fontSize: '13px', color: 'textMuted' })}>
                             {query ? '一致する Component はありません' : '追加できる Component がありません'}
                         </p>
@@ -193,22 +217,5 @@ export function ComponentPicker({ availableKinds, onAdd }: ComponentPickerProps)
                 </div>
             )}
         </div>
-    );
-}
-
-function KindIcon() {
-    return (
-        <svg
-            width="20"
-            height="20"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            aria-hidden="true"
-        >
-            <rect x="4" y="4" width="16" height="16" rx="2" />
-            <path d="M9 9h.01M15 9h.01M9 15h.01M15 15h.01" strokeWidth="2.5" strokeLinecap="round" />
-        </svg>
     );
 }

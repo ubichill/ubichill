@@ -21,13 +21,14 @@ import {
     insertEntityAfter,
     moveEntity,
     nextRootZ,
-    pathKey,
     renameEntityById,
     setEntityName,
+    toggledVisibility,
     updateEntityAt,
 } from '../lib/entityTree';
 import { placementFor } from '../lib/prefabPlacement';
 import { fieldsOfKinds } from '../lib/referenceProblems';
+import { categoryLookup } from '../lib/scriptButton';
 import type { AvailableEntityKind } from './useAvailableEntityKinds';
 import { useEntityClipboard } from './useEntityClipboard';
 
@@ -42,7 +43,6 @@ interface UseEntityOpsOptions {
         selectComponent: (componentIndex: number | null) => void;
         setSelectedPath: React.Dispatch<React.SetStateAction<EntityPath | null>>;
         setSelectedComponentIndex: React.Dispatch<React.SetStateAction<number | null>>;
-        setHiddenPaths: React.Dispatch<React.SetStateAction<Set<string>>>;
     };
     /** いま見えている範囲の真ん中（ワールド座標）。新しく置くものはここに出す。分からなければ null */
     viewCenter: () => { x: number; y: number } | null;
@@ -65,6 +65,8 @@ export interface UseEntityOpsResult {
     handleDuplicateEntity: (path: EntityPath) => void;
     handleEnterChild: (path: EntityPath) => void;
     patchEntityTransform: (path: EntityPath, patch: Partial<InitialEntity['transform']>) => void;
+    /** 隠す・見せる（Entity の visible を書き換える） */
+    handleToggleVisible: (path: EntityPath) => void;
     hasClipboard: boolean;
 }
 
@@ -78,6 +80,8 @@ export function useEntityOps({
     const clipboard = useEntityClipboard();
     // 複製・貼り付け・改名で参照を付け替えるのに、どのフィールドが参照かを mod の宣言から引く
     const fieldsOf = useMemo(() => fieldsOfKinds(kinds), [kinds]);
+    // ワープ・スイッチに足すボタンを、絵の上に重ねるか（塗りなし）・名前の入った四角にするかを決めるのに使う
+    const categoryOf = useMemo(() => categoryLookup(kinds), [kinds]);
 
     const patchEntityTransform = useCallback(
         (path: EntityPath, patch: Partial<InitialEntity['transform']>) => {
@@ -85,6 +89,11 @@ export function useEntityOps({
                 updateEntityAt(prev, path, (e) => ({ ...e, transform: { ...e.transform, ...patch } })),
             );
         },
+        [updateEntities],
+    );
+
+    const handleToggleVisible = useCallback(
+        (path: EntityPath) => updateEntities((prev) => updateEntityAt(prev, path, toggledVisibility)),
         [updateEntities],
     );
 
@@ -134,7 +143,8 @@ export function useEntityOps({
             const created = entityWithComponentAt(componentType, kind, point, entities, worldSize);
             updateEntities((prev) => [...prev, created]);
             selection.selectEntity([entities.length]);
-            selection.selectComponent(0);
+            // 足した部品（ボタンを一緒に足したときも最後に並ぶ）
+            selection.selectComponent(created.components.length - 1);
         },
         [definition.spec.initialEntities, kinds, worldSize, updateEntities, selection],
     );
@@ -143,26 +153,18 @@ export function useEntityOps({
         (path: EntityPath, componentType: string) => {
             const kind = kinds.find((k) => k.kind === componentType);
             const target = getEntityAt(definition.spec.initialEntities, path);
-            updateEntities((prev) => updateEntityAt(prev, path, (e) => withComponentAdded(e, componentType, kind)));
+            const add = (e: InitialEntity) => withComponentAdded(e, componentType, kind, categoryOf);
+            updateEntities((prev) => updateEntityAt(prev, path, add));
             selection.selectEntity(path);
-            selection.selectComponent(target?.components.length ?? 0);
+            // 足した部品（ボタンを一緒に足したときも最後に並ぶ）
+            selection.selectComponent(target ? add(target).components.length - 1 : 0);
         },
-        [kinds, updateEntities, definition.spec.initialEntities, selection],
+        [kinds, categoryOf, updateEntities, definition.spec.initialEntities, selection],
     );
 
     const handleDeleteEntity = useCallback(
         (path: EntityPath) => {
             updateEntities((prev) => deleteEntityAt(prev, path));
-            // 削除された path 以下の hiddenPaths キーを破棄 (path index ずれは諦めて単純化)
-            selection.setHiddenPaths((prev) => {
-                const next = new Set<string>();
-                const removedKey = pathKey(path);
-                for (const k of prev) {
-                    if (k === removedKey || k.startsWith(`${removedKey}-`)) continue;
-                    next.add(k);
-                }
-                return next;
-            });
             selection.setSelectedPath((cur) => adjustPathAfterDelete(cur, path));
             selection.setSelectedComponentIndex(null);
         },
@@ -200,10 +202,9 @@ export function useEntityOps({
     const handleMoveEntity = useCallback(
         (from: EntityPath, to: EntityPath | null) => {
             updateEntities((prev) => moveEntity(prev, from, to));
-            // 移動後の selectedPath / hiddenPaths は厳密追跡が難しいので解除する
+            // 移動後の selectedPath は厳密追跡が難しいので解除する
             selection.setSelectedPath(null);
             selection.setSelectedComponentIndex(null);
-            selection.setHiddenPaths(new Set());
         },
         [updateEntities, selection],
     );
@@ -282,6 +283,7 @@ export function useEntityOps({
         handleDuplicateEntity,
         handleEnterChild,
         patchEntityTransform,
+        handleToggleVisible,
         hasClipboard: clipboard.hasClipboard,
     };
 }

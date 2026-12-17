@@ -1,7 +1,7 @@
 import { type ComponentInstance, resolveOverlayMode } from '@ubichill/shared';
 import type React from 'react';
 
-/** Entity の置き場所（overlay の角を含む）。掴む・持つは無い（core:media はクライアントから動かせない）。 */
+/** Entity の置き場所（overlay の角を含む）。掴む・持つは無い（本体の部品はクライアントから動かせない）。 */
 export function surfacePlacement(entity: Pick<ComponentInstance, 'transform' | 'overlay'>): React.CSSProperties {
     const { x, y, z, w, h, scale, rotation } = entity.transform;
     const overlayMode = resolveOverlayMode(entity.overlay);

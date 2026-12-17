@@ -96,36 +96,32 @@ Host が持つ Component。mod を読み込まずに使え、`dependencies` に�
 | 型 | 役割 | `data` |
 |---|---|---|
 | `core:collider` | 当たり判定の形 | `shape: rect`（`size: { w, h }` か `entity`）または `shape: circle`（`radius`）。`offset`・`isTrigger`・`layer`・`mask` |
-| `core:media` | 動画を描く場所（Unity の MeshRenderer に当たる）。何を再生するかは、参照フィールドでこの Entity を指した mod が決める。1 つの面を指せる出力は 1 つだけ（2 つ以上が指す・1 Entity に 2 つ置くと何も描かない）。描けるのはワールド定義に置いた Component の出力だけ（部屋の中で作られた Component は数えない） | `fit: contain`（既定・全体を見せる）か `cover`（枠を埋める） |
+| `core:video` | 動画のファイル（MP4・WebM）を Entity の矩形に流す。見る人ごとに流れ、部屋の全員で位置はそろえない。押せない（下のものの操作を邪魔しない）。動きを減らす設定の人・裏のタブ・エディタでは止まる | `src`: http(s) の URL（このサーバーに上げた動画・外のサイトの動画のファイル）か `asset:<パス>`（空なら枠だけ描く。YouTube などのページの URL は断る）。`fit`: `contain`（既定）か `cover`。`loop`: くり返す（既定 true）。`sound`: 音を出す（既定 false。見る人がページを操作するまでは音なし。HUD の「音声」に従う） |
 | `core:ui` | Entity の大きさの四角（FigJam の図形と同じ考え方）。テキストを入れられ、ボタンにすると押したときに同じ Entity のスクリプト（`core:warp`・`core:switch`・`core:portal`）を動かす | `text`（2,000 文字まで）・`size`・`color`・`align`（既定 `center`）・`bold`。`fill`・`border`: `#RRGGBB` か `transparent`（既定）。`borderWidth`: px（0〜20、既定 2）。`radius`: 角丸の px（0〜1000、既定 0）。`button`: 押せるようにする（既定 false）。`markup`: HTML 風の文字列（2 万文字まで。書くとテキストの代わりに描く。上級者向け）。書いていない項目は描かない（塗りなし・枠なし） |
 | `core:image` | 画像（絵・写真・看板の絵）。大きさは `transform` の `w`・`h` | `src`: http(s) の URL（エディタの「アップロード」でこのサーバーに置ける）。`fit`: `contain`（既定）・`cover`・`fill`。`alt`: 説明（200 文字まで）。`motion`: `none`（既定）・`sway`（ゆれる）・`float`（ふわふわ）・`breathe`（呼吸）・`flicker`（ゆらめき）。動きを減らした人には止まって見える |
 | `core:text` | 文字（看板・案内）。改行はそのまま出す | `text`（2,000 文字まで）。`size`: px（8〜200、既定 24）。`color`: `#RRGGBB`。`background`: `#RRGGBB` か `transparent`（既定）。`align`: `left`・`center`・`right`。`bold` |
 | `core:portal` | 押すと、ほかのワールドのパブリックの部屋へ移るポータル（確かめてから今の部屋を出る。人のいちばん多い部屋に入り、無ければ作る。行き先がプライベートのワールドなら鍵を出して押せない）。行き先のワールドのサムネイルを丸い窓に出し、上に名前を出す（Ubichill の画面とエディタだけ。world.html では印だけ） | `world`: 行き先（`@ID/名前`・このサーバーのワールドの ID・ワールドの http(s) URL）。`source`・`item`: 行き先を、指したフィードの部品の何件目かのインスタンスにする（下の `core:feed`。行き先のワールドと人数を出す。その件が無いときは `world` へ、それも空なら押せない）。`label`: ポータルの名前（60 文字まで。空なら行き先のワールドの名前、引けなければ「ポータル」） |
 | `core:feed` | データの部品: フィード（本体が配る、ワールドから読める情報）を見る人ごとに読む。描かない（エディタでだけ名札を出す）。UI・テキスト・イメージ・ポータルが `source`（この Entity の ID）と `item`（何件目か、1 から）で指す。指した件が無い・まだ読めていない UI・テキスト・イメージは描かない。UI のボタンで動かすポータルは、その UI が見せている件へ移る（カードのポータルには `source` を書かなくてよい。押したときに一覧からその件が消えていれば、読み直した一覧の同じ番目へ）。エディタの「画面から撮る」では、フィードを指した部品に今の値を描かない（ほかのワールドのその時の名前をサムネイルに残さない）。読む側は知らないフィード名・上限（20）を超える件数を断らず、件が無いもの・上限に丸めたものとして読む。テキスト・UI の `text` の `{worldName}`・`{people}`・`{capacity}` はその件の値に置き換える（`markup` には差し込まない）。イメージはその件の画像（ワールドのサムネイル）を描く | `feed`: `instances.lively`（このサーバーの、だれでもそのまま入れるインスタンスのうち 2 人以上いるものを人数の多い順に）。`limit`: 読む件数（1 以上、既定 5。20 を超える値は 20 として読む）。`excludeHere`: 今いるインスタンスを除く（既定 true） |
-| `core:warp` | 押すと、行き先の Entity が画面の中心に来るようにスクロールする（ワールドの中で見る場所を変えるだけ。本人の画面だけ） | `target`: 行き先の Entity の id（空なら押せない）。`label`: ボタンの名前（60 文字まで。空なら「ワープ」） |
-| `core:switch` | 押すと、対象の Entity（と子）の見える・見えないを部屋の全員の画面で切り替える。切り替えはインスタンスが行い、部屋ごとの状態（部屋が無くなると最初に戻る） | `targets`: Entity の id の列（32 個まで）。`label`: ボタンの名前（60 文字まで。空なら「スイッチ」） |
-| `core:remix` | 押すと確かめてから今のインスタンスを出て、このワールドのコピーを、押した人の新しいワールドとして編集画面で開く（元のワールドは変わらない。このサーバーのワールドでも、押した人が作者でもコピー）。行き先は書けず、いつも置いたワールド（作者がこの部品を置くことが、コピーを勧める印。[設計](../design/world-remix.md)）。Ubichill の画面でだけ押せる（world.html・エディタのプレビューでは押せない） | `label`: ボタンの名前（60 文字まで。空なら「コピーして編集」） |
+| `core:warp` | 押すと、行き先の Entity が画面の中心に来るようにスクロールする（ワールドの中で見る場所を変えるだけ。本人の画面だけ）。自分では描かない | `target`: 行き先の Entity の id（空なら押せない）。`label`: 読み上げの名前（60 文字まで） |
+| `core:switch` | 押すと、対象の Entity（と子）の見える・見えないを部屋の全員の画面で切り替える。切り替えはインスタンスが行い、部屋ごとの状態（部屋が無くなると最初に戻る）。自分では描かない | `targets`: Entity の id の列（32 個まで）。`label`: 読み上げの名前（60 文字まで） |
+| `core:remix` | 押すと確かめてから今のインスタンスを出て、このワールドのコピーを、押した人の新しいワールドとして編集画面で開く（元のワールドは変わらない。このサーバーのワールドでも、押した人が作者でもコピー）。行き先は書けず、いつも置いたワールド（作者がこの部品を置くことが、コピーを勧める印。[設計](../design/world-remix.md)）。Ubichill の画面でだけ押せる（world.html・エディタのプレビューでは押せない）。自分では描かない | `label`: 読み上げの名前（60 文字まで） |
 | `core:spawn` | スポーン。部屋に入ったとき、この Entity が画面の中心に来るようにスクロールする（複数あればどれか 1 つ。見えない印は使わない）。部屋では描かない | なし |
 
-`core:warp`・`core:switch`・`core:portal`・`core:remix` はスクリプト（押したときの動き）。同じ Entity に `button: true` の `core:ui` があれば、自分では何も描かず、その UI を押したときに動く。1 つのボタンで複数のスクリプトを動かせる。部屋の中で済むもの（`core:warp`・`core:switch`）を並び順に動かし、部屋を出るもの（`core:portal`・`core:remix`）は並びの最初の 1 つだけを最後に動かす（ポータルがワープより前に並んでいても最後。2 つ目からの部屋を出るものは動かず、最初のポータルの行き先が空・読めなくても 2 つ目へは移らない。エディタは動かないものに知らせを出す）。押した動きが終わるまで（ポータルなら移るのを確かめる画面に答えるまで）、同じボタンを押し直しても動かない。移る前に確かめる画面には、ポータルの `label`、無ければ行き先のワールドの名前、それも引けなければ UI のテキストか「ポータル」を出す。ボタンにした UI の `markup` は見た目だけで、中のリンクは押せない（押すとボタンとして動く）。ボタンにした UI が無ければ、標準のボタン（ポータルは行き先のサムネイルの丸い窓）を出す。`label` は標準のボタンの名前で、UI のボタンのテキストが空のときは読み上げの名前になる。
+`core:warp`・`core:switch`・`core:portal`・`core:remix` はスクリプト（押したときの動き）。同じ Entity に `button: true` の `core:ui` があれば、自分では何も描かず、その UI を押したときに動く。1 つのボタンで複数のスクリプトを動かせる。部屋の中で済むもの（`core:warp`・`core:switch`）を並び順に動かし、部屋を出るもの（`core:portal`・`core:remix`）は並びの最初の 1 つだけを最後に動かす（ポータルがワープより前に並んでいても最後。2 つ目からの部屋を出るものは動かず、最初のポータルの行き先が空・読めなくても 2 つ目へは移らない。エディタは動かないものに知らせを出す）。押した動きが終わるまで（ポータルなら移るのを確かめる画面に答えるまで）、同じボタンを押し直しても動かない。移る前に確かめる画面には、ポータルの `label`、無ければ行き先のワールドの名前、それも引けなければ UI のテキストか「ポータル」を出す。ボタンにした UI の `markup` は見た目だけで、中のリンクは押せない（押すとボタンとして動く）。`core:warp`・`core:switch`・`core:remix` は自分では何も描かないので、ボタンにした `core:ui` が無いと押せない（前の版の Ubichill は、ワープ・スイッチに標準のボタンを出していた。エディタは足すときにボタンも足し、無いままなら知らせる）。`core:portal` はボタンにした UI が無ければ行き先のサムネイルの丸い窓を出す。`label` は、ポータルでは丸い窓に出す名前、どれも UI のボタンのテキストが空のときの読み上げの名前。
 
 部屋にいる人がランチパッドから開くポータル（行き先が部屋。data は `room`・`expiresAt`・`ownerName`）も `core:portal` だが、インスタンスが作るもので、ワールドには書かない（[設計](../design/world-building.md#部屋で置くポータル)）。
 
-`core:image`・`core:text`・`core:portal`・`core:feed`・`core:remix` と、部品の `source`・`item`・`core:warp`・`core:switch`・`core:spawn`、`core:ui` のテキスト・四角・ボタン、Entity の `visible`・`name`、背景の画像、`overlay: backdrop`・`parallax`・背景の動画・`core:image` の `motion` は、足した後の版の Ubichill でしか使えない（`visible` を知らない版は、見える Entity として描く）。読む側が知らない部品を残すようになる前の版のサーバーは、定義の検査で断る。
+`core:image`・`core:text`・`core:portal`・`core:feed`・`core:video`・`core:remix` と、部品の `source`・`item`・`core:warp`・`core:switch`・`core:spawn`、`core:ui` のテキスト・四角・ボタン、Entity の `visible`・`name`、背景の画像、`overlay: backdrop`・`parallax`・背景の動画・`core:image` の `motion` は、足した後の版の Ubichill でしか使えない（`visible` を知らない版は、見える Entity として描く）。読む側が知らない部品を残すようになる前の版のサーバーは、定義の検査で断る。
 
 ```yaml
-- id: tv
+- id: rain
   transform: { x: 100, y: 100, w: 640, h: 360 }
   components:
-    - type: core:media
-      data: { fit: contain }
-- id: player
-  transform: { x: 100, y: 480 }
-  components:
-    - type: video-player:controls
-      data:
-        screen: tv            # core:media を持つ Entity
+    - type: core:video
+      data: { src: asset:rain.mp4, fit: cover }
 ```
+
+`core:media`（mod が参照で指して動画を描く場所）は無くなった。前の版のワールドに置いた `core:media` は、知らない本体の部品として残すだけで何も描かない（エディタが知らせる）。YouTube などを流すのは mod の動画プレイヤーで、動画は mod 自身の枠に描く。
 
 `core:ui` の `markup` は、mod の UI と同じ描画（Shadow DOM・許可リスト）で描く。
 

@@ -213,6 +213,10 @@ export function setEntityName(entities: InitialEntity[], id: string, input: stri
         : entities;
 }
 
+/** 隠す・見せるを切り替える。見せるときは visible を書かない（YAML に既定値を増やさない）。 */
+export const toggledVisibility = ({ visible, ...rest }: InitialEntity): InitialEntity =>
+    visible === false ? rest : { ...rest, visible: false };
+
 /**
  * Entity subtree をディープコピーし、自分と子孫全ての id を `taken` と衝突しないよう採番する。
  * children を含む全 entity が新 id を持つ (= 永続化したときに id 競合しない)。
@@ -272,13 +276,6 @@ export function resolveEntityIdByPathKey(entities: InitialEntity[], key: string)
     return getEntityAt(entities, path)?.id ?? null;
 }
 
-/** path とその全祖先 path のキーを返す。子の非表示判定に使う。 */
-export function pathAndAncestorKeys(path: EntityPath): string[] {
-    const out: string[] = [];
-    for (let i = 1; i <= path.length; i += 1) out.push(pathKey(path.slice(0, i)));
-    return out;
-}
-
 /** path が target または target の子孫であるか。 */
 export function isDescendantOrSelf(path: EntityPath, target: EntityPath): boolean {
     if (path.length < target.length) return false;
@@ -324,6 +321,24 @@ export function flattenForStage(entities: readonly InitialEntity[]): FlatEntityN
         walk(e, [i], { x: 0, y: 0, z: 0 });
     });
     return out;
+}
+
+/** 自分か祖先が隠れている（visible: false）Entity の path のキー。nodes は {@link flattenForStage} の並び（親が先）。 */
+export function concealedPathKeys(nodes: readonly FlatEntityNode[]): Set<string> {
+    return nodes.reduce((keys, { path, entity }) => {
+        const parentHidden = path.length > 1 && keys.has(pathKey(path.slice(0, -1)));
+        return entity.visible === false || parentHidden ? keys.add(pathKey(path)) : keys;
+    }, new Set<string>());
+}
+
+/**
+ * 自分か祖先が隠れている（visible: false）Entity の ID。木を直接たどるので、部品の無い Entity（プレハブの根・フォルダ）を挟んでも子孫まで隠す。
+ */
+export function concealedEntityIds(entities: readonly InitialEntity[], parentHidden = false): string[] {
+    return entities.flatMap((entity) => {
+        const hidden = parentHidden || entity.visible === false;
+        return [...(hidden ? [entity.id] : []), ...concealedEntityIds(entity.children ?? [], hidden)];
+    });
 }
 
 /** target path が from 削除後どう変わるかを計算する純関数。null なら影響なし。 */

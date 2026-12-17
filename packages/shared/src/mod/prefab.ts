@@ -1,4 +1,4 @@
-import { isCoreComponentType } from '@ubichill/core-components';
+import { isCoreComponentNamespace, isCoreComponentType } from '@ubichill/core-components';
 import { z } from 'zod';
 import type { ComponentDataFieldSpec } from '../schemas/mod.schema';
 import type { ModLockEntry } from '../schemas/modLock.schema';
@@ -38,18 +38,24 @@ export const flattenPrefabEntities = (entities: readonly InitialEntity[]): Initi
     entities.flatMap((e) => [e, ...flattenPrefabEntities(e.children)]);
 export type PrefabFields = Record<string, { dataFields?: Record<string, ComponentDataFieldSpec> }>;
 
-/** package 自身と本体の標準 Component だけを含める。別 package の暗黙インストールはしない。 */
+/**
+ * package 自身と本体の標準 Component だけを含める。別 package の暗黙インストールはしない。
+ * 知らない `core:*`（無くした部品・新しい Host の部品）は、作る側（`ubichill build`）だけが断る（`unknownCore: 'reject'`）。
+ * 読む側は公開済みの manifest を読み続け、置いた部品はワールドの知らない本体の部品と同じく扱う。
+ */
 export function validatePackagePrefabs(
     modId: string,
     prefabs: Record<string, PackagePrefab>,
     components: PrefabFields,
+    options: { unknownCore?: 'reject' | 'keep' } = {},
 ): void {
+    const isCore = options.unknownCore === 'reject' ? isCoreComponentType : isCoreComponentNamespace;
     for (const prefab of Object.values(prefabs)) {
         const all = flattenPrefabEntities(prefab.entities);
         const ids = new Set(all.map((e) => e.id));
         for (const e of all)
             for (const c of e.components) {
-                if (!isCoreComponentType(c.type) && (!c.type.startsWith(`${modId}:`) || !components[c.type]))
+                if (!isCore(c.type) && (!c.type.startsWith(`${modId}:`) || !components[c.type]))
                     throw new Error(`プレハブの Component が見つかりません: ${c.type}`);
                 for (const [key, field] of Object.entries(components[c.type]?.dataFields ?? {})) {
                     const value = c.data[key];

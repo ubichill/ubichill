@@ -14,21 +14,18 @@ import { useReducedMotion } from '@/lib/settings/motionSetting';
 import { css } from '@/styled-system/css';
 import { Z_INDEX } from '@/styles/layers';
 import { CoreImageSurface } from './CoreImageSurface';
-import { CoreMediaSurface } from './CoreMediaSurface';
 import { CorePortal } from './CorePortal';
-import { CoreRemix } from './CoreRemix';
 import { CoreRoomPortal } from './CoreRoomPortal';
 import { CoreSpawnMarker } from './CoreSpawnMarker';
-import { CoreSwitch } from './CoreSwitch';
 import { CoreTextSign } from './CoreTextSign';
 import { CoreUiPanel } from './CoreUiPanel';
-import { CoreWarp } from './CoreWarp';
+import { CoreVideoSurface } from './CoreVideoSurface';
 import { useEditorPreview } from './editorPreview';
 import { HeldEntityPositionRegistry } from './HeldEntityPositionRegistry';
 import { readHeldOffset } from './heldOffset';
 import { useModRegistry } from './ModRegistryContext';
 import { parallaxShift } from './parallax';
-import { FeedIcon } from './partIcons';
+import { FeedIcon, RemixIcon, SwitchIcon, WarpIcon } from './partIcons';
 import { ScriptBadge } from './ScriptBadge';
 
 interface EntityRendererProps {
@@ -41,8 +38,8 @@ type Concealment = 'hide' | 'dim' | null;
 /** 本体の部品の描画。この版が知らない core:* は描かない。 */
 function corePart(entity: ComponentInstance): React.ReactNode {
     switch (entity.type) {
-        case CORE_COMPONENT_TYPES.media:
-            return <CoreMediaSurface entity={entity} />;
+        case CORE_COMPONENT_TYPES.video:
+            return <CoreVideoSurface entity={entity} />;
         case CORE_COMPONENT_TYPES.ui:
             return <CoreUiPanel entity={entity} />;
         case CORE_COMPONENT_TYPES.image:
@@ -54,12 +51,13 @@ function corePart(entity: ComponentInstance): React.ReactNode {
             const room = RoomPortalDataSchema.safeParse(entity.data);
             return room.success ? <CoreRoomPortal entity={entity} data={room.data} /> : <CorePortal entity={entity} />;
         }
+        // ワープ・スイッチは自分では描かず、同じ Entity のボタンにした UI で動く。エディタでだけ名札を出す
         case CORE_COMPONENT_TYPES.warp:
-            return <CoreWarp entity={entity} />;
+            return <ScriptBadge entity={entity} label="ワープ" icon={<WarpIcon size={12} />} />;
         case CORE_COMPONENT_TYPES.switch:
-            return <CoreSwitch entity={entity} />;
+            return <ScriptBadge entity={entity} label="スイッチ" icon={<SwitchIcon size={12} />} />;
         case CORE_COMPONENT_TYPES.remix:
-            return <CoreRemix entity={entity} />;
+            return <ScriptBadge entity={entity} label="リミックス" icon={<RemixIcon size={12} />} />;
         case CORE_COMPONENT_TYPES.spawn:
             return <CoreSpawnMarker entity={entity} />;
         case CORE_COMPONENT_TYPES.feed:

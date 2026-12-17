@@ -7,13 +7,13 @@
  * - definition.onHostMessage を通じたカスタムメッセージのmod側委譲
  */
 
-import { routeEmit } from '@ubichill/sandbox';
+import { reportDiagnostic, routeEmit } from '@ubichill/sandbox';
 import {
     type ComponentInstance,
-    frameMediaTargets,
     type InputFrameEvent,
-    isMediaOutputField,
     resolveRefs,
+    retiredRefFields,
+    UbiErrorCode,
 } from '@ubichill/shared';
 import type React from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -44,7 +44,6 @@ import { modPermissionSubject, type WorkerModDefinition } from '../types';
 import { useModWorker } from '../useModWorker';
 import { useWorkerLoading } from '../WorkerLoadingContext';
 import { useHold } from './HoldContext';
-import { MediaSurfacePortal } from './MediaSurfacePortal';
 import { ModUIMount } from './ModUIMount';
 import { useUbiPermissions } from './PermissionContext';
 import { filterRideInput, useRide } from './RideContext';
@@ -158,16 +157,19 @@ export const WorkerModHost: React.FC<WorkerModHostProps> = ({ entityId, entity, 
         () => resolveRefs(definition.dataFields, (entity.data ?? {}) as Record<string, unknown>),
         [definition.dataFields, entity.data],
     );
-    // core:media を指す entityRef は、そのフィールド名を targetId とするメディアの描画先になる
-    const mediaRefs = useMemo(
-        () => resolvedRefs.filter((ref) => isMediaOutputField(definition.dataFields?.[ref.field])),
-        [resolvedRefs, definition.dataFields],
-    );
-    // 同じ名前の出力があれば、自分の枠には描かない（1 つの targetId に <video> を 2 つ作らない）
-    const frameTargets = useMemo(
-        () => frameMediaTargets(definition.mediaTargets, definition.dataFields),
-        [definition.mediaTargets, definition.dataFields],
-    );
+    // 動画は自分の枠に描く（mediaTargets の名前ごとに <video> を 1 つ）
+    const frameTargets = definition.mediaTargets ?? [];
+    // 前の版の mod（動画プレイヤー 4.x）は core:media を指して動画を描かせていた。もう描かないので、黙って止まらないよう知らせる
+    useEffect(() => {
+        const retired = retiredRefFields(definition.dataFields);
+        if (retired.length === 0) return;
+        reportDiagnostic({
+            level: 'warn',
+            modId: definition.id,
+            code: UbiErrorCode.UNSUPPORTED_FEATURE,
+            message: `この版の mod は動画を映せません（${retired.join('・')} が無くなった core:media を指しています）。mod を新しい版にしてください`,
+        });
+    }, [definition.id, definition.dataFields]);
     const refsRef = useRef(resolvedRefs);
     useEffect(() => {
         refsRef.current = resolvedRefs;
@@ -355,15 +357,6 @@ export const WorkerModHost: React.FC<WorkerModHostProps> = ({ entityId, entity, 
                         display: 'none',
                         pointerEvents: 'none',
                     }}
-                />
-            ))}
-            {mediaRefs.map((ref) => (
-                <MediaSurfacePortal
-                    key={ref.field}
-                    componentInstanceId={entityId}
-                    targetId={ref.field}
-                    entityId={ref.entityIds[0]}
-                    videoRef={getVideoRef(ref.field)}
                 />
             ))}
             {Array.from(vnodes.entries()).map(([targetId, vnode]) => (

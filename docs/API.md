@@ -271,28 +271,12 @@ Events.emit('vp:media:state', state, { scope: 'referrers' }); // 参照で自分
   どちらも `component` を宣言していればその型の Component に限る（data の id を書き換えられても、宣言の外の型には届かない）。
 - `scope: 'referrers'` は、参照フィールドで自分の Entity を指している Component に届く。相手の参照が `component` を宣言していれば、それが自分の型のときだけ。
 - 相手は同じ Entity でも、別の木の奥でもよい。階層の形は問わない。
-- `component: 'core:media'` の `entityRef`（単体）は**動画の描画先**になる。フィールドの名前を `Ubi.media.*` の targetId に使うと、
-  `<video>` は参照先の `core:media` の Entity の位置・大きさで描かれる（URL の許可・同期・状態はこの mod のもの）。
-  動画を出すだけの Worker を別に作らなくてよい。`entityRefArray` は `core:media` を指しても描画先にならない（1 つのフィールドに `<video>` は 1 つ）。
-- `mediaTargets`（自分の枠に描く動画）と同じ名前のフィールドは使えない（ビルドが止まる。Host は参照の方を使う）。
-- **1 つの動画面に出力できるのは 1 つだけ**（Component のインスタンス × 参照フィールド）。同じ mod の Component が 2 つでも、
-  1 つのインスタンスの 2 つのフィールドでも競合する。競合した面（と core:media を 2 つ持つ Entity）には誰の動画も描かず、
-  World Editor と `ubichill dev` が知らせる（読み込みの順で勝ち負けを決めると、ブラウザごとに結果が変わるため）。
-  操作パネルを複数置くときは、再生を担当する Component を 1 つ決め、ほかのパネルからは参照で指示を送る。
-- 動画面に描けるのは**ワールド定義に置いた Component** の出力だけ。インスタンスの中で作られた Component（`Ubi.entity.spawn` や参加者の
-  `entity:create`）は、面を指しても描かず、競合にも数えない（参加者が面を指す Component を作って、ほかの人の動画を消せないように）。
-
-  ```ts
-  export const config: ComponentConfig = {
-      dataFields: { screen: { type: 'entityRef', component: 'core:media', required: true, label: 'スクリーン' } },
-  };
-  Ubi.media.setVisible(true, 'screen');
-  Ubi.media.load({ targetId: 'screen', source, sync: 'shared' });
-  Events.on('media:stateChange', (state) => { /* state.targetId === 'screen' */ });
-  ```
+- 動画は自分の枠に描く（`config.mediaTargets` の名前を `Ubi.media.*` の targetId に使う）。ほかの Entity の位置に動画を出したいときは、
+  その Entity に動画を描く Component を置き、参照で指示を送る（前の版にあった、参照で指した `core:media` に描く仕組みは無くなった）。
 - 判定は World Editor（Hierarchy の印と Inspector）・`ubichill dev`（ターミナルの「参照の問題」）・Host の配送で同じ（`@ubichill/shared` の `findReferenceProblems` / `resolveRefs`）。
-- `ref`・`scope: 'referrers'` と `core:media` の描画先はプロトコル v6 から。古い Host はエラーにせず黙って捨てるので、
-  古い Host でも動かしたい mod は `Ubi.runtime?.supports('event:ref')`・`supports('media:surface')` で確かめて、階層の `scope` や自分の枠（`mediaTargets`）に切り替える。
+- `ref`・`scope: 'referrers'` はプロトコル v6 から。古い Host はエラーにせず黙って捨てるので、
+  古い Host でも動かしたい mod は `Ubi.runtime?.supports('event:ref')` で確かめて、階層の `scope` に切り替える。
+  `supports('media:surface')`（参照で指した `core:media` に描く）は、`core:media` が無くなったので常に false。
 - `config` はビルド時にリテラルとして読む。`component` に定数や式を書くと読めないので、文字列で書く。
 
 ### Worker 内で届くイベント

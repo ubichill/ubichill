@@ -77,9 +77,9 @@ describe('型ごとの読み書き', () => {
         expect(unknownCoreComponentKeys('core:image', data)).toEqual(['caption']);
     });
 
-    it('core:media の再生の中身（url）も、読む側では捨てるだけで使わない', () => {
-        const result = readCoreComponentData('core:media', { fit: 'cover', url: 'https://example.com/a.mp4' });
+    it('core:video の知らない項目（自動で流すかなど）は、読む側では捨てるだけで使わない', () => {
+        const result = readCoreComponentData('core:video', { src: 'https://example.com/a.mp4', autoplay: false });
         expect(result.success).toBe(true);
-        expect(result.data).toEqual({ fit: 'cover' });
+        expect(result.data).toEqual({ src: 'https://example.com/a.mp4', fit: 'contain', loop: true, sound: false });
     });
 });

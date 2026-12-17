@@ -5,7 +5,7 @@ import { createPressGuard, entityScripts, hasUiButton } from './entityButton';
 import { useScriptRunner } from './useScriptRunner';
 
 /**
- * スクリプト（ワープ・スイッチ・ポータル）の Component が、自分の設定と動かし方を引く。onButton なら同じ Entity の
+ * 自分で押せるものを描くスクリプト（ポータルの丸い窓）が、自分の設定と動かし方を引く。onButton なら同じ Entity の
  * UI のボタンで動くので、自分では押せるものを描かない。
  */
 export function useEntityScript(entity: ComponentInstance) {

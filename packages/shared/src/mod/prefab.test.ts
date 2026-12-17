@@ -120,4 +120,21 @@ describe('linked prefab', () => {
         original.entities[1].components[0].data.target = 'outside';
         expect(() => validatePackagePrefabs('demo', { set: original }, fields)).toThrow();
     });
+
+    it('知らない core:*（無くした core:media など）は、読む側では通し、作る側（build）だけが断る', () => {
+        const withRetired = PrefabSchema.parse({
+            name: 'セット',
+            entities: [{ id: 'screen', transform: { x: 0, y: 0 }, components: [{ type: 'core:media', data: {} }] }],
+        });
+        expect(() => validatePackagePrefabs('demo', { set: withRetired }, fields)).not.toThrow();
+        expect(() => validatePackagePrefabs('demo', { set: withRetired }, fields, { unknownCore: 'reject' })).toThrow(
+            'core:media',
+        );
+        // 本体の部品でもほかの mod の部品でもないものは、読む側でも断る
+        const foreign = PrefabSchema.parse({
+            name: 'セット',
+            entities: [{ id: 'x', transform: { x: 0, y: 0 }, components: [{ type: 'other:thing', data: {} }] }],
+        });
+        expect(() => validatePackagePrefabs('demo', { set: foreign }, fields)).toThrow('other:thing');
+    });
 });

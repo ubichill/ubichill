@@ -136,6 +136,16 @@ export interface ComponentConfig {
     mediaTargets?: readonly string[];
     /** エディタでこの Component の見た目として出す画像。assets/ 内の相対パス（png・jpg・webp・avif・svg、256 KB まで） */
     thumbnail?: string;
+    /**
+     * 部品の種類。World Editor の部品の一覧を分け、ヒエラルキーで Entity が何かを見せる（動きは変えない）。
+     * - `'visual'`（見た目）: 描くもの
+     * - `'script'`（スクリプト）: 押す・動かすもの
+     * - `'data'`（データ）: 描かず、ほかの部品や mod が読むもの
+     *
+     * 省略すると描き方から決める（`dataOnly` ならデータ、描くなら見た目、描かなければスクリプト）。
+     * `thumbnail` が無いとき、エディタは種類ごとの絵を出す。
+     */
+    category?: 'visual' | 'script' | 'data';
     /** シングルトン（1ワールドに1つまで） */
     singleton?: boolean;
     /** コンポーネントの説明 */

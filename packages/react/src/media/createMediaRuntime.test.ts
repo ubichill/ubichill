@@ -7,6 +7,7 @@ import type {
     SharedStateUpdate,
 } from '@ubichill/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ExternalUrlAccess } from '../lib/externalUrlAuthorization';
 import { createMediaRuntime, type MediaRuntime, type MediaSocket } from './createMediaRuntime';
 import { mediaStateKey } from './mediaTimeline';
 
@@ -212,5 +213,63 @@ describe('createMediaRuntime: 共有状態でのタイムライン', () => {
             updatedBy: 'eve',
         });
         expect(alice.state().timeline).toEqual(before);
+    });
+});
+
+describe('createMediaRuntime: 面を見せる・消す', () => {
+    function mount(authorizeUrl: (url: string) => Promise<ExternalUrlAccess>) {
+        const events: ModHostEvent[] = [];
+        const visibility = new Map<string, boolean>();
+        const room = new FakeRoom();
+        const runtime = createMediaRuntime({
+            definitionId: DEFINITION,
+            syncScopeId: SCOPE,
+            modId: 'test-media',
+            permissionSubject: 'test-media',
+            mediaVisibility: visibility,
+            getSocket: () => room.socketFor('alice'),
+            authorizeUrl,
+            sendEvent: (event) => events.push(event),
+        });
+        const video = document.createElement('video');
+        runtime.getVideoRef('main')(video);
+        return { runtime, video, visibility, events };
+    }
+    const load = (runtime: MediaRuntime, id: string) =>
+        runtime.mediaHandlers.onMediaLoad?.('main', `https://media.example/${id}.mp4`, 'video', 'video', {
+            source: { url: `https://media.example/${id}.mp4`, type: 'file', id },
+            sync: 'local',
+            loadId: id,
+        });
+
+    it('読み込みの許可を待つ間に隠して消しても、要素は見えないまま（黒い面が残らない）', async () => {
+        const waiting: Array<(result: ExternalUrlAccess) => void> = [];
+        const { runtime, video, visibility } = mount(() => new Promise((resolve) => waiting.push(resolve)));
+        runtime.mediaHandlers.onMediaSetVisible?.('main', true);
+        void load(runtime, 'one');
+        await settle();
+        expect(video.style.display).toBe('block');
+
+        runtime.mediaHandlers.onMediaSetVisible?.('main', false);
+        expect(video.style.display).toBe('none');
+        runtime.mediaHandlers.onMediaSetVisible?.('main', true);
+        runtime.mediaHandlers.onMediaDestroy?.('main');
+        for (const resolve of waiting) resolve({ allowed: true, url: 'https://media.example/one.mp4' });
+        await settle();
+        expect(video.style.display).toBe('none');
+        expect(visibility.get('main')).toBe(false);
+        expect(video.getAttribute('src')).toBeNull();
+    });
+
+    it('destroy の後も、同じ面にもう一度読み込める', async () => {
+        const { runtime, video, events } = mount(async (url) => ({ allowed: true, url }));
+        await load(runtime, 'one');
+        await settle();
+        runtime.mediaHandlers.onMediaDestroy?.('main');
+        await load(runtime, 'two');
+        await settle();
+        expect(video.getAttribute('src')).toBe('https://media.example/two.mp4');
+        const last = events.filter((event) => event.type === 'EVT_MEDIA_STATE').at(-1)?.payload as MediaState;
+        expect(last.loadId).toBe('two');
     });
 });

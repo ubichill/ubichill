@@ -11,8 +11,6 @@ interface EditorStageProps {
     definition: WorldDefinition;
     flatNodes: FlatEntityNode[];
     selectedPath: EntityPath | null;
-    hiddenPathKeys: Set<string>;
-    hiddenRootIndices: Set<number>;
     /** 0 ならスナップ無効 (= worldSize clamp も無効、背景グリッドも非表示)。 */
     snapStep?: number;
     /** プレビューの外枠（見えている範囲の真ん中を求めるのと、サムネイルを撮るのに使う）。 */
@@ -43,8 +41,6 @@ export function EditorStage({
     definition,
     flatNodes,
     selectedPath,
-    hiddenPathKeys,
-    hiddenRootIndices,
     snapStep,
     rootRef,
     onSelect,
@@ -72,7 +68,6 @@ export function EditorStage({
         >
             <EditorPreview
                 definition={definition}
-                hiddenIndices={hiddenRootIndices}
                 fillContainer
                 gridStep={!camera && snapStep && snapStep > 0 ? snapStep : undefined}
                 onBackgroundMouseDown={() => onSelect(null)}
@@ -84,7 +79,6 @@ export function EditorStage({
                             entities={definition.spec.initialEntities}
                             nodes={flatNodes}
                             selectedPath={selectedPath}
-                            hiddenPathKeys={hiddenPathKeys}
                             snapStep={snapStep}
                             worldSize={worldSize}
                             onSelect={onSelect}

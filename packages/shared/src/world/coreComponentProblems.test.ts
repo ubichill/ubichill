@@ -45,8 +45,39 @@ describe('findCoreComponentProblems', () => {
         ).toEqual([]);
     });
 
+    it('廃止した core:media は知らない部品として知らせる（前の版のワールドを開いたとき）', () => {
+        expect(findCoreComponentProblems([entity('tv', [{ type: 'core:media', data: { fit: 'cover' } }])])).toEqual([
+            { entityId: 'tv', componentType: 'core:media', kind: 'unknown-type' },
+        ]);
+        // 新しい ubichill・書き間違いではないので、無くなったことと代わりを知らせる
+        const message = describeCoreComponentProblem({
+            entityId: 'tv',
+            componentType: 'core:media',
+            kind: 'unknown-type',
+        });
+        expect(message).toContain('無くなった部品');
+        expect(message).toContain('core:video');
+        expect(message).not.toContain('書き間違い');
+    });
+
+    it('読めるが流せない値（YouTube のページを指したビデオ）を、書く側に知らせる', () => {
+        const problems = findCoreComponentProblems([
+            entity('tv', [{ type: 'core:video', data: { src: 'https://youtu.be/abc' } }]),
+            entity('ok', [{ type: 'core:video', data: { src: 'https://cdn.example.com/a.mp4' } }]),
+        ]);
+        expect(problems).toEqual([
+            {
+                entityId: 'tv',
+                componentType: 'core:video',
+                kind: 'bad-value',
+                message: expect.stringContaining('動画プレイヤー'),
+            },
+        ]);
+        expect(describeCoreComponentProblem(problems[0])).toContain('core:video');
+    });
+
     it('data の無い Component（CLI が読んだままの形）も調べられる', () => {
-        expect(findCoreComponentProblems([{ id: 'a', components: [{ type: 'core:media' }], children: [] }])).toEqual(
+        expect(findCoreComponentProblems([{ id: 'a', components: [{ type: 'core:spawn' }], children: [] }])).toEqual(
             [],
         );
     });

@@ -109,7 +109,7 @@ Ubi.runtime.require('wasm'); // 使えなければ UNSUPPORTED_FEATURE の UbiEr
 | `fetch:binary` / `asset` | 上記の API | Host のプロトコル版（v4 以上） |
 | `identity` | `Ubi.identity` | Host のプロトコル版（v5 以上） |
 | `event:ref` | `Ubi.event.emit` の `{ ref }` と `scope: 'referrers'`（古い Host は届けずに捨てる） | Host のプロトコル版（v6 以上） |
-| `media:surface` | `component: 'core:media'` の参照を `Ubi.media.*` の描画先にする（古い Host は描かない） | Host のプロトコル版（v6 以上） |
+| `media:surface` | `component: 'core:media'` の参照を `Ubi.media.*` の描画先にする。`core:media` は無くなったので、今の SDK では常に false | なし |
 | `canvas:erase` | `Ubi.canvas` の消しゴム（`mode: 'erase'`）と `replaceStrokes` | Host のプロトコル版（v7 以上） |
 | `surface` | `Ubi.surface`（Component の箱に描く面。OffscreenCanvas） | Host のプロトコル版（v8 以上） |
 | `feed` / `portal` | `Ubi.feed`（本体が配る公開の情報を読む）・`Ubi.portal`（ほかのインスタンスへ移るかを尋ねる） | Host のプロトコル版（v9 以上） |

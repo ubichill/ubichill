@@ -111,8 +111,8 @@ Worker とアセットは 1 ファイルも合計も 32 MiB までしか調べ�
 
 ## 本体の標準 Component
 
-`core:` は本体の予約名前空間。`core:collider`・`core:media`・`core:ui` はインストールも mod の署名も不要。
-Collider の検証・メディア描画・静的UIは本体が担当し、mod は必要な振る舞いを追加する。
+`core:` は本体の予約名前空間。`core:collider`・`core:ui`・`core:video` などはインストールも mod の署名も不要。
+Collider の検証・動画のファイルの再生・静的UIは本体が担当し、mod は必要な振る舞いを追加する。mod の動画（`Ubi.media`）は mod 自身の枠に描く（`mediaTargets`）。
 package ID `core` と、未知の `core:*` Component は受け付けない。
 
 ## プレハブ
@@ -187,6 +187,22 @@ DB に元データのスナップショットを重複保存しない。配置�
 - 画像は他のアセットと同じく manifest の `assetIntegrity` で hash を固定し、署名の対象になる。エディタは hash を確かめてから出すので、
   公開後に配布先の画像だけを差し替えても出ない。画像を変えたら版を上げる。
 - 例は `mods/pen`（サムネイル・pen・tray・canvas・ペンセット・ペン置き場）。
+
+## 部品の種類
+
+エディタの部品の一覧（コンポーネントの追加・アセット欄）は、見た目・スクリプト・データの見出しで分かれる。ヒエラルキーでは、見た目の部品が無い Entity にスクリプト・データの印を出す。Worker の `config.category` で書ける。任意。
+
+```ts
+export const config: ComponentConfig = {
+    category: 'script', // 'visual'（見た目）・'script'（スクリプト）・'data'（データ）
+    thumbnail: 'previews/door.svg',
+};
+```
+
+- 書かなければ描き方から決める: `dataOnly` ならデータ、描くもの（`Ubi.ui.render`・`canvasTargets`・`Ubi.surface`）なら見た目、描かないものはスクリプト。描くが押して使う部品（扉・スイッチ）は `'script'` と書く。
+- 種類は見せ方だけで、動きや権限は変えない。
+- 3 つ以外の値は build で止める。
+- `thumbnail` が無い Component には、エディタが種類ごとの絵を出す。
 
 ## 配布と信頼
 

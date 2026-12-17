@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { OVERLAY_ANCHORS, OVERLAY_FILL, OVERLAY_MODES, resolveOverlayMode } from './entities';
+import { ModVersionedManifestSchema } from '../schemas/mod.schema';
+import { isComponentCategory, OVERLAY_ANCHORS, OVERLAY_FILL, OVERLAY_MODES, resolveOverlayMode } from './entities';
 
 describe('resolveOverlayMode', () => {
     it('未指定 / false は画面固定しない', () => {
@@ -35,5 +36,24 @@ describe('resolveOverlayMode', () => {
 
     it('backdrop はそのまま返す（画面に固定する層の 1 つ）', () => {
         expect(resolveOverlayMode('backdrop')).toBe('backdrop');
+    });
+});
+
+describe('部品の種類（category）', () => {
+    it('見た目・スクリプト・データだけを種類として読む（大文字・空・文字列でない値は種類でない）', () => {
+        expect(['visual', 'script', 'data'].every(isComponentCategory)).toBe(true);
+        for (const value of ['Visual', '', 'sound', null, undefined, 1, ['data']]) {
+            expect(isComponentCategory(value)).toBe(false);
+        }
+    });
+
+    it('manifest は知らない種類でも読み込む（新しい種類を足しても、古い Host が mod ごと断らない）', () => {
+        const manifest = ModVersionedManifestSchema.parse({
+            id: 'demo',
+            version: '1.0.0',
+            components: { 'demo:a': { category: 'sound' }, 'demo:b': { category: 'data' } },
+        });
+        expect(manifest.components['demo:a']?.category).toBe('sound');
+        expect(manifest.components['demo:b']?.category).toBe('data');
     });
 });

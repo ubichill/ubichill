@@ -1,8 +1,9 @@
-import { type EntityComponentDef, type InitialEntity, LIMITS } from '@ubichill/shared';
+import { type ComponentCategory, type EntityComponentDef, type InitialEntity, LIMITS } from '@ubichill/shared';
 import { DEFAULT_H, DEFAULT_W } from './dragHelpers';
 import type { AvailableEntityKind } from './entityKinds';
 import { buildUniqueEntityId, collectEntityIds, nextRootZ } from './entityTree';
 import { placementFor } from './prefabPlacement';
+import { withButtonFor } from './scriptButton';
 
 /** 追加する Component の初期値（各フィールドの default に、kind の既定 data を重ねる）。 */
 function initialDataOf(kind: AvailableEntityKind | undefined): Record<string, unknown> {
@@ -14,17 +15,20 @@ function initialDataOf(kind: AvailableEntityKind | undefined): Record<string, un
 }
 
 /**
- * Entity に Component を足す。Component には transform を付けず Entity の transform を継ぐ
+ * Entity に Component を足す。足した Component は最後に並ぶ。Component には transform を付けず Entity の transform を継ぐ
  * （個別の transform は座標が絶対値になり、置いた場所とずれるので作者が明示したときだけ）。
  * mod が決めた大きさ（defaultTransform の w・h）は、まだ Component の無い Entity にだけ使う。
+ * ワープ・スイッチは押すボタンが無ければ、その前に UI のボタンも足す（{@link withButtonFor}）。
  */
 export function withComponentAdded(
     entity: InitialEntity,
     componentType: string,
     kind: AvailableEntityKind | undefined,
+    categoryOf: (type: string) => ComponentCategory | undefined = () => undefined,
 ): InitialEntity {
+    const withButton = withButtonFor(entity, componentType, categoryOf);
     const idSeed = componentType.split(':').pop() || componentType;
-    const takenIds = entity.components.map((c) => c.id).filter((id): id is string => !!id);
+    const takenIds = withButton.components.map((c) => c.id).filter((id): id is string => !!id);
     const component: EntityComponentDef = {
         id: buildUniqueEntityId(idSeed, takenIds),
         type: componentType,
@@ -39,9 +43,9 @@ export function withComponentAdded(
         ...(preset?.h !== undefined ? { h: preset.h } : {}),
     };
     return {
-        ...entity,
+        ...withButton,
         ...(Object.keys(size).length > 0 ? { transform: { ...entity.transform, ...size } } : {}),
-        components: [...entity.components, component],
+        components: [...withButton.components, component],
     };
 }
 

@@ -1,10 +1,16 @@
 import type { InitialEntity } from '@ubichill/shared';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { css } from '@/styled-system/css';
 import { COMPONENT_DRAG_MIME, decodePrefabDrag, PREFAB_DRAG_MIME, type PrefabDragRef } from '../lib/dnd';
 import { applyDrag, type DragMode, type DragState, MIN_SIZE } from '../lib/dragHelpers';
 import type { StageRect } from '../lib/drawnBounds';
-import { type EntityPath, type FlatEntityNode, isDescendantOrSelf, pathKey } from '../lib/entityTree';
+import {
+    concealedPathKeys,
+    type EntityPath,
+    type FlatEntityNode,
+    isDescendantOrSelf,
+    pathKey,
+} from '../lib/entityTree';
 import { entityLabel, groupBounds, isInsidePrefab, outermostPrefabRoot, pressOnStage } from '../lib/stageSelection';
 import { PrefabIcon } from './hierarchy/hierarchyIcons';
 
@@ -14,8 +20,6 @@ interface EditOverlayProps {
     /** flatten 済みの全 Entity（path + 絶対座標）。 */
     nodes: FlatEntityNode[];
     selectedPath: EntityPath | null;
-    /** path key の Set。祖先が hidden ならその子孫も描画しない。 */
-    hiddenPathKeys?: Set<string>;
     /** スナップ ON のときの grid step (px)。 */
     snapStep?: number;
     /** ワールド範囲。指定があれば座標 / サイズを範囲内に clamp する。 */
@@ -47,7 +51,6 @@ export function EditOverlay({
     entities,
     nodes,
     selectedPath,
-    hiddenPathKeys,
     snapStep,
     worldSize,
     onSelect,
@@ -91,8 +94,11 @@ export function EditOverlay({
         return () => window.removeEventListener('dragend', clear);
     }, []);
 
+    // 隠した Entity（とその子）はプレビューで薄く描くだけで、ステージでは掴めない（後ろの Entity を触れるように）。
+    // ヒエラルキーで選んだときだけ、選んだ一式を掴める
+    const concealed = useMemo(() => concealedPathKeys(nodes), [nodes]);
     const visibleNodes = nodes.filter(
-        (node) => !hiddenPathKeys || !node.path.some((_, i) => hiddenPathKeys.has(pathKey(node.path.slice(0, i + 1)))),
+        (node) => !concealed.has(pathKey(node.path)) || (!!selectedPath && isDescendantOrSelf(node.path, selectedPath)),
     );
     const nodeAt = (path: EntityPath) => visibleNodes.find((n) => pathKey(n.path) === pathKey(path));
 

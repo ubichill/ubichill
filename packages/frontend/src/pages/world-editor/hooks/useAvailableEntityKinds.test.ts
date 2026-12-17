@@ -20,7 +20,7 @@ describe('CORE_ENTITY_KINDS', () => {
         const names = Object.fromEntries(CORE_ENTITY_KINDS.map((kind) => [kind.kind, kind.displayName]));
         expect(names).toEqual({
             [CORE_COMPONENT_TYPES.collider]: 'コライダー',
-            [CORE_COMPONENT_TYPES.media]: 'メディア',
+            [CORE_COMPONENT_TYPES.video]: 'ビデオ',
             [CORE_COMPONENT_TYPES.ui]: 'UI',
             [CORE_COMPONENT_TYPES.image]: 'イメージ',
             [CORE_COMPONENT_TYPES.text]: 'テキスト',
@@ -102,7 +102,7 @@ describe('CORE_ENTITY_KINDS', () => {
         expect(placed.components[0]?.data).toMatchObject({ text: 'ようこそ' });
     });
 
-    it('スクリプト（ワープ・スイッチ・ポータル・リミックス）は、置いても見た目の項目を持たず、そのまま検証を通る', () => {
+    it('スクリプト（ワープ・スイッチ・ポータル・リミックス）は、置いても見た目の項目を持たず、一緒に足すボタンも含めてそのまま検証を通る', () => {
         for (const type of [
             CORE_COMPONENT_TYPES.warp,
             CORE_COMPONENT_TYPES.switch,
@@ -120,9 +120,13 @@ describe('CORE_ENTITY_KINDS', () => {
                 },
                 type,
                 kind,
-            ).components[0];
+            ).components;
             expect(Object.keys(kind?.dataFields ?? {}), type).not.toContain('look');
-            expect(validateCoreComponentData(type, placed?.data).success, type).toBe(true);
+            expect(placed.at(-1)?.type, type).toBe(type);
+            for (const { type: placedType, data } of placed) {
+                if (!isCoreComponentType(placedType)) throw new Error(`本体の部品ではない: ${placedType}`);
+                expect(validateCoreComponentData(placedType, data).success, placedType).toBe(true);
+            }
         }
     });
 });
@@ -185,6 +189,49 @@ describe('entityKindsFromManifest', () => {
         ]);
     });
 
+    it('種類は manifest に書いたものを使い、無ければデータ専用はデータ・描くものは見た目・描かないものはスクリプト', () => {
+        const kinds = entityKindsFromManifest(
+            'demo',
+            {
+                'demo:look': { capabilities: ['ui:render'] },
+                'demo:canvas': { canvasTargets: ['main'] },
+                'demo:logic': {},
+                'demo:enemy': { dataOnly: true, dataFields: { hp: { type: 'number' } } },
+                // 描くが、作者がスクリプトと書いたもの（書いた種類が描き方より先）
+                'demo:button': { capabilities: ['ui:render'], category: 'script' },
+                'demo:data': { capabilities: ['surface:draw'], category: 'data' },
+            },
+            base,
+        );
+        expect(Object.fromEntries(kinds.map((k) => [k.kind, k.category]))).toEqual({
+            'demo:look': 'visual',
+            'demo:canvas': 'visual',
+            'demo:logic': 'script',
+            'demo:enemy': 'data',
+            'demo:button': 'script',
+            'demo:data': 'data',
+        });
+    });
+
+    it('知らない・崩れた種類は書いていないものとして、描き方から決める（新しい種類の mod も古いエディタで置ける）', () => {
+        const kinds = entityKindsFromManifest(
+            'demo',
+            {
+                'demo:a': { capabilities: ['ui:render'], category: 'sound' },
+                'demo:b': { category: 'Script' },
+                'demo:c': { dataOnly: true, dataFields: { x: { type: 'string' } }, category: null },
+                'demo:d': { category: ['visual'] },
+            },
+            base,
+        );
+        expect(kinds.map((k) => [k.kind, k.category])).toEqual([
+            ['demo:a', 'visual'],
+            ['demo:b', 'script'],
+            ['demo:c', 'data'],
+            ['demo:d', 'script'],
+        ]);
+    });
+
     it('thumbnail は版のディレクトリで絶対化し、hash を固定したものだけ出す', () => {
         const [kind] = entityKindsFromManifest('pen', { 'pen:pen': { thumbnail: 'icon.svg' } }, base, {
             'icon.svg': 'sha256-icon',
@@ -204,13 +251,13 @@ describe('usableDataFields', () => {
     it('type を持つ宣言だけを残し、null・文字列・type の無い宣言を捨てる', () => {
         expect(
             usableDataFields({
-                screen: { type: 'entityRef', component: 'core:media' },
+                screen: { type: 'entityRef', component: 'core:video' },
                 broken: null,
                 text: 'string',
                 noType: { label: 'x' },
                 badType: { type: 3 },
             }),
-        ).toEqual({ screen: { type: 'entityRef', component: 'core:media' } });
+        ).toEqual({ screen: { type: 'entityRef', component: 'core:video' } });
     });
 
     it('dataFields 自体が object でなければ宣言なし扱い', () => {

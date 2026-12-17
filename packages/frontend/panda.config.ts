@@ -121,6 +121,11 @@ export default defineConfig({
                     chipBgActive: { value: 'rgba(27, 42, 68, 0.8)' }, // sizeless chip の選択時
                     chipLabelBg: { value: 'rgba(27, 42, 68, 0.7)' }, // kind ラベルの非選択時背景
 
+                    // 部品の種類（見た目・スクリプト・データ）の印の色。エディタの一覧とヒエラルキーで使う
+                    partVisual: { value: '#3d72c4' },
+                    partScript: { value: '#c06a1f' },
+                    partData: { value: '#2c8a6e' },
+
                     // ガラス効果（半透明白）
                     glassBg: { value: 'rgba(255, 255, 255, 0.72)' },
 
