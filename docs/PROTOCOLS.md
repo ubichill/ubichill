@@ -32,6 +32,7 @@ Ubichill の約束ごと（プロトコル・データの形式・API）を、**
 - **版 2**: `{ lockVersion: 2, mods: {}, packages: { <modId>: ModLockEntry } }`。作者参照で追加した依存（`author` を持つ項目）が 1 つでもあれば版 2 で書く。
   旧 Host は `mods` だけを読むので、`mods` を空にして作者の照合を知らない Host では lock が無いものとして実行させない。
 - 読む側は両方を読み続ける（`lockedMods`）。版 2 で `mods` に項目がある、版 1 に `packages`・`author` がある lock は不正として拒否する。
+- ワールドを公開したときの lock で、選ばれた mod を再ビルドなしで動かし続ける。配布物の欠落や整合性の不一致を検出したときは、対象の mod と取得・検証の結果を知らせる。版を上げるのはワールドの作者が明示的に更新したとき。mod が使う SDK とプロトコルは B の規則の範囲で動かし続ける。B の例外（`core:media` を無くした件）で映らなくなった mod（動画プレイヤー 4.x）は、ワールドの作者が lock を更新するまで直らない。
 
 ### ワールドの定義（v1alpha1・v1alpha2）
 
@@ -41,6 +42,7 @@ Ubichill の約束ごと（プロトコル・データの形式・API）を、**
 - 例外（版を上げずに意味を変えたもの）: 同じ Entity にボタンにした UI の無い `core:warp`・`core:switch` は、標準のボタンを出さなくなった（2026-12-01）。出てから 8 日で公式のワールドに無く、エディタが知らせて「ボタンを足す」で直せる。理由は [world-building の決めたこと](design/world-building.md)。
 - 読む側は両方を読み続ける。v1alpha2 のものを使う v1alpha1 の定義は不正として断る。知らない版は、新しい ubichill のワールドかもしれないと知らせて断る。
 - 古い読む側が読み飛ばせる項目（知らない項目を捨てて読むもの）を足すときは、版を上げない。
+- v1 を書き始めるのは、[ワールド作成の設計](design/world-building.md#定義参照実行) の部品定義、ボタンイベント、データの文字表示が揃った後。alpha の間も公開済みの YAML と lock を読み続ける。v1 前に読み込みの互換を切る例外は、影響する定義と移行手段を示して個別にレビューし、この節に記録する。
 
 ### 作者署名の形式（版 2）
 
@@ -84,6 +86,9 @@ Ubichill の約束ごと（プロトコル・データの形式・API）を、**
 - **部品の種類**: Component の `category`（`visual`・`script`・`data`）。足した項目で、古い Host は読み飛ばす。manifest の schema では値を制限せず、知らない値は書いていないものとして読む（種類を足しても、古い Host が mod ごと断らない）。書き間違いは build で止める。
 - **mod の説明**: manifest の `description`（`package.json` の `ubichill.description`）。足した項目で、古い Host は読み飛ばす。長さはビルドで確かめ（500 文字まで）、manifest の schema では制限しない（長い説明の mod が読み込めなくなるため）。
 - **公開した mod の版は配り続ける**: Host のイメージは、公開済み（gh-pages）の版を `scripts/restore-published-mods.mjs` で戻してからビルドする。リポジトリから外した mod の版も残る。
+- ワールド形式の alpha と v1 にかかわらず、SDK にはこの節の互換規則を適用する。Host を変えたときに古い mod が動くかは、次の分担で確かめる。
+  - CI: 公開済みの mod の版の中身が変わらないこと（`check-published-mods`）、公式のワールド（`worlds/`）の lock が今のビルドと合うこと、preview のスモークで公式のワールドに入って操作できること。
+  - 人: それより古い版の mod と、ほかの作者のワールドへの影響は、Host を変える PR のレビューで確かめる。古い版の mod を固定した見本のワールドを e2e に足すのは、ワールド形式を v1 にする前（[実装する順番](design/world-building.md#本体とワールド作成の-pr-順) の 8）。
 - SDK のビルド結果が変わったのに changeset が無ければ落ちる（`scripts/check-npm-drift.mjs`）。
 - **例外（意味を消したのに `MIN_COMPATIBLE_PROTOCOL_VERSION` を上げなかったもの）**: 本体の部品 `core:media`（mod が参照で指して動画を描かせる場所）を無くした（2026-12-01）。上げると今の mod をすべて断ることになり、使っていたのは動画プレイヤー 4.x だけで、5.0.0（自分の枠に描くスクリーン）に移した。前の版の mod を起動すると Host が「mod を新しい版にしてください」と知らせる。SDK の名前（`CORE_COMPONENT_TYPES.media`・`Ubi.runtime` の `media:surface`）は消さずに残す（`media:surface` は常に false）。読む側は、前の版のワールド・公開済みのプレハブの `core:media` を知らない本体の部品として残す。理由は [world-building の決めたこと](design/world-building.md)。
 

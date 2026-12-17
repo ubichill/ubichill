@@ -1,27 +1,8 @@
 # Ubichill API リファレンス
 
-> **🚧 API 安定性: alpha (v1.0.0 未満)**
->
-> `@ubichill/sdk` は現在 v1 リリース前です。**ネームスペース構造とメソッド名は変わる可能性があります**。
-> 直近で実施した breaking change の例: `Ubi.network → Ubi.event`, `Ubi.world → Ubi.entity()`,
-> `Ubi.state.persistent / persistMine / shared / topLevel → Ubi.state.sync(value, options)`。
->
-> **安定度の目安**:
-> - 🟢 **コア設計思想** (Ubi.state による宣言的同期 / `watchScope` 階層スコープ /
->   `Ubi.event.emit` クロス Worker) は確定済み。これは変えない方針
-> - 🟡 **隔離の単位** — 現状は「1 Component = 1 Worker」だが**確定ではない**。信頼境界は本来
->   **mod (mod) 単位**であるべき（ユーザーはmodを単位に信頼/不信を判断し、権限の
->   grant も既に modId 単位で記憶している）。コンポーネント数に比例して Worker が増える
->   スケール問題 (`PERF_WORKER_LIMIT_REACHED`) もあるため、将来「1 mod = 1 Worker」への
->   統合や Worker プーリングに変わり得る。modコードはこの粒度に依存しないこと
-> - 🟡 **ネームスペース構造** (`Ubi.state` / `.entity` / `.event` / `.ui` / `.media` / `.canvas` / `.player`) は
->   役割分担として合理的だが、追加/分割/rename はあり得る
-> - 🔴 **個別メソッド名** (`Ubi.entity().spawn` 等) は使い込みで変わる可能性
-> - 🔴 **内部プロトコル** (`ModGuestCommand` / `ModHostEvent`) は実装都合で随時変わる。
->   modからは **必ず SDK 経由**でアクセスし、コマンド型を直接 import しないこと
->
-> API 変更時は本ファイル + [`design/ecs-migration.md`](./design/ecs-migration.md) に履歴を残します。
-> v1.0.0 リリース後は SemVer の breaking change ポリシーに従います。
+公開 SDK と Host ⇔ Worker の互換は [公開プロトコルの規則](PROTOCOLS.md#b-公開している-sdk-と-host--worker-のプロトコル) に従う。ワールドの lock で固定した mod は、公開済みの成果物をそのまま使う。mod は公開 SDK の API を通して Host とやり取りする。
+
+Worker の数と配置は Host の実行方式として扱う。現在の実行単位と今後の検討条件は [アーキテクチャ](ARCHITECTURE.md#システム全体像)、以前の API 変更は [ECS 移行の設計](design/ecs-migration.md) を参照。
 
 ## Mod SDK — `Ubi.*`
 
@@ -31,7 +12,7 @@ API surface は意図的にコンパクト (ネームスペース + 数個のト
 // ──── 状態管理 (declarative)  ────────────────────────────
 Ubi.state.define(schema)                          // EntityState<T> を返す。詳細は次セクション
 Ubi.state.sync<T>(default, options?)              // 1 つの sync() で全スコープを表現:
-//   default:                  全員共有 + DB 永続化 (entity.data)
+//   default:                 entity.data を参加者間で共有（インスタンスの寿命まで）
 //   { perUser: true }         全員共有 + per-user namespace
 //   { ephemeral: true }       揮発性 broadcast (presence 経由)
 //   { topLevel: 'lockedBy' }  ComponentInstance top-level (lockedBy / ownerId)
@@ -156,6 +137,8 @@ Ubi.modBase            // string — modアセットのバージョン付きベ�
 ubichill の Worker で状態を扱う第一の手段。`updateEntity` / `applyEntityData` を直接書く代わりに、
 schema 宣言で同期スコープを指定し、`state.local.x = v` で透過的に同期させる。
 
+共有した値は稼働中のインスタンスに属する。再接続時はインスタンスの確定値から再開し、新しいインスタンスはワールド定義の初期状態から始まる。インスタンスをまたいで残したい値は、許可を得た `Ubi.fetch` で外部のサーバーに保存する。
+
 ### スキーマ宣言
 
 ```ts
@@ -165,7 +148,7 @@ const state = Ubi.state.define({
     localTime:    0,
 
     // ─── Ubi.state.sync(value, options?) で同期スコープを指定 ───
-    color:        Ubi.state.sync('#1a1a1a'),                                // 全員共有 + DB 永続化
+    color:        Ubi.state.sync('#1a1a1a'),                                // インスタンス内で全員に共有
     strokeWidth:  Ubi.state.sync(4),
     myVolume:     Ubi.state.sync(0.7, { perUser: true }),                   // per-user namespace
     cursorState:  Ubi.state.sync<'default' | 'pen'>('default', { ephemeral: true }),  // 揮発性 broadcast
@@ -194,12 +177,12 @@ state.batch(() => {
 
 ### スコープの違い (重要)
 
-| マーカー | 同期範囲 | 永続化 | バックエンド表現 | 用途 |
+| マーカー | 同期範囲 | 保持 | バックエンド表現 | 用途 |
 |---|---|---|---|---|
-| `Ubi.state.sync(v)` | **全員共有** (同 entity を見てる全員に同じ値) | ✅ DB | `entity.data.<key>` | playlist / 色設定 / 再生中フラグ |
-| `Ubi.state.sync(v, { perUser: true })` | **全員共有 + per-user namespace** | ✅ DB | `entity.data.<key>:<userId>` | 音量 / 個人のスタイル設定 |
-| `Ubi.state.sync(v, { ephemeral: true })` | **揮発性 broadcast** (Reliable 永続化なし) | ❌ | `presence:sharedState` | カーソル状態 / 描画中ストローク |
-| `Ubi.state.sync(v, { topLevel: 'lockedBy' })` | **全員共有** (ComponentInstance top-level) | ✅ DB | `entity.lockedBy` | 占有ロック |
+| `Ubi.state.sync(v)` | **全員共有** (同 entity を見てる全員に同じ値) | インスタンス内の確定状態 | `entity.data.<key>` | playlist / 色設定 / 再生中フラグ |
+| `Ubi.state.sync(v, { perUser: true })` | **全員共有 + per-user namespace** | インスタンス内の確定状態 | `entity.data.<key>:<userId>` | 音量 / 個人のスタイル設定 |
+| `Ubi.state.sync(v, { ephemeral: true })` | **揮発性 broadcast** | 受信中の表示に使う | `presence:sharedState` | カーソル状態 / 描画中ストローク |
+| `Ubi.state.sync(v, { topLevel: 'lockedBy' })` | **全員共有** (ComponentInstance top-level) | インスタンス内のロック状態 | `entity.lockedBy` | 占有ロック |
 | マーカーなし | **Worker ローカルのみ** | ❌ | — | 内部キャッシュ / 一時値 |
 
 **頻出する誤解:**
