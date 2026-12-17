@@ -25,7 +25,7 @@ import { HeldEntityPositionRegistry } from './HeldEntityPositionRegistry';
 import { readHeldOffset } from './heldOffset';
 import { useModRegistry } from './ModRegistryContext';
 import { parallaxShift } from './parallax';
-import { FeedIcon, SwitchIcon, WarpIcon } from './partIcons';
+import { FeedIcon, RemixIcon, SwitchIcon, WarpIcon } from './partIcons';
 import { ScriptBadge } from './ScriptBadge';
 
 interface EntityRendererProps {
@@ -56,6 +56,8 @@ function corePart(entity: ComponentInstance): React.ReactNode {
             return <ScriptBadge entity={entity} label="ワープ" icon={<WarpIcon size={12} />} />;
         case CORE_COMPONENT_TYPES.switch:
             return <ScriptBadge entity={entity} label="スイッチ" icon={<SwitchIcon size={12} />} />;
+        case CORE_COMPONENT_TYPES.remix:
+            return <ScriptBadge entity={entity} label="リミックス" icon={<RemixIcon size={12} />} />;
         case CORE_COMPONENT_TYPES.spawn:
             return <CoreSpawnMarker entity={entity} />;
         case CORE_COMPONENT_TYPES.feed:

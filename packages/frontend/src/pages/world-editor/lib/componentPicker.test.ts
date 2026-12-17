@@ -62,7 +62,7 @@ describe('componentPickerSections', () => {
                 .map((k) => k.kind)
                 .sort();
         expect(names('visual')).toEqual(['core:image', 'core:text', 'core:ui', 'core:video']);
-        expect(names('script')).toEqual(['core:portal', 'core:switch', 'core:warp']);
+        expect(names('script')).toEqual(['core:portal', 'core:remix', 'core:switch', 'core:warp']);
         expect(names('data')).toEqual(['core:collider', 'core:feed', 'core:spawn']);
     });
 });

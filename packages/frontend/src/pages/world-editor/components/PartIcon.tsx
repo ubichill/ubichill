@@ -3,7 +3,7 @@ import type { ComponentCategory } from '@ubichill/shared';
 import type React from 'react';
 import { PreviewImage } from '@/components/mods/PreviewImage';
 import { cva } from '@/styled-system/css';
-import { FeedIcon, PortalIcon, SwitchIcon, WarpIcon } from '@/world/partIcons';
+import { FeedIcon, PortalIcon, RemixIcon, SwitchIcon, WarpIcon } from '@/world/partIcons';
 import type { AvailableEntityKind } from '../lib/entityKinds';
 
 type IconProps = { size: number };
@@ -107,6 +107,7 @@ const CORE_PART_ICONS: Readonly<Record<string, React.FC<IconProps>>> = {
     [CORE_COMPONENT_TYPES.portal]: PortalIcon,
     [CORE_COMPONENT_TYPES.warp]: WarpIcon,
     [CORE_COMPONENT_TYPES.switch]: SwitchIcon,
+    [CORE_COMPONENT_TYPES.remix]: RemixIcon,
     [CORE_COMPONENT_TYPES.spawn]: SpawnIcon,
     [CORE_COMPONENT_TYPES.feed]: FeedIcon,
     [CORE_COMPONENT_TYPES.collider]: ColliderIcon,

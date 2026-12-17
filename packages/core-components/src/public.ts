@@ -16,6 +16,7 @@ export const CORE_COMPONENT_TYPES = {
     switch: 'core:switch',
     feed: 'core:feed',
     video: 'core:video',
+    remix: 'core:remix',
 } as const;
 
 export type CoreComponentType = (typeof CORE_COMPONENT_TYPES)[keyof typeof CORE_COMPONENT_TYPES];

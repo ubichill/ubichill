@@ -10,7 +10,8 @@ import { type ConsoleEntry, fatalConsoleEntries, formatConsole } from './console
  * 紹介のページから登録し（そのままログインする）、ホームの部屋へ自動で入り、同梱 mod（pen）の Worker が動くことを確かめる。
  * パスワードでのログインは、2 つ目の試験（CLI の承認）で確かめる。
  * SMOKE_WORLD が既定のワールドでなければ、ホームをそのワールドに変えて `/` を開き直す（ホームの変更も確かめる）。
- * 既定のワールド（公式の Home）なら、奥の層の星空（sky:starry）と、ワールドに含めた絵（core:image）の読み込みも確かめる。
+ * 既定のワールド（公式の Home）なら、奥の層の星空（sky:starry）と、ワールドに含めた絵（core:image）の読み込み、
+ * 看板のリミックスのボタンで Home のコピーがエディタで開くことも確かめる。
  * 3 つ目の試験は、ワールドのエディタの素材の欄から画像を上げて、ワールドに含める参照（asset:）が入ることを確かめる。
  */
 const origin = requiredEnv('SMOKE_ORIGIN');
@@ -21,6 +22,8 @@ const worldId = process.env.SMOKE_WORLD ?? DEFAULT_WORLD;
 /** sandbox の Worker が初期化を終えたときのログ（`[Sandbox:<Component の型>] 初期化完了`） */
 const SKY_READY = '[Sandbox:sky:starry] 初期化完了';
 /** エディタの素材の欄に入る、ドライブの画像の参照 */
+/** Home の看板のリミックスのボタン（worlds/default.yaml の signpost-remix） */
+const REMIX_BUTTON = 'このワールドを編集してみる';
 const DRIVE_IMAGE_REF = /^asset:[A-Za-z0-9_-]{43}\.webp$/;
 
 test.use({ baseURL: origin, screenshot: 'only-on-failure', trace: 'retain-on-failure' });
@@ -125,6 +128,20 @@ test('紹介のページから登録してそのままログインし、ホー�
             const fatal = fatalConsoleEntries(consoleEntries);
             expect(fatal, formatConsole(fatal)).toEqual([]);
         });
+
+        if (worldId === DEFAULT_WORLD) {
+            await test.step('看板の「このワールドを編集してみる」（core:remix）で、Home のコピーがエディタで開く', async () => {
+                await page.getByRole('button', { name: REMIX_BUTTON, exact: true }).click();
+                const dialog = page.getByRole('alertdialog');
+                await expect(dialog).toContainText('コピー', { timeout: 10_000 });
+                await dialog.getByRole('button', { name: '確認', exact: true }).click();
+                await page.waitForURL(/\/worlds\/new\?from=/, { timeout: 20_000 });
+                const from = new URL(page.url()).searchParams.get('from') ?? '';
+                expect(from, 'コピーの元が Home の URL ではありません').toMatch(/\/worlds\/default\.yaml$/);
+                // コピーを読めると、エディタの画面に Home の看板の文字が出る
+                await expect(page.getByText('机のペンで空に描けます').first()).toBeVisible({ timeout: 30_000 });
+            });
+        }
     } finally {
         await writeFile(testInfo.outputPath('console.log'), `${formatConsole(consoleEntries)}\n`);
         for (const id of created) {

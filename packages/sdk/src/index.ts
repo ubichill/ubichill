@@ -25,6 +25,7 @@ export const CORE_COMPONENT_TYPES = {
     switch: 'core:switch',
     feed: 'core:feed',
     video: 'core:video',
+    remix: 'core:remix',
     /**
      * 無くした部品で、Host は何も描かない（動画は `mediaTargets` で自分の枠に描く）。
      * 名前を消すと SDK の破壊的な変更になるので残す（`Ubi.runtime` の `media:surface` と同じ）。
