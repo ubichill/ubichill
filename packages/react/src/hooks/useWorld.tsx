@@ -15,6 +15,8 @@ import { useSocket } from './useSocket';
 // Types
 // ============================================
 
+type CreateEntityInput<T> = Pick<ComponentInstance<T>, 'type' | 'transform' | 'data' | 'entityId' | 'parentEntityId'>;
+
 export interface WorldContextType {
     entities: Map<string, ComponentInstance>;
     ephemeralData: Map<string, unknown>;
@@ -25,11 +27,7 @@ export interface WorldContextType {
     modLock?: ModLock;
     /** ワールドの provenance kind（local/github/...）。lock enforcement の分岐に使う。 */
     worldSourceKind?: string;
-    createEntity: <T = Record<string, unknown>>(
-        type: string,
-        transform: ComponentInstance['transform'],
-        data: T,
-    ) => Promise<ComponentInstance<T> | null>;
+    createEntity: <T = Record<string, unknown>>(entity: CreateEntityInput<T>) => Promise<ComponentInstance<T> | null>;
     patchEntity: (entityId: string, patch: EntityPatchPayload['patch']) => void;
     deleteEntity: (entityId: string) => void;
     /** 見えない Entity（GameObject）の ID。見えない親の子孫も含む */
@@ -166,23 +164,27 @@ export const WorldProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }, [socket]);
 
     const createEntity = useCallback(
-        async <T = Record<string, unknown>>(
-            type: string,
-            transform: ComponentInstance['transform'],
-            data: T,
-        ): Promise<ComponentInstance<T> | null> => {
+        async <T,>({
+            type,
+            transform,
+            data,
+            entityId,
+            parentEntityId,
+        }: CreateEntityInput<T>): Promise<ComponentInstance<T> | null> => {
             if (!socket || !isConnected || !currentUser) return null;
 
-            const payload = {
+            const payload: Omit<ComponentInstance<T>, 'id'> = {
                 type,
                 transform,
                 data,
+                entityId,
+                parentEntityId,
                 ownerId: socket.id || '',
                 lockedBy: null,
-            } as unknown as Omit<ComponentInstance, 'id'>;
+            };
 
             return new Promise((resolve) => {
-                socket.emit('entity:create', payload as unknown as Omit<ComponentInstance, 'id'>, (response) => {
+                socket.emit('entity:create', payload, (response) => {
                     if (response.success && response.entity) {
                         const newEntity = response.entity as ComponentInstance<T>;
                         setEntities((prev) => {

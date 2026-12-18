@@ -121,6 +121,32 @@ func TestEntityCreateRejectsInvalidInput(t *testing.T) {
 	}
 }
 
+func TestEntityCreateKeepsHierarchy(t *testing.T) {
+	s, h := start(t, false)
+	alice := connect(t, s, h, "a", "alice")
+	bob := connect(t, s, h, "a", "bob")
+	putEntity(s, "a", Object{"id": "pen::0", "entityId": "pen", "type": "pen:canvas", "transform": fullTransform(), "data": Object{}})
+
+	payload := Object{
+		"type": "pen:stroke", "entityId": "stroke", "parentEntityId": "pen",
+		"transform": fullTransform(), "data": Object{},
+	}
+	reply := request(t, alice, "entity:create", "spawn-stroke", payload)
+	created, ok := object(encoded(reply["entity"]))
+	if reply["success"] != true || !ok || str(created["id"]) == "" {
+		t.Fatalf("spawn に失敗: %v", reply)
+	}
+	broadcast, ok := object(receive(t, bob, "entity:created").Data)
+	if !ok || broadcast["id"] != created["id"] {
+		t.Fatalf("同じ Component の通知が届かない: %v", broadcast)
+	}
+	for _, received := range []Object{created, broadcast} {
+		if received["entityId"] != "stroke" || received["parentEntityId"] != "pen" {
+			t.Fatalf("spawn の親子関係が失われた: %v", received)
+		}
+	}
+}
+
 func TestEntityPatchRules(t *testing.T) {
 	s, h := start(t, false)
 	alice := connect(t, s, h, "a", "alice")
