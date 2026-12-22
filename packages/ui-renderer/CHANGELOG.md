@@ -1,5 +1,19 @@
 # @ubichill/ui-renderer
 
+## 3.0.19
+
+### Patch Changes
+
+- Updated dependencies [dec83b2]
+- Updated dependencies [c5b4a31]
+- Updated dependencies [d9c698f]
+- Updated dependencies [d9c698f]
+- Updated dependencies [2ce0b7d]
+- Updated dependencies [cfbb0cd]
+- Updated dependencies [8e08e91]
+- Updated dependencies [5f1c55e]
+  - @ubichill/shared@1.19.0
+
 ## 3.0.18
 
 ### Patch Changes
