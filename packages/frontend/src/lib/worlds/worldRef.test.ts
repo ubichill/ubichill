@@ -3,10 +3,10 @@ import {
     instanceWorldRef,
     localWorldPagePath,
     needsSharePathLookup,
-    worldCopyConfirmText,
+    worldButtonTarget,
+    worldCopyPath,
     worldEditTarget,
     worldPagePath,
-    worldRemixPath,
 } from './worldRef';
 
 describe('instanceWorldRef', () => {
@@ -112,38 +112,36 @@ describe('worldEditTarget', () => {
         ).toEqual({ copy: false, path: '/world/abc123/edit' });
     });
 
-    it('外部に公開したワールドは、取得元の URL からコピーを開く', () => {
+    it('外部に公開したワールドは、リミックス元を渡して続きを選ぶ', () => {
         const url = 'https://ieyoukan.github.io/ubichill-worlds/worlds/chillwa.yaml';
-        expect(worldEditTarget({ id: 'chillwa', source: { kind: 'github', url } })).toEqual({
+        expect(worldEditTarget({ id: 'chillwa', displayName: 'ちるわ', source: { kind: 'github', url } })).toEqual({
             copy: true,
-            path: `/worlds/new?from=${encodeURIComponent(url)}`,
+            source: { url, displayName: 'ちるわ' },
         });
     });
-});
 
-describe('worldCopyConfirmText', () => {
-    it('公開先はホスト名で示す', () => {
-        expect(worldCopyConfirmText('https://ieyoukan.github.io/ubichill-worlds/worlds/chillwa.yaml')).toContain(
-            'ieyoukan.github.io で公開',
-        );
-    });
-});
-
-describe('worldRemixPath', () => {
-    it('このサーバーのワールドも、編集ではなくコピーを開く（押した人は作者とは限らない）', () => {
-        const url = 'https://ubichill.com/api/v1/authors/ubichill/worlds/default.yaml';
-        expect(worldRemixPath({ source: { url } })).toBe(`/worlds/new?from=${encodeURIComponent(url)}`);
-        expect(worldEditTarget({ id: 'default', source: { kind: 'local', url } }).copy).toBe(false);
-    });
-
-    it('URL の記号は道の中で崩さない', () => {
+    it('リミックス元の URL の記号は道の中で崩さない', () => {
         const url = 'https://example.com/w/a.yaml?x=1&y=2#top';
-        const path = worldRemixPath({ source: { url } });
-        expect(new URLSearchParams((path ?? '').split('?').slice(1).join('?')).get('from')).toBe(url);
+        expect(new URL(worldCopyPath(url), 'https://host.test').searchParams.get('from')).toBe(url);
     });
+});
 
-    it('ワールドの URL が分からなければ開かない', () => {
-        expect(worldRemixPath({})).toBeNull();
-        expect(worldRemixPath({ source: { url: '' } })).toBeNull();
+describe('worldButtonTarget', () => {
+    const world = {
+        id: 'my-room',
+        displayName: 'Home',
+        authorId: 'owner',
+        source: { kind: 'local' as const, url: 'https://home.test/room.yaml' },
+    };
+    it('自分の看板はリミックスを選ばせず同じワールドの編集に進む', () => {
+        expect(worldButtonTarget(world, 'owner')).toEqual({ copy: false, path: '/world/my-room/edit' });
+    });
+    it('他人の作品・作者不明・外部の同一 ID は直接編集させない', () => {
+        expect(worldButtonTarget(world, 'visitor')).toMatchObject({ copy: true });
+        expect(worldButtonTarget({ ...world, authorId: '' }, null)).toMatchObject({ copy: true });
+        expect(worldButtonTarget({ ...world, source: { ...world.source, kind: 'github' } }, 'owner')).toMatchObject({
+            copy: true,
+        });
+        expect(worldButtonTarget({ ...world, source: undefined }, 'visitor')).toBeNull();
     });
 });

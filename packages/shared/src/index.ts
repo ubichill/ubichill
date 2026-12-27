@@ -338,6 +338,7 @@ export * from './world/identity';
 export * from './world/instanceDefinition';
 export * from './world/pagePath';
 export * from './world/publishRequirements';
+export * from './world/remix';
 export * from './world/requirements';
 export * from './world/resolve';
 export * from './world/roomPortal';

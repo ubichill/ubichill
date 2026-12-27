@@ -842,7 +842,7 @@ class WorldRegistry {
     async saveBundle(
         authorId: string,
         bundle: { definition: unknown; lock: unknown; signature?: unknown },
-        options: { editingId?: string; retried?: boolean } = {},
+        options: { editingId?: string; createOnly?: boolean; retried?: boolean } = {},
     ): Promise<SaveBundleResult> {
         const parsed = WorldDefinitionSchema.safeParse(bundle.definition);
         if (!parsed.success) {
@@ -871,6 +871,8 @@ class WorldRegistry {
             reason: 'name-taken',
             message: `名前「${worldName}」は${where}で使われています。別の名前にしてください`,
         });
+        // エディタの新規作成（リミックスを含む）は、同じ名前の既存ワールドを上書きしない。
+        if (options.createOnly && existing) return nameTaken('あなたの別のワールド');
         // 編集中のワールドと違う既存のワールドに当たったら、黙って上書きしない
         if (existing && editing && existing.id !== editing.id) return nameTaken('あなたの別のワールド');
         if (!existing && claimedAuthorOf(this._repository.get(worldName)?.hosted)?.handle === handle) {
@@ -1408,6 +1410,7 @@ class WorldRegistry {
         return {
             url: w.url,
             source: w.source,
+            ...(w.remixOf ? { remixOf: w.remixOf } : {}),
             id: w.id,
             displayName: w.displayName,
             description: w.description,

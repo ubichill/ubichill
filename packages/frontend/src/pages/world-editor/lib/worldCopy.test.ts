@@ -24,31 +24,60 @@ const source = {
 };
 const lock = createModLock({ pen: entry('pen', '2.1.0') });
 
+const parent = { url: 'https://example.com/home.yaml', displayName: 'ちるわ' };
+
 describe('worldCopy', () => {
     it('名前を新しくし、版は 1.0.0 から。作者の表示は持ち込まず、ほかの設定（権限など）はそのまま', () => {
-        const copy = worldCopy(source, 'newname', lock);
-        expect(copy.metadata).toEqual({ name: 'newname', version: '1.0.0' });
-        expect(copy.spec.displayName).toBe('ちるわ');
+        const copy = worldCopy(source, 'newname', parent, lock);
+        expect(copy.metadata).toEqual({ name: 'newname', version: '1.0.0', remixOf: parent });
+        expect(copy.spec.displayName).toBe('ちるわ（リミックス）');
+        expect(source.spec.displayName).toBe('ちるわ');
         expect(copy.spec.permissions).toEqual(source.spec.permissions);
         expect(copy.spec.dependencies).toEqual(source.spec.dependencies);
     });
 
+    it('コピーをさらにリミックスすると直前の親だけを記録し、URL の秘密を持ち出さない', () => {
+        const first = worldCopy(source, 'first', parent, lock);
+        const second = worldCopy(
+            first,
+            'second',
+            { url: 'https://me:pw@cdn.test/first.yaml?token=secret#more', displayName: '家' },
+            lock,
+        );
+        expect(second.metadata.remixOf).toEqual({ url: 'https://cdn.test/first.yaml', displayName: '家' });
+        expect(first.metadata.remixOf).toEqual(parent);
+    });
+
     it('lock はサーバーで確かめた元のワールドのものを使う（YAML に書かれた lock は使わない）', () => {
-        expect(worldCopy(source, 'n', lock).spec.lock).toEqual(lock);
-        expect(worldCopy(source, 'n', undefined).spec).not.toHaveProperty('lock');
+        expect(worldCopy(source, 'n', parent, lock).spec.lock).toEqual(lock);
+        expect(worldCopy(source, 'n', parent, undefined).spec).not.toHaveProperty('lock');
     });
 });
 
 describe('loadWorldCopy', () => {
+    const resolved = (url: string) => ({
+        id: 'chillwa',
+        displayName: 'ちるわ',
+        source: { kind: 'local' as const, url },
+        lock,
+    });
+    const existingNames = async () => ['ちるわ（リミックス）'];
     it('サーバーで解決した取得元から YAML を読み、コピーにする', async () => {
         const fetchText = vi.fn(async () => yaml.stringify(source));
         const copy = await loadWorldCopy('https://example.com/w.yaml', {
-            resolve: async () => ({ source: { url: 'https://cdn.example.com/w.yaml' }, lock }),
+            resolve: async () => resolved('https://cdn.example.com/w.yaml'),
+            existingNames,
             fetchText,
             newName: () => 'fresh',
         });
         expect(fetchText).toHaveBeenCalledWith('https://cdn.example.com/w.yaml');
         expect(copy.metadata.name).toBe('fresh');
+        expect(copy.spec.displayName).toBe('ちるわ（リミックス 2）');
+        expect(copy.metadata.remixOf).toEqual({
+            url: 'https://cdn.example.com/w.yaml',
+            displayName: 'ちるわ',
+            worldId: 'chillwa',
+        });
         expect(copy.spec.lock).toEqual(lock);
     });
 
@@ -71,7 +100,8 @@ describe('loadWorldCopy', () => {
             },
         };
         const copy = await loadWorldCopy('https://example.com/w.yaml', {
-            resolve: async () => ({ source: { url: 'https://cdn.example.com/worlds/w.yaml' }, lock }),
+            resolve: async () => resolved('https://cdn.example.com/worlds/w.yaml'),
+            existingNames,
             fetchText: async () => yaml.stringify(withAssets),
             newName: () => 'fresh',
         });
@@ -92,7 +122,8 @@ describe('loadWorldCopy', () => {
             }),
         );
         const copy = await loadWorldCopy(blob, {
-            resolve: async () => ({ source: { url: blob }, lock }),
+            resolve: async () => resolved(blob),
+            existingNames,
             fetchText,
             newName: () => 'fresh',
         });
@@ -105,7 +136,8 @@ describe('loadWorldCopy', () => {
     it('ワールドの形でない YAML は失敗する', async () => {
         await expect(
             loadWorldCopy('https://example.com/w.yaml', {
-                resolve: async () => ({ source: { url: 'https://example.com/w.yaml' } }),
+                resolve: async () => resolved('https://example.com/w.yaml'),
+                existingNames,
                 fetchText: async () => 'kind: Mod\n',
                 newName: () => 'fresh',
             }),

@@ -81,7 +81,7 @@ export function WorldEditorPage() {
     const reportLoadError = useCallback((message: string) => reportError('読み込み', message), [reportError]);
     const reportEditorError = useCallback((message: string) => reportError('エディタ', message), [reportError]);
 
-    // 外部のワールドのコピーから始める（`/worlds/new?from=<ワールドの URL>`）
+    // リミックスから始める（`/worlds/new?from=<ワールドの URL>`）
     const [copyFrom] = useState(() =>
         isEdit ? undefined : (new URLSearchParams(window.location.search).get('from') ?? undefined),
     );

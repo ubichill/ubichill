@@ -215,6 +215,45 @@ describe.skipIf(!RUN)('worldRegistry + instanceManager (DB統合)', () => {
         }
     });
 
+    it('YAML のリミックス元は改名・署名・公開を経ても定義や一覧に残る', async () => {
+        const { myWorldsOf } = await import('./myWorlds');
+        const { selfAccount } = await import('../authors/authorKeys');
+        const remixOf = { url: 'https://example.org/home.yaml', displayName: 'Home' };
+        const name = uniqueName('remix');
+        const remix = (key: string, title: string) => {
+            const def = worldDef(key, title);
+            return bundleOf({ ...def, metadata: { ...def.metadata, remixOf } });
+        };
+        const draft = await worldRegistry.saveBundle(AUTHOR, remix(name, '自分の家'), { createOnly: true });
+        if (!draft.ok) throw new Error(draft.message);
+        const id = draft.world.id;
+        const mine = async () => (await myWorldsOf({ id: AUTHOR })).worlds.find((w) => w.id === id);
+        try {
+            expect(await mine()).toMatchObject({ remixOf });
+            // リミックスの作成で同じ URL を指定しても、前のワールドを更新しない
+            const clash = await worldRegistry.saveBundle(AUTHOR, remix(name, '別の家'), { createOnly: true });
+            expect(clash).toMatchObject({ ok: false, reason: 'name-taken' });
+            expect(await mine()).toMatchObject({ displayName: '自分の家' });
+
+            const bundle = remix(uniqueName('renamed'), '海の家');
+            const signature = await signWorld(bundle, newTestSigningKey(), nodeWorldCrypto, {
+                author: selfAccount(HANDLE),
+            });
+            const published = await worldRegistry.saveBundle(AUTHOR, { ...bundle, signature }, { editingId: id });
+            expect(published).toMatchObject({ saved: 'published', world: { id } });
+            expect(await mine()).toMatchObject({ remixOf, displayName: '海の家' });
+            expect(await worldRegistry.getWorld(id)).toMatchObject({ remixOf });
+            expect(await worldRegistry.getEditorDefinition(id)).toHaveProperty('definition.metadata.remixOf', remixOf);
+            const edited = await worldRegistry.saveBundle(AUTHOR, remix(name, '夏の家'), {
+                editingId: id,
+            });
+            expect(edited).toMatchObject({ saved: 'draft' });
+            expect(await mine()).toMatchObject({ remixOf, displayName: '海の家', draftName: '夏の家' });
+        } finally {
+            await worldRegistry.deleteWorld(id);
+        }
+    });
+
     it('組の保存: 中身を書き換えず、同じ metadata.name は同じワールド、署名は外部と同じ規則で検証する', async () => {
         const key = newTestSigningKey();
         const name = uniqueName('bundle');

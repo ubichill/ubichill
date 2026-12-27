@@ -7,6 +7,7 @@ import {
     readCoreComponentData,
 } from '@ubichill/core-components';
 import { z } from 'zod';
+import { parseFederationUrl } from '../federation/urls';
 import { OVERLAY_MODES } from '../mod/entities';
 import { PackageAuthorSchema } from '../mod/packageRef';
 import {
@@ -133,6 +134,21 @@ export const WorldSourceSchema = z.object({
 });
 
 export type WorldSource = z.infer<typeof WorldSourceSchema>;
+
+/** 作者が記した直前のリミックス元。URL だけでも親をたどれる。権限の判定には使わない。 */
+export const RemixSourceSchema = z.object({
+    url: z
+        .url({ protocol: /^https?$/ })
+        .max(LIMITS.MAX_WORLD_URL_LENGTH)
+        .refine((value) => {
+            const url = parseFederationUrl(value, { allowHttp: true });
+            return !!url && !url.search && !url.hash;
+        }, 'リミックス元の URL に認証情報・クエリ・フラグメントは含められません'),
+    displayName: SafeString,
+    /** 任意。URL のオリジンの中で、名前を変えても同じ ID。 */
+    worldId: KebabCaseId.optional(),
+});
+export type RemixSource = z.infer<typeof RemixSourceSchema>;
 
 /**
  * ワールドの canonical URL（`.../api/v1/authors/:handle/worlds/:name.yaml`）から、
@@ -507,6 +523,7 @@ export const WorldDefinitionSchema = z
             name: KebabCaseId,
             version: SemVer,
             author: AuthorSchema.optional(),
+            remixOf: RemixSourceSchema.optional(),
         }),
         spec: z.object({
             displayName: SafeString,
@@ -599,6 +616,7 @@ export const ResolvedWorldSchema = z.object({
     id: z.string(), // 人間が読める識別子（name）
     authorId: z.string().optional(), // 本体作成ワールドのユーザーID（外部ワールドは無い場合あり）
     authorName: z.string().optional(), // YAML metadata.author.name
+    remixOf: RemixSourceSchema.optional(),
     version: z.string(),
     displayName: z.string(),
     description: z.string().optional(),

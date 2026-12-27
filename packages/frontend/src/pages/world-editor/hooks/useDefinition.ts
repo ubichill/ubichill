@@ -1,7 +1,7 @@
 /**
  * WorldDefinition のロード / state 管理 / dirty 判定。
  *
- * - 初期値は `createInitialDefinition()`、編集モードなら worldId から fetch して上書き。`copyFrom` なら外部のワールドのコピーで始める
+ * - 初期値は `createInitialDefinition()`、編集モードなら worldId から fetch して上書き。`copyFrom` ならワールドのコピーで始める
  * - savedYaml は「最後にサーバーへ保存した状態の YAML」を保持し dirty 判定のベースにする
  * - updateEntities(mutate) は entity array を更新する便利関数
  */
@@ -14,6 +14,7 @@ import {
 } from '@ubichill/shared';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { API_BASE } from '@/lib/api';
+import { fetchMyWorlds } from '@/lib/profile/profileApi';
 import { isUnsaved, loadedDefinition } from '../lib/savedDefinition';
 import { loadWorldCopy } from '../lib/worldCopy';
 
@@ -42,7 +43,7 @@ function createInitialDefinition(): WorldDefinition {
 interface UseDefinitionOptions {
     isEdit: boolean;
     worldId?: string;
-    /** 新しいワールドを、この URL の外部のワールドのコピーから始める */
+    /** 新しいワールドを、この URL のワールドのコピーから始める */
     copyFrom?: string;
     onError: (msg: string) => void;
     onCopied?: (sourceUrl: string) => void;
@@ -76,7 +77,7 @@ interface UseDefinitionResult {
     updateEntities: (mutate: (prev: InitialEntity[]) => InitialEntity[]) => void;
 }
 
-async function resolveExternalWorld(url: string, signal: AbortSignal) {
+async function resolveSourceWorld(url: string, signal: AbortSignal) {
     const res = await fetch(`${API_BASE}/api/v1/worlds/resolve?url=${encodeURIComponent(url)}`, {
         credentials: 'include',
         signal,
@@ -127,7 +128,7 @@ export function useDefinition({
                 if (res.status === 403) throw new Error('このワールドの編集権限がありません');
                 if (res.status === 404) {
                     throw new Error(
-                        'このワールドはこのサーバーにありません。外部に公開したワールドは、ワールドの詳細の「コピーして編集」から開けます',
+                        'このワールドはこのサーバーにありません。外部に公開したワールドは、ワールドの詳細の「リミックス」から開けます',
                     );
                 }
                 if (!res.ok) throw new Error(`ワールドを読み込めません (${res.status})`);
@@ -167,9 +168,13 @@ export function useDefinition({
         const ctrl = new AbortController();
         setLoading(true);
         loadWorldCopy(copyFrom, {
-            resolve: (url) => resolveExternalWorld(url, ctrl.signal),
+            resolve: (url) => resolveSourceWorld(url, ctrl.signal),
             fetchText: (url) => fetchWorldYaml(url, ctrl.signal),
             newName: newWorldName,
+            existingNames: async () =>
+                (await fetchMyWorlds(ctrl.signal)).worlds.flatMap((world) =>
+                    world.draftName ? [world.displayName, world.draftName] : [world.displayName],
+                ),
         })
             .then((copy) => {
                 if (ctrl.signal.aborted) return;

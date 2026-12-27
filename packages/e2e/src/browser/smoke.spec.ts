@@ -11,7 +11,7 @@ import { type ConsoleEntry, fatalConsoleEntries, formatConsole } from './console
  * パスワードでのログインは、2 つ目の試験（CLI の承認）で確かめる。
  * SMOKE_WORLD が既定のワールドでなければ、ホームをそのワールドに変えて `/` を開き直す（ホームの変更も確かめる）。
  * 既定のワールド（公式の Home）なら、奥の層の星空（sky:starry）と、ワールドに含めた絵（core:image）の読み込み、
- * 看板のリミックスのボタンで Home のコピーがエディタで開くことも確かめる。
+ * 看板のリミックスのボタンで Home を作り変え、保存したワールドの続きを開けることも確かめる。
  * 3 つ目の試験は、ワールドのエディタの素材の欄から画像を上げて、ワールドに含める参照（asset:）が入ることを確かめる。
  */
 const origin = requiredEnv('SMOKE_ORIGIN');
@@ -21,9 +21,9 @@ const DEFAULT_WORLD = 'default';
 const worldId = process.env.SMOKE_WORLD ?? DEFAULT_WORLD;
 /** sandbox の Worker が初期化を終えたときのログ（`[Sandbox:<Component の型>] 初期化完了`） */
 const SKY_READY = '[Sandbox:sky:starry] 初期化完了';
-/** エディタの素材の欄に入る、ドライブの画像の参照 */
 /** Home の看板のリミックスのボタン（worlds/default.yaml の signpost-remix） */
-const REMIX_BUTTON = 'このワールドを編集してみる';
+const REMIX_BUTTON = '編集・リミックス';
+/** エディタの素材の欄に入る、ドライブの画像の参照 */
 const DRIVE_IMAGE_REF = /^asset:[A-Za-z0-9_-]{43}\.webp$/;
 
 test.use({ baseURL: origin, screenshot: 'only-on-failure', trace: 'retain-on-failure' });
@@ -130,16 +130,63 @@ test('紹介のページから登録してそのままログインし、ホー�
         });
 
         if (worldId === DEFAULT_WORLD) {
-            await test.step('看板の「このワールドを編集してみる」（core:remix）で、Home のコピーがエディタで開く', async () => {
-                await page.getByRole('button', { name: REMIX_BUTTON, exact: true }).click();
-                const dialog = page.getByRole('alertdialog');
-                await expect(dialog).toContainText('コピー', { timeout: 10_000 });
-                await dialog.getByRole('button', { name: '確認', exact: true }).click();
+            const remix = page.getByRole('button', { name: REMIX_BUTTON, exact: true });
+            const picker = page.getByRole('dialog', { name: REMIX_BUTTON });
+            await test.step('Home の看板で新しいリミックスを選ぶと、別の表示名のコピーが開く', async () => {
+                await remix.click();
+                await picker.getByRole('button', { name: '新しくリミックス' }).click();
                 await page.waitForURL(/\/worlds\/new\?from=/, { timeout: 20_000 });
                 const from = new URL(page.url()).searchParams.get('from') ?? '';
                 expect(from, 'コピーの元が Home の URL ではありません').toMatch(/\/worlds\/default\.yaml$/);
                 // コピーを読めると、エディタの画面に Home の看板の文字が出る
                 await expect(page.getByText('机のペンで空に描けます').first()).toBeVisible({ timeout: 30_000 });
+                await expect(page.locator('header')).toContainText('Ubichill Home（リミックス）');
+            });
+            await test.step('保存した後は Home の看板から同じワールドを編集できる', async () => {
+                await page.keyboard.press('Control+s');
+                await page.waitForURL(/\/world\/[^/]+\/edit$/, { timeout: 20_000 });
+                const saved = page.url();
+                const savedId = new URL(saved).pathname.split('/')[2];
+                const resource = new URL(`/api/v1/worlds/${savedId}`, apiOrigin);
+                const home = new URL('/api/v1/users/me/home', apiOrigin).toString();
+                try {
+                    await expect(page.locator('header')).toContainText('下書き（未公開）');
+                    await page.goto('/');
+                    created.push(await enterInstance(page));
+                    await remix.click();
+                    await picker.getByRole('button', { name: /Ubichill Home（リミックス）/ }).click();
+                    await expect(page).toHaveURL(saved);
+                    await expect(page.locator('header')).toContainText('Ubichill Home（リミックス）');
+                    const update = page.waitForResponse(
+                        (response) =>
+                            response.request().method() === 'PUT' &&
+                            new URL(response.url()).pathname === '/api/v1/worlds',
+                    );
+                    await page.keyboard.press('Control+s');
+                    expect((await update).ok()).toBe(true);
+                    const list = await page.request.get(new URL('/api/v1/users/me/worlds', apiOrigin).toString());
+                    expect((await list.json()).worlds).toEqual([
+                        expect.objectContaining({
+                            id: savedId,
+                            remixOf: expect.objectContaining({ worldId: DEFAULT_WORLD }),
+                        }),
+                    ]);
+                    await test.step('自分のリミックスの看板は選択画面を挟まず編集に戻る', async () => {
+                        const changed = await page.request.put(home, {
+                            headers: { origin },
+                            data: { worldRef: savedId },
+                        });
+                        expect(changed.ok()).toBe(true);
+                        await page.goto('/');
+                        created.push(await enterInstance(page));
+                        await remix.click();
+                        await expect(page).toHaveURL(saved, { timeout: 15_000 });
+                        await expect(page.locator('header')).toContainText('Ubichill Home（リミックス）');
+                    });
+                } finally {
+                    await page.request.put(home, { headers: { origin }, data: { worldRef: DEFAULT_WORLD } });
+                    await page.request.delete(resource.toString(), { headers: { origin } });
+                }
             });
         }
     } finally {

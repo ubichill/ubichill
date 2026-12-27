@@ -152,7 +152,7 @@ const SCRIPT_NAMES: Record<EntityScript['kind'], string> = {
     warp: 'ワープ',
     switch: 'スイッチ',
     portal: PORTAL_NAME,
-    remix: 'コピーして編集',
+    remix: 'リミックス',
 };
 
 /**
