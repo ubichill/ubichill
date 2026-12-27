@@ -3,11 +3,11 @@ import { useEffect, useEffectEvent, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { SetHomeControl } from '@/components/home/SetHomeControl';
 import { HudIcon } from '@/components/hud/HudIcon';
-import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { useDialogLayer } from '@/components/ui/dialogLayer';
 import { useSession } from '@/lib/session';
 import { createInstance, fetchInstances, fetchWorld } from '@/lib/worlds/instancesApi';
-import { worldCopyConfirmText, worldEditTarget } from '@/lib/worlds/worldRef';
+import { remixSourceLabel } from '@/lib/worlds/remix';
+import { worldEditTarget } from '@/lib/worlds/worldRef';
 import { css } from '@/styled-system/css';
 import { AccessTypeSelect } from './AccessTypeSelect';
 import { AuthorAccountLabel } from './AuthorAccountLabel';
@@ -15,6 +15,7 @@ import { FavoriteButton } from './FavoriteButton';
 import { InstanceCard } from './InstanceCard';
 import { InstanceDetailOverlay } from './InstanceDetailOverlay';
 import { useNewInstance } from './useNewInstance';
+import { useRemixPicker } from './useRemixPicker';
 import { useWorldPagePath } from './useWorldPagePath';
 import { WorldIdentityBadge } from './WorldIdentityBadge';
 
@@ -38,7 +39,7 @@ export function WorldDetailModal({
     initialWorld,
 }: WorldDetailModalProps) {
     const navigate = useNavigate();
-    const confirm = useConfirm();
+    const picker = useRemixPicker(!!currentInstanceId);
     const { data: session } = useSession();
     const [world, setWorld] = useState<Partial<WorldListItem> | null>(initialWorld ?? null);
     const pagePath = useWorldPagePath({ ...world, id: world?.id ?? worldId });
@@ -80,7 +81,11 @@ export function WorldDetailModal({
     }, [worldRef]);
 
     const [accessType, setAccessType] = useState<AccessType>('public');
-    const editTarget = worldEditTarget({ id: world?.id ?? worldId, source: world?.source });
+    const editTarget = worldEditTarget({
+        id: world?.id ?? worldId,
+        displayName: world?.displayName,
+        source: world?.source,
+    });
 
     const newInstance = useNewInstance({
         world,
@@ -215,6 +220,19 @@ export function WorldDetailModal({
                                             {world.description}
                                         </p>
                                     )}
+                                    {world?.remixOf && (
+                                        <p
+                                            className={css({
+                                                color: 'textMuted',
+                                                fontSize: 'sm',
+                                                overflowWrap: 'anywhere',
+                                                mt: '1',
+                                            })}
+                                        >
+                                            リミックス元　{world.remixOf.displayName}（{remixSourceLabel(world.remixOf)}
+                                            ）
+                                        </p>
+                                    )}
                                     {world?.source && (
                                         <span
                                             className={css({
@@ -310,12 +328,9 @@ export function WorldDetailModal({
                                         <button
                                             type="button"
                                             onClick={async () => {
-                                                const message =
-                                                    editTarget.copy && world.source
-                                                        ? worldCopyConfirmText(world.source.url)
-                                                        : 'ワールドの編集画面に移動しますか？';
-                                                if (await confirm(message)) {
-                                                    navigate(editTarget.path);
+                                                const path = await picker.edit(editTarget);
+                                                if (path) {
+                                                    navigate(path);
                                                     onClose();
                                                 }
                                             }}
@@ -333,7 +348,7 @@ export function WorldDetailModal({
                                                 _hover: { opacity: 0.9 },
                                             })}
                                         >
-                                            {editTarget.copy ? 'コピーして編集' : '編集'}
+                                            {editTarget.copy ? 'リミックス' : '編集'}
                                         </button>
                                     )}
                                 </div>
@@ -376,6 +391,7 @@ export function WorldDetailModal({
                 </div>
             </div>
             {newInstance.dialog}
+            {picker.dialog}
             {detailInstance && (
                 <InstanceDetailOverlay
                     instance={detailInstance}

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ROOM_PORTAL } from '../world/roomPortal';
-import { WorldModSchema, WorldRequirementsSchema, WorldSourceSchema } from './world.schema';
+import { RemixSourceSchema, WorldModSchema, WorldRequirementsSchema, WorldSourceSchema } from './world.schema';
 import { WorldIdentitySchema } from './worldIdentity.schema';
 import { WorldVisibilitySchema } from './worldVisibility.schema';
 
@@ -145,6 +145,7 @@ export const WorldListItemSchema = z.object({
     url: z.string().url(),
     /** 由来メタデータ（provenance）。 */
     source: WorldSourceSchema,
+    remixOf: RemixSourceSchema.optional(),
     id: z.string(),
     displayName: z.string(),
     description: z.string().optional(),

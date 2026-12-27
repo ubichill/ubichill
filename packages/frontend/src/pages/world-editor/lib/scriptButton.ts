@@ -7,14 +7,11 @@ import type { ComponentCategory, EntityComponentDef, InitialEntity } from '@ubic
 import { hasUiButton } from '../../../world/entityButton';
 import { buildUniqueEntityId } from './entityTree';
 
-/**
- * 押すボタンが要るスクリプトの名前と、何も描かない Entity に足すボタンの文字（ポータルは無ければ自分の丸い窓を出すので入れない）。
- * リミックスの文字は、ワールドの詳細の「コピーして編集」にそろえる。
- */
-const BUTTON_SCRIPTS: ReadonlyMap<string, { name: string; buttonText: string }> = new Map([
-    [CORE_COMPONENT_TYPES.warp, { name: 'ワープ', buttonText: 'ワープ' }],
-    [CORE_COMPONENT_TYPES.switch, { name: 'スイッチ', buttonText: 'スイッチ' }],
-    [CORE_COMPONENT_TYPES.remix, { name: 'リミックス', buttonText: 'コピーして編集' }],
+/** ボタンが要るスクリプトの名前。何も描かない Entity に足すボタンの文字にも使う。 */
+const BUTTON_SCRIPTS: ReadonlyMap<string, string> = new Map([
+    [CORE_COMPONENT_TYPES.warp, 'ワープ'],
+    [CORE_COMPONENT_TYPES.switch, 'スイッチ'],
+    [CORE_COMPONENT_TYPES.remix, 'リミックス'],
 ]);
 
 /** 上に塗りなしのボタンを重ねても、押す以外の操作を奪わない絵 */
@@ -95,7 +92,7 @@ export function withButtonFor(
             ),
         };
     }
-    const data = newButtonData(entity, text.trim() || script.buttonText, categoryOf);
+    const data = newButtonData(entity, text.trim() || script, categoryOf);
     if (!data) return entity;
     const takenIds = entity.components.map((c) => c.id).filter((id): id is string => !!id);
     const button: EntityComponentDef = { id: buildUniqueEntityId('ui', takenIds), type: CORE_COMPONENT_TYPES.ui, data };
@@ -121,7 +118,7 @@ export function findButtonlessScripts(
     entities: readonly InitialEntity[],
 ): Array<{ entityId: string; message: string }> {
     return entities.flatMap((entity) => {
-        const names = [...new Set(entity.components.flatMap((c) => BUTTON_SCRIPTS.get(c.type)?.name ?? []))];
+        const names = [...new Set(entity.components.flatMap((c) => BUTTON_SCRIPTS.get(c.type) ?? []))];
         const own =
             names.length > 0 && !entityHasButton(entity)
                 ? [

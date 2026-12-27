@@ -54,7 +54,7 @@ async function buildSaveBody(definition: WorldDefinition, worldId: string | unde
     const { lock, unpinned } = await inStage('build', () => buildWorldLock(definition, MOD_CDN_URL));
     const fields: SavedFields = { lock, version };
     const saved = withSavedFields(definition, fields);
-    return { body: { yaml: definitionYaml(saved), lock, worldId }, unpinned, fields };
+    return { body: { yaml: definitionYaml(saved), lock, worldId, createOnly: !worldId }, unpinned, fields };
 }
 
 const deps = { apiBase: API_BASE, fetch: browserFetch };

@@ -1,6 +1,7 @@
 import type {
     ProfileImageKind,
     ProfileUpdateInput,
+    RemixSource,
     UserProfile,
     WorldIdentity,
     WorldVisibility,
@@ -24,6 +25,10 @@ export interface OwnedWorld {
     version: string;
     capacity: { default: number; max: number };
     updatedAt?: string;
+    /** ワールドの定義に書かれた直前のリミックス元。記録のない既存のワールドは省略。 */
+    remixOf?: RemixSource;
+    /** 本人の一覧のみ。公開中の名前と違う場合の下書きの表示名。 */
+    draftName?: string;
     /** 本人の一覧のみ。署名なしは非公開なので「署名して公開」を出す。 */
     identity?: WorldIdentity;
     /**
@@ -44,6 +49,17 @@ export interface OwnedWorld {
     problemCode?: string;
     /** 本人の一覧のみ。作者の決めた公開範囲（公開するまでは、これにかかわらずプライベート） */
     visibility?: WorldVisibility;
+}
+
+/** 自分の編集用一覧。別の端末で保存した直後でも続きから開けるようにする。 */
+export async function fetchMyWorlds(signal: AbortSignal): Promise<{ worlds: OwnedWorld[]; remaining: number }> {
+    const res = await fetch(`${API_BASE}/api/v1/users/me/worlds`, {
+        credentials: 'include',
+        cache: 'no-store',
+        signal,
+    });
+    if (!res.ok) throw new Error('自分のワールドを読み込めませんでした');
+    return res.json();
 }
 
 /** その人が作ったワールド（`GET /api/v1/users/:id/worlds`）。 */

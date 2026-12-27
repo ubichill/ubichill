@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { InstanceHUD } from '@/components/hud/InstanceHUD';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
+import { useRemixPicker } from '@/components/worlds/useRemixPicker';
 import { signInPath } from '@/lib/account/authEntry';
 import {
     afterInstanceFailure,
@@ -24,7 +25,7 @@ import { createPortalTrips } from '@/lib/worlds/portalTrip';
 import { ROOM_PORTAL_REFUSAL_MESSAGES, roomPortalRefusal } from '@/lib/worlds/roomPortalEntry';
 import { useRemoteVisit } from '@/lib/worlds/useRemoteVisit';
 import { worldPortalInstance } from '@/lib/worlds/worldPortalEntry';
-import { WORLD_REMIX_CONFIRM_TEXT, worldRemixPath } from '@/lib/worlds/worldRef';
+import { worldButtonTarget } from '@/lib/worlds/worldRef';
 import { type InstanceFailure, InstanceNotFoundError, type PortalGoal, WorldView } from '@/world';
 
 /** 失敗したら一定時間後に自動でホームへ戻す（ロード画面で詰まらないように）。 */
@@ -219,19 +220,21 @@ export function InstancePage() {
         [confirm, id, leaveWorld, navigate, viewerId, trips],
     );
 
-    // リミックス（core:remix）: 確かめてから、今のワールドのコピーを編集画面で開く。移る流れはポータルと同じく 1 つだけ
+    // 自分のワールドは直接編集する。ほかのワールドではリミックスの選択を待って退出する。
+    const { edit, dialog } = useRemixPicker(true);
     const remixWorld = useCallback(async (): Promise<boolean> => {
         const signal = id ? trips.begin() : null;
         if (!id || !signal) return false;
         try {
-            if (!(await confirm(WORLD_REMIX_CONFIRM_TEXT)) || signal.aborted) return false;
             const room = await fetchInstance(id, signal).catch(() => null);
             if (signal.aborted) return false;
-            const path = room ? worldRemixPath(room.world) : null;
-            if (!path) {
-                pushToast('このワールドのコピーを開けませんでした', 'warn');
+            const target = room ? worldButtonTarget(room.world, viewerId) : null;
+            if (!target) {
+                pushToast('このワールドを読み込めませんでした', 'warn');
                 return false;
             }
+            const path = await edit(target, signal);
+            if (!path || signal.aborted) return false;
             await leaveWorld();
             if (signal.aborted) return false;
             navigate(path);
@@ -239,7 +242,7 @@ export function InstancePage() {
         } finally {
             trips.end(signal);
         }
-    }, [confirm, id, leaveWorld, navigate, trips]);
+    }, [edit, id, leaveWorld, navigate, trips, viewerId]);
 
     // ポータルに出す行き先。部屋へのポータルは、見る人が入れるかも引く（入れるかは少しずつ引き直す）
     const portalLookup = useMemo(
@@ -274,6 +277,7 @@ export function InstancePage() {
             feedReader={apiFeedReader}
         >
             <InstanceHUD />
+            {dialog}
         </WorldView>
     );
 }

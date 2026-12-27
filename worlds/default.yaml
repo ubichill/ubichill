@@ -121,7 +121,7 @@ spec:
                 size: 19
                 color: "#f3dcb8"
                 align: center
-        # だれでもこのワールドのコピーを作り変えられることを知らせる。押すとコピーを編集画面で開く
+        # 続きの編集か、新しいリミックスを選ぶ
         - id: signpost-remix
           tags: []
           children: []
@@ -129,7 +129,7 @@ spec:
           components:
             - type: core:ui
               data:
-                text: このワールドを編集してみる
+                text: 編集・リミックス
                 size: 15
                 bold: true
                 color: "#241b1c"
@@ -255,5 +255,5 @@ spec:
           data: {}
 metadata:
   name: default
-  version: 1.3.0
+  version: 1.3.1
 apiVersion: ubichill.com/v1alpha2

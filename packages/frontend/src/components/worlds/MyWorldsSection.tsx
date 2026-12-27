@@ -5,9 +5,11 @@ import type { MyAccountState } from '@/components/profile/useMyAccount';
 import { useConfirm } from '@/components/ui/ConfirmProvider';
 import { WorldDetailModal } from '@/components/worlds/WorldDetailModal';
 import { isResignable } from '@/lib/worlds/worldProblems';
+import { worldCopyPath, worldEditPath } from '@/lib/worlds/worldRef';
 import { css } from '@/styled-system/css';
 import { ExternalWorksSection } from './ExternalWorksSection';
 import { OwnedWorldCard } from './OwnedWorldCard';
+import { RemixTree } from './RemixTree';
 
 const grid = css({
     display: 'grid',
@@ -88,13 +90,19 @@ export function MyWorldsSection({
                 </button>
             </div>
 
-            <div className={grid}>
-                {hostedWorlds.map((w) => (
+            <RemixTree
+                worlds={hostedWorlds}
+                renderWorld={(w) => (
                     <OwnedWorldCard
                         key={w.id}
                         world={w}
                         editable
-                        onEdit={() => void go(`/world/${w.id}/edit`)}
+                        onEdit={() => {
+                            onNavigate?.();
+                            navigate(worldEditPath(w.id));
+                        }}
+                        onRemix={(url) => void go(worldCopyPath(url))}
+                        canRemix={remaining > 0}
                         onSign={
                             // 署名済みで作者を確認できないワールド（取り消した鍵など）は「公開」から署名し直す。
                             // 漏えいした環境の署名は中身を確かめさせるため、ここでは 1 クリックで署名し直させない
@@ -106,46 +114,13 @@ export function MyWorldsSection({
                         }
                         onOpen={() => setSelectedWorldId(w.id)}
                         onDelete={async () => {
-                            if (!(await confirm(`「${w.displayName}」を削除しますか?`))) return;
+                            if (!(await confirm(`「${w.displayName}」を削除しますか？\n${w.sharePath ?? w.id}`)))
+                                return;
                             await account.deleteWorld(w.id);
                         }}
                     />
-                ))}
-                {Array.from({ length: remaining }).map((_, i) => (
-                    <button
-                        type="button"
-                        key={`empty-${i}`}
-                        onClick={() => void go('/worlds/new')}
-                        className={css({
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            minH: '180px',
-                            bg: 'transparent',
-                            border: '2px dashed',
-                            borderColor: 'border',
-                            borderRadius: '14px',
-                            color: 'textSubtle',
-                            cursor: 'pointer',
-                            gap: '8px',
-                            _hover: { borderColor: 'primary', color: 'primary' },
-                        })}
-                    >
-                        <svg
-                            width="28"
-                            height="28"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.5"
-                        >
-                            <path d="M12 5v14M5 12h14" />
-                        </svg>
-                        <span className={css({ fontSize: '13px' })}>空きスロット</span>
-                    </button>
-                ))}
-            </div>
+                )}
+            />
 
             {repositoryWorlds.length > 0 && (
                 <section className={css({ mt: '8' })}>

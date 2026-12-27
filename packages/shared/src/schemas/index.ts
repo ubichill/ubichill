@@ -74,6 +74,8 @@ export {
     KebabCaseId,
     LIMITS,
     PARALLAX_RANGE,
+    type RemixSource,
+    RemixSourceSchema,
     type ResolvedWorld,
     ResolvedWorldSchema,
     requiredLockModIds,

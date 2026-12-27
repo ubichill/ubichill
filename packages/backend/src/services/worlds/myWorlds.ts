@@ -18,15 +18,26 @@ export async function myWorldsOf(user: Parameters<typeof limitsFor>[0] & { id: s
             const r = state.world;
             const served = servedWorldOf(state);
             const resolution = await worldRegistry.resolveLocal(r.id);
-            const def = resolution.ok ? resolution.world : parseStoredDefinition(served?.definition)?.spec;
+            const fallback = resolution.ok ? undefined : parseStoredDefinition(served?.definition);
+            const def = resolution.ok ? resolution.world : fallback?.spec;
+            // 編集画面は下書きを開く。改名してまだ公開していないときには、公開中の名前と両方を見せる。
+            const draft = state.current && state.draft ? parseStoredDefinition(state.draft.definition) : undefined;
+            const draftName = draft?.spec.displayName;
+            const remixOf = draft
+                ? draft.metadata.remixOf
+                : resolution.ok
+                  ? resolution.world.remixOf
+                  : fallback?.metadata.remixOf;
             return {
                 id: r.id,
+                ...(draftName && draftName !== def?.displayName ? { draftName } : {}),
                 displayName: def?.displayName ?? r.worldName,
                 description: def?.description ?? null,
                 thumbnail: def?.thumbnail ?? null,
                 version: served?.version ?? '',
                 capacity: def?.capacity ?? { default: 0, max: 0 },
                 updatedAt: r.updatedAt,
+                ...(remixOf ? { remixOf } : {}),
                 // 配信の道筋（署名し直すときに、配信している生の値をここから取る）
                 ...(me
                     ? {

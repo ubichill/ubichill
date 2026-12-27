@@ -178,6 +178,7 @@ export function mapToResolved(
         id: def.metadata.name,
         authorId: extra?.authorId,
         authorName: def.metadata.author?.name,
+        ...(def.metadata.remixOf ? { remixOf: def.metadata.remixOf } : {}),
         version: def.metadata.version,
         displayName: def.spec.displayName,
         description: def.spec.description,

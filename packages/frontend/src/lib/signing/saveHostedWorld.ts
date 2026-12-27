@@ -9,6 +9,8 @@ export interface WorldSaveBody {
     lock: ModLock | null;
     /** 編集中のワールド。metadata.name が自分の別のワールドと同じなら、上書きせずサーバーが断る。 */
     worldId?: string;
+    /** 新規作成のときは、同じ URL の作品があれば上書きせずに断る。 */
+    createOnly?: boolean;
 }
 
 export interface SaveWorldDeps {

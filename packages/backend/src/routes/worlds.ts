@@ -213,7 +213,7 @@ router.get('/:worldId/versions', optionalAuth, async (req, res) => {
 
 /**
  * PUT /api/v1/worlds
- * 作者のバンドル（`{ yaml, lock?, signature?, worldId? }`）を本体に置く（作成・更新・下書き）。外部ホストに置くのと同じく、
+ * 作者のバンドル（`{ yaml, lock?, signature?, worldId?, createOnly? }`）を本体に置く（作成・更新・下書き）。外部ホストに置くのと同じく、
  * 中身は書き換えず、作者 + metadata.name でワールドを区別する（同じ作者・同じ名前なら同じワールドの更新）。
  * - 署名あり: 外部と同じ規則で検証し、通れば公開中の版として保存
  * - 署名なし: 公開中のワールドなら下書きとして保存（公開中の版は残す）、そうでなければ署名なしのまま保存（公開されない）
@@ -253,9 +253,10 @@ router.put('/', requireSaver, saveLimiter, async (req, res) => {
             res.status(422).json({ error: claim.error });
             return;
         }
-        const editingId = (req.body as { worldId?: unknown }).worldId;
+        const { worldId: editingId, createOnly } = req.body as { worldId?: unknown; createOnly?: unknown };
         const result = await worldRegistry.saveBundle(req.user.id, bundle, {
             editingId: typeof editingId === 'string' ? editingId : undefined,
+            createOnly: createOnly === true,
         });
         if (!result.ok) {
             const status =
